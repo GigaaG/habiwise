@@ -5,8 +5,12 @@ served by HVC. It uses HVC directly and displays dates in the configured
 home timezone. The adapter has been tested with fictional responses based
 on the maintainer's capture of the [official HVC website](https://www.hvcgroep.nl/).
 
-**Standalone access and acceptable automated use are still unverified.**
-Confirm both with HVC before using the integration with a real household.
+Standalone access was verified by the maintainer on Windows on 2026-12-13
+for one Dutch household, retrieving collections for 2026 and 2027.
+**Acceptable automated use remains unconfirmed.** Confirm usage conditions
+with HVC before enabling recurring household use. Broader verification,
+including address suffixes, holiday dates and unpublished calendar years,
+remains tracked in [issue #29](https://github.com/GigaaG/habiwise/issues/29).
 The captured routes are website endpoints with no published API guarantees
 established for this integration.
 
@@ -80,8 +84,9 @@ The adapter does not follow redirects or retry failed requests. It sends
 no Authorization or Cookie headers. Neither header appeared in the
 exported capture, which may have omitted sensitive headers. Standalone
 client requirements, usage terms and rate limits remain unconfirmed.
-The earlier Cloud proxy denial prevented a live check, and automated
-tests use fictional data without contacting HVC.
+The earlier Cloud proxy denial prevented a live check in that environment;
+the subsequent maintainer smoke test succeeded. Automated tests use
+fictional data without contacting HVC.
 
 The command exits with status 0 for a valid result, including an empty
 calendar. It exits with status 2 when configuration is invalid, missing
