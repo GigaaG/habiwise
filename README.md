@@ -17,6 +17,10 @@ no devices or accounts.
 You can also configure a local home profile with a timezone and coordinates,
 or resolve a Dutch address for offline reuse. [Address setup](docs/integrations/pdok.md)
 
+An HVC waste collection calendar is implemented and tested with mocked
+responses. Standalone access and acceptable automated use still need
+verification before household use. [HVC integration](docs/integrations/hvc.md)
+
 ## Try it locally
 
 From the repository root with Python 3.12 and uv, run:
@@ -29,7 +33,7 @@ uv run --locked python -m habiwise.example integrations.example.toml
 
 ## Where it's headed
 
-Device connectivity, forecasts, recommendations and HVC integration are planned. [Read the product vision](docs/vision.md).
+Device connectivity, forecasts and recommendations are planned. [Read the product vision](docs/vision.md).
 
 *Build for one, design for many. Fun is a feature.*
 

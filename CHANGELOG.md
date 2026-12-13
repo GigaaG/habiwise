@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added an HVC waste collection CLI using the shared Dutch home address and
+  timezone. The adapter is tested against mocked website responses.
+  Standalone access and acceptable automated use remain unverified.
+
 - Enforced BAG house number and suffix rules for Dutch addresses. Address
   resolution and cache reuse now preserve exact suffix casing.
 
