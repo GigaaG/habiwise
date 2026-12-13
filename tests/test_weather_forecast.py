@@ -251,7 +251,10 @@ def test_cli_uses_manual_then_cached_coordinates_and_shows_dst(
     assert "2026-10-25 02:00 +0100" in default
     assert "unavailable" in default
     assert "code 123" in default
-    assert "https://open-meteo.com/" in default
+    attribution = (
+        "Weather data by Open-Meteo (https://open-meteo.com/) using KNMI model data."
+    )
+    assert attribution in default.splitlines()
     assert MODEL in default
     assert "52.3" not in default
 
