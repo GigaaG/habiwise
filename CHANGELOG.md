@@ -5,7 +5,7 @@
 - Added an on-demand Open-Meteo weather CLI with model-derived current
   conditions and a 48-hour hourly forecast from KNMI HARMONIE AROME Netherlands,
   using the shared Home Profile. The provider integration is covered by mocked
-  tests. Live verification is pending (#36).
+  tests and was live-tested on Windows on 2026-12-13 for one household (#36).
 
 - Updated the product feature overview and documentation consistency checks.
 
