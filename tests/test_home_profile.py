@@ -1,4 +1,6 @@
 import json
+import sys
+import zoneinfo
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
@@ -88,6 +90,41 @@ def test_invalid_profile_is_redacted(tmp_path: Path, contents: str, field: str) 
     with pytest.raises(ConfigurationError, match=field) as error:
         discover_from_config(config(tmp_path, contents))
     assert "Private/Unknown" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("timezone_name", "has_data", "message"),
+    [
+        ("Private/Unknown", True, "home.timezone must be an IANA timezone."),
+        ("Europe/Amsterdam", False, "IANA timezone data is unavailable."),
+    ],
+)
+def test_timezone_error_is_redacted_at_cli(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    timezone_name: str,
+    has_data: bool,
+    message: str,
+) -> None:
+    path = config(tmp_path, HOME.replace("Europe/Amsterdam", timezone_name) + ADDRESS)
+    requests = mock_pdok(monkeypatch, [])
+    if not has_data:
+        original_tzpath = zoneinfo.TZPATH
+        monkeypatch.setitem(sys.modules, "tzdata", None)
+        zoneinfo.reset_tzpath([str(tmp_path)])
+        zoneinfo.ZoneInfo.clear_cache()
+        try:
+            assert main([str(path)]) == 2
+        finally:
+            zoneinfo.reset_tzpath(original_tzpath)
+    else:
+        assert main([str(path)]) == 2
+
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert output.err == f"Configuration error: {message}\n"
+    assert not requests
 
 
 def test_dutch_address_normalization(tmp_path: Path) -> None:

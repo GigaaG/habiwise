@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fixed Windows home timezone support with the locked `tzdata` dependency
+  and added separate diagnostics for unavailable timezone data and invalid
+  timezone identifiers.
+- Allowed uv 0.13.9 through the remaining 0.13.x releases for local development.
+  CI runs locked checks on Linux and Windows under the required `checks` status.
+
 - Added an HVC waste collection CLI using the shared Dutch home address and
   timezone. The adapter is tested against mocked website responses.
   Standalone access and acceptable automated use remain unverified.

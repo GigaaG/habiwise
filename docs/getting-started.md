@@ -1,7 +1,19 @@
 # Getting started
 
-You need Python 3.12 and [uv 0.13.9](https://docs.astral.sh/uv/getting-started/installation/).
+You need Python 3.12 and [uv](https://docs.astral.sh/uv/getting-started/installation/)
+0.13.9 or a later 0.13.x release (`>=0.13.9,<0.14`).
 The initial targets are Linux and 64-bit Raspberry Pi OS.
+
+On Windows, install Python and uv from PowerShell with Winget:
+
+```powershell
+winget install --id Python.Python.3.12 --exact
+winget install --id astral-sh.uv --exact --version 0.13.15
+```
+
+Open a new PowerShell window and run `uv --version` to check the installed
+version. Manage a Winget installation through Winget. If you already have
+a supported uv version, keep it.
 
 Clone the repository's default branch and install from the committed lockfile.
 If you already have the checkout, run only the last command from its root.
