@@ -26,6 +26,32 @@ Define contracts around actual use cases; specify units, timestamps, validity an
 
 New adapters should be addable without changing unrelated domain logic. Reuse contract tests for equivalent providers. Use fakes for deterministic tests; live integration tests are opt-in and must not require private credentials in public CI.
 
+### Read-only capability discovery
+
+`discover_capabilities` takes integration configuration and an injected
+`CapabilityPort`. The port returns a snapshot keyed by capability identity
+for one integration. The use case reads enabled integrations with at least
+one enabled capability and returns those configured capabilities in
+configuration order. Readings outside that configuration are ignored.
+
+- Identity consists of an integration instance name, a device-local ID scoped
+  to that integration and a capability-local ID scoped to that device. A device
+  can have several independently identified probes of one type. Each configured
+  capability carries its own logical location, so probes on the same device
+  can measure different rooms or areas.
+- Temperature uses degrees Celsius and relative humidity uses percent. An
+  observation carries a source capability identity and an aware timestamp
+  normalized to UTC. Values must be finite, temperatures must be at or above
+  absolute zero and humidity must be between 0 and 100 percent inclusive.
+- A snapshot can report available, unavailable or unknown. An omitted
+  configured capability has unknown availability. A reading can carry an
+  observation only when available, and a missing observation is represented
+  by `None`.
+- If a port read raises or an observation conflicts with its configured
+  source or type, discovery reports the affected integration and exception type.
+  Its enabled capabilities remain visible with unknown availability, and
+  discovery continues with the remaining integrations.
+
 ## Runtime and data
 
 Target a locally hosted Linux/Raspberry Pi deployment initially. A single process or modest container composition is preferred until measured needs justify alternatives. Home Assistant may provide device connectivity; Habiwise owns its own application decisions, not a duplicate device ecosystem. Choose storage, transport, API framework and scheduling mechanisms in the first relevant use case rather than now.
