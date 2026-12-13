@@ -1,0 +1,45 @@
+# Architecture charter
+
+Status: agreed direction; implementation details evolve through small tested use cases.
+
+## Boundaries
+
+Use a modular monolith with hexagonal architecture. Domain logic expresses rules and values; application logic coordinates use cases through ports. Inbound adapters (API, CLI, scheduled jobs, clients) invoke use cases. Outbound adapters translate persistence, external services and physical devices. A composition root owns wiring and configuration. Domain/application code must not import concrete adapters or delivery frameworks.
+
+```mermaid
+flowchart LR
+  Client[Clients and schedulers] --> In[Inbound adapters]
+  In --> App[Application use cases]
+  App --> Domain[Domain rules]
+  App --> Port[Outbound ports]
+  Adapter[Outbound adapters] -. implements .-> Port
+  Adapter --> Ext[Devices, providers, storage]
+```
+
+Arrows from application to ports express dependencies on abstractions, not concrete implementations. Choose concrete packages and interfaces only when needed. Prefer Python standard library and small typed contracts; a shared base class or plugin SDK is not required by default.
+
+## Capabilities and integration contracts
+
+An adapter translates external data and exposes supported capabilities. Configuration/registration determines enabled integrations. Distinguish supported, configured, available and authorized states; capability discovery is not authorization. Consumers query capabilities rather than vendor names. Missing optional capabilities must not break unrelated features. A configured but offline device remains visible with an honest availability state; unconfigured features are omitted from normal dashboards.
+
+Define contracts around actual use cases; specify units, timestamps, validity and error semantics. Normalize measurements at boundaries (SI where appropriate, explicit units and ISO currency codes). Use timezone-aware UTC instants internally and local time zones for display and calendar schedules. Preserve forecast issuance and target times. Keep source metadata and freshness where relevant. Never substitute zero for missing data.
+
+New adapters should be addable without changing unrelated domain logic. Reuse contract tests for equivalent providers. Use fakes for deterministic tests; live integration tests are opt-in and must not require private credentials in public CI.
+
+## Runtime and data
+
+Target a locally hosted Linux/Raspberry Pi deployment initially. A single process or modest container composition is preferred until measured needs justify alternatives. Home Assistant may provide device connectivity; Habiwise owns its own application decisions, not a duplicate device ecosystem. Choose storage, transport, API framework and scheduling mechanisms in the first relevant use case rather than now.
+
+Keep household configuration, secrets, detailed telemetry, logs and backups outside version control. External network access is integration-specific and explicit. Use established authentication and cryptographic libraries, least privilege and secure defaults; never build a custom OAuth or encryption protocol. No inbound internet exposure or public self-hosted CI runner on the home network. Public research sharing is opt-in and separately governed; coarse metadata is not automatically anonymous.
+
+## Physical control
+
+Separate observations, recommendations and commands. Before a command can execute, check explicit user authorization, current availability, supported capability, data freshness and safety constraints. Default to advisory/simulation mode; provide manual override, bounded retries and clear failure reporting. Do not blindly retry non-idempotent commands. No unsafe remote starts or power cycling to bypass appliance safeguards.
+
+## Evolution
+
+Prefer additive versioned public APIs and data schemas; do not silently change meaning or remove fields. Test compatibility and migrations before release, document deprecation and breaking changes. SemVer applies to the documented public contract; keep schema/model versions independent where useful. Start with one vertical slice and defer databases, web frameworks, message brokers, ML infrastructure, public research ingestion and SDKs until requirements justify them.
+
+Future research should retain provenance, compare simple baselines and use time-aware evaluation without future leakage. Public results require privacy and licensing review before publication.
+
+See [principles](principles.md) and [vision](vision.md).
