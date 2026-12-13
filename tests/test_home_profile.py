@@ -1,15 +1,15 @@
 import json
-import sys
-import zoneinfo
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import Mock
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
 
-from habiwise import pdok
+from habiwise import pdok, startup
 from habiwise.home import Coordinates, DutchAddress, InvalidAddress
 from habiwise.resolve_home import main
 from habiwise.startup import ConfigurationError, discover_from_config, load_home_profile
@@ -110,17 +110,11 @@ def test_timezone_error_is_redacted_at_cli(
     path = config(tmp_path, HOME.replace("Europe/Amsterdam", timezone_name) + ADDRESS)
     requests = mock_pdok(monkeypatch, [])
     if not has_data:
-        original_tzpath = zoneinfo.TZPATH
-        monkeypatch.setitem(sys.modules, "tzdata", None)
-        zoneinfo.reset_tzpath([str(tmp_path)])
-        zoneinfo.ZoneInfo.clear_cache()
-        try:
-            assert main([str(path)]) == 2
-        finally:
-            zoneinfo.reset_tzpath(original_tzpath)
-    else:
-        assert main([str(path)]) == 2
+        loader = Mock(spec=ZoneInfo, side_effect=ZoneInfoNotFoundError(timezone_name))
+        loader.no_cache.side_effect = ZoneInfoNotFoundError("Etc/UTC")
+        monkeypatch.setattr(startup, "ZoneInfo", loader)
 
+    assert main([str(path)]) == 2
     output = capsys.readouterr()
     assert output.out == ""
     assert output.err == f"Configuration error: {message}\n"
