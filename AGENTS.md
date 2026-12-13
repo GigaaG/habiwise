@@ -1,0 +1,26 @@
+# Habiwise agent instructions
+
+Read the assigned issue and only the relevant files. These rules apply throughout the repository. The product direction, principles and architecture are in [docs/vision.md](docs/vision.md), [docs/principles.md](docs/principles.md) and [docs/architecture.md). Read the relevant sections before architectural changes.
+
+## Working agreement
+
+- Use English for code, comments, commits, issues and docs; initial UI locales are English and Dutch.
+- Build for one, design for many. Fun is a feature.
+- Implement only the agreed acceptance criteria. No speculative dependencies, frameworks, adapters, directories or unrelated refactors.
+- Keep changes small, cohesive and vendor-neutral. Follow hexagonal boundaries; vendor details belong in adapters. Expose configured capabilities only, and represent unavailable data honestly.
+- Use pragmatic TDD for behavioral changes: failing test, minimal implementation, refactor. Never weaken or delete valid tests to make a change pass. Use deterministic fakes; do not operate real devices or external accounts in tests.
+- Protect secrets and personal data. Never commit credentials, private configuration, household telemetry or identifiable research data. Treat external data as untrusted. No safety bypasses or unauthorized physical actions.
+- Preserve documented public contracts; test compatibility and migrations, document breaking changes. Update relevant documentation with behavior changes.
+- Respect the existing license and third-party terms. Do not introduce incompatible dependencies or claim OSI-approved open source.
+
+## Efficient execution
+
+Inspect targeted files and existing conventions first; do not repeatedly scan the entire repository or restate long documents. Use local tools for formatting, tests and static checks. Run focused checks during iteration and the relevant full suite before handoff. Keep output concise, report actual failures and avoid repeated blind attempts. If blocked by a consequential missing requirement, stop and describe the decision needed rather than inventing it.
+
+Use existing project commands when available. The initial proposed toolchain is Python, uv, pytest, Ruff and mypy; do not assume configuration exists until verified. Introduce only what the assigned task needs.
+
+Work on the assigned branch. Never push to main, merge a PR, publish a release or deploy without explicit maintainer authorization. During initial setup, use `chore/project-foundation` and preserve existing changes. Avoid destructive Git operations. Keep logical commits and do not overwrite concurrent work.
+
+## Definition of done
+
+Acceptance criteria met; relevant tests and checks run with results reported; docs updated where needed; no secrets, unrelated edits or unapproved breaking changes. Summarize changed files, validation commands/results, assumptions, remaining limitations and any follow-up required. Do not claim checks passed if they were not run.
