@@ -1,0 +1,65 @@
+# Fictional home with fixed simulated readings.
+[[integrations]]
+id = "cedar-main"
+adapter = "simulated"
+enabled = true
+
+[[integrations.capabilities]]
+device = "multisensor"
+id = "indoor"
+type = "temperature"
+location = "living room"
+value = 21.5
+
+[[integrations.capabilities]]
+device = "multisensor"
+id = "outdoor"
+type = "temperature"
+location = "garden"
+value = 8.0
+
+[[integrations.capabilities]]
+device = "multisensor"
+id = "humidity"
+type = "relative humidity"
+location = "living room"
+value = 48.0
+
+[[integrations.capabilities]]
+device = "multisensor"
+id = "spare"
+type = "temperature"
+location = "living room"
+enabled = false
+value = 20.0
+
+[[integrations]]
+id = "cedar-annex"
+adapter = "simulated"
+enabled = true
+
+[[integrations.capabilities]]
+device = "multisensor"
+id = "indoor"
+type = "temperature"
+location = "annex hall"
+value = 19.0
+
+[[integrations.capabilities]]
+device = "attic-sensor"
+id = "indoor"
+type = "temperature"
+location = "annex attic"
+availability = "unavailable"
+
+[[integrations]]
+id = "cedar-shed"
+adapter = "simulated"
+enabled = false
+
+[[integrations.capabilities]]
+device = "multisensor"
+id = "indoor"
+type = "temperature"
+location = "shed"
+value = 12.0

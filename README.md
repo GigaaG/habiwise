@@ -16,17 +16,23 @@ The brand palette pairs dark green `#152820` with mint `#A7E1CA`.
 
 ## Capability discovery example
 
-From the repository root, run the example with Python 3.12 and uv.
+From the repository root, run the fictional configuration with Python 3.12
+and uv.
 
 ```sh
-uv run --locked python -m habiwise.example
+uv run --locked python -m habiwise.example integrations.example.toml
 ```
 
-The simulated multisensor reports indoor and garden temperatures and living
-room humidity. A separate hall sensor also reports temperature, and the offline
-attic sensor remains listed as unavailable. The disabled spare channel is
-filtered out. The example uses fixed measurements and timestamps and runs
-locally without hardware or credentials. See the [discovery contract](docs/architecture.md#read-only-capability-discovery).
+Two enabled simulator instances report fixed measurements for the main house
+and annex. The offline attic sensor appears as unavailable. Discovery omits
+the disabled spare channel and the disabled shed integration. The example runs
+locally and uses a fixed UTC observation time. [Example TOML](integrations.example.toml)
+
+For household use, pass the path to your own TOML file and keep it outside
+the repository. If you keep a local copy inside the checkout, name it
+`household.local.toml` or use another filename ending in `.local.toml`.
+Git ignores that suffix. A blank file or `integrations = []` starts with
+no integrations. [Configuration reference](docs/architecture.md#startup-configuration)
 
 ## Development
 

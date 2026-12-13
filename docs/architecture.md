@@ -52,6 +52,42 @@ configuration order. Readings outside that configuration are ignored.
   Its enabled capabilities remain visible with unknown availability, and
   discovery continues with the remaining integrations.
 
+### Startup configuration
+
+The composition root loads a local TOML file once using Python's
+`tomllib`. A blank file or an empty `integrations` array is valid.
+For a populated file, the schema uses these fields.
+
+| Table | Field | Accepted values |
+| --- | --- | --- |
+| `[[integrations]]` | `id` | Required integration ID, unique within the file. |
+| | `adapter` | Required adapter name. The registry currently supports `simulated`. |
+| | `enabled` | Optional boolean, defaults to `true`. |
+| | `capabilities` | Required array of capability tables. Use `capabilities = []` for an integration with no capabilities. |
+| `[[integrations.capabilities]]` | `device`, `id` | Required local IDs. A capability ID must be unique within its device and integration. |
+| | `type` | Required capability type, either `temperature` or `relative humidity`. |
+| | `location` | Required logical location name. |
+| | `enabled` | Optional boolean, defaults to `true`. |
+| | `value` | Optional simulated measurement in degrees Celsius or percent. It must satisfy the domain's measurement bounds. |
+| | `availability` | Optional simulated status, one of `available`, `unavailable` or `unknown`. Defaults to `available` when a value is present and `unknown` otherwise. Only `available` accepts a value. |
+
+IDs and locations are nonempty strings without surrounding whitespace.
+The simulator uses a fixed UTC observation time. The loader rejects unknown
+fields and validates all entries, including disabled ones, before creating
+any adapters. Errors identify the field using zero-based array positions
+or report the parser's position for malformed TOML when available. They omit
+input values. The example CLI reports a configuration error on stderr and
+exits with status 2.
+
+An explicit factory registry resolves adapter names at startup. The
+composition root routes each integration ID through the existing
+`CapabilityPort` and creates a separate adapter instance when discovery
+reads that integration. Disabled integrations and integrations without
+enabled capabilities never reach a factory. Initialization and read
+exceptions follow discovery's failure handling, so affected capabilities
+stay visible with unknown availability and discovery proceeds with the
+remaining integrations. [Fictional example](../integrations.example.toml)
+
 ## Runtime and data
 
 Target a locally hosted Linux/Raspberry Pi deployment initially. A single process or modest container composition is preferred until measured needs justify alternatives. Home Assistant may provide device connectivity; Habiwise owns its own application decisions, not a duplicate device ecosystem. Choose storage, transport, API framework and scheduling mechanisms in the first relevant use case rather than now.
