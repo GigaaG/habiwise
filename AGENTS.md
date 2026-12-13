@@ -13,6 +13,16 @@ Read the assigned issue and only the relevant files. These rules apply throughou
 - Preserve documented public contracts; test compatibility and migrations, document breaking changes. Update relevant documentation with behavior changes.
 - Respect the existing license and third-party terms. Do not introduce incompatible dependencies or claim OSI-approved open source.
 
+## Documentation policy
+
+- Keep [README.md](README.md) product-focused, concise and visually engaging. Update it only when a change materially affects product presentation, feature availability or getting-started instructions.
+- Clearly distinguish implemented functionality from planned functionality. Never present illustrative screenshots or planned functionality as implemented features.
+- Document integration-specific setup, configuration, supported capabilities, data sources and limitations in `docs/integrations/`.
+- Update [architecture documentation](docs/architecture.md) only when architectural boundaries, contracts or significant design decisions change.
+- Record meaningful changes in the [Unreleased section of CHANGELOG.md](CHANGELOG.md#unreleased).
+- Avoid duplication across documentation files. Link to the authoritative guide and preserve useful content by relocating it when its original location no longer fits.
+- Write technical documentation in English and use fictional example data only.
+
 ## Efficient execution
 
 Inspect targeted files and existing conventions first; do not repeatedly scan the entire repository or restate long documents. Use local tools for formatting, tests and static checks. Run focused checks during iteration and the relevant full suite before handoff. Keep output concise, report actual failures and avoid repeated blind attempts. If blocked by a consequential missing requirement, stop and describe the decision needed rather than inventing it.

@@ -1,56 +1,38 @@
-# Habiwise
+<h1 align="center">
+  <img src="docs/assets/habiwise-wordmark.svg" alt="habiwise." width="480">
+</h1>
 
-**habiwise.**
-
-Your home. Your data. Your intelligence.
+<p align="center"><strong>Your home. Your data. Your intelligence.</strong></p>
 
 Habiwise is an early-stage, source-available project for local-first,
-privacy-focused home intelligence. The first read-only slice discovers
-configured measurement capabilities from simulated sources. Device
-connectivity, forecasts and recommendations are part of the
-[product vision](docs/vision.md).
+privacy-focused home intelligence.
 
-Build for one, design for many. Fun is a feature.
+## Available today
 
-The brand palette pairs dark green `#152820` with mint `#A7E1CA`.
+Try read-only capability discovery from the command line. The simulator
+reports temperature and relative humidity for a fictional household and
+shows when a configured sensor is unavailable. The demo runs locally with
+no devices or accounts.
 
-## Capability discovery example
+## Try it locally
 
-From the repository root, run the fictional configuration with Python 3.12
-and uv.
+From the repository root with Python 3.12 and uv, run:
 
 ```sh
 uv run --locked python -m habiwise.example integrations.example.toml
 ```
 
-Two enabled simulator instances report fixed measurements for the main house
-and annex. The offline attic sensor appears as unavailable. Discovery omits
-the disabled spare channel and the disabled shed integration. The example runs
-locally and uses a fixed UTC observation time. [Example TOML](integrations.example.toml)
+[Get started](docs/getting-started.md) · [Explore the simulator](docs/integrations/simulator.md)
 
-For household use, pass the path to your own TOML file and keep it outside
-the repository. If you keep a local copy inside the checkout, name it
-`household.local.toml` or use another filename ending in `.local.toml`.
-Git ignores that suffix. A blank file or `integrations = []` starts with
-no integrations. [Configuration reference](docs/architecture.md#startup-configuration)
+## Where it's headed
 
-## Development
+Device connectivity, forecasts and recommendations are planned. HVC and
+Home Profile are future work. [Read the product vision](docs/vision.md).
 
-Use Python 3.12 and [uv](https://docs.astral.sh/uv/getting-started/installation/)
-0.13.9. The initial targets are Linux and 64-bit Raspberry Pi OS. From the
-repository root, install from the committed lockfile and run the same checks
-as CI.
+*Build for one, design for many. Fun is a feature.*
 
-```sh
-uv sync --locked
-uv run --locked ruff check .
-uv run --locked ruff format --check .
-uv run --locked mypy
-uv run --locked pytest
-```
+---
 
-See the [contribution guide](CONTRIBUTING.md) for change and compatibility
-policies, the [security policy](SECURITY.md) for private reporting, and the
-[changelog](CHANGELOG.md) for project changes.
-
-Habiwise is licensed under [PolyForm Noncommercial 1.0.0](LICENSE).
+[Configuration](docs/configuration.md) · [Contributing](CONTRIBUTING.md) ·
+[Changelog](CHANGELOG.md) · [Security](SECURITY.md) ·
+[PolyForm Noncommercial 1.0.0](LICENSE)
