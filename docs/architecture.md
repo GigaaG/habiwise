@@ -75,6 +75,14 @@ snapshot bound to the normalized input address. Loading a profile reuses a
 matching snapshot without contacting the provider. See the
 [configuration guide](configuration.md#home-profile).
 
+### Waste collection dates
+
+`WasteCollection` represents a local date, waste type, source and optional
+provider stream identifier. The HVC adapter translates provider responses
+into these values. The CLI uses the shared Home Profile for the address and
+local reference date. Collection dates use their own contract alongside
+measurement observations and capability discovery. [HVC guide](integrations/hvc.md)
+
 ## Runtime and data
 
 Target a locally hosted Linux/Raspberry Pi deployment initially. A single process or modest container composition is preferred until measured needs justify alternatives. Home Assistant may provide device connectivity; Habiwise owns its own application decisions, not a duplicate device ecosystem. Choose storage, transport, API framework and scheduling mechanisms in the first relevant use case rather than now.

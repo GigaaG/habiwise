@@ -9,6 +9,7 @@ Read the assigned issue and only the relevant files. These rules apply throughou
 - Implement only the agreed acceptance criteria. No speculative dependencies, frameworks, adapters, directories or unrelated refactors.
 - Keep changes small, cohesive and vendor-neutral. Follow hexagonal boundaries; vendor details belong in adapters. Expose configured capabilities only, and represent unavailable data honestly.
 - Use pragmatic TDD for behavioral changes: failing test, minimal implementation, refactor. Never weaken or delete valid tests to make a change pass. Use deterministic fakes; do not operate real devices or external accounts in tests.
+- Prefer meaningful behavioral coverage over test count. Reuse existing fixtures and parameterize equivalent scenarios. Avoid redundant tests, but preserve distinct behavioral guarantees and regression coverage. Never remove valid tests merely to reduce suite size.
 - Protect secrets and personal data. Never commit credentials, private configuration, household telemetry or identifiable research data. Treat external data as untrusted. No safety bypasses or unauthorized physical actions.
 - Preserve documented public contracts; test compatibility and migrations, document breaking changes. Update relevant documentation with behavior changes.
 - Respect the existing license and third-party terms. Do not introduce incompatible dependencies or claim OSI-approved open source.
