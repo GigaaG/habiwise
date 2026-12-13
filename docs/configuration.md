@@ -39,3 +39,32 @@ disabled entries, before creating any adapters. Validation errors identify
 fields using zero-based array positions. Invalid TOML reports the parser's
 position when available. Diagnostics omit input values. The example CLI
 writes configuration errors to stderr and exits with status 2.
+
+## Home profile
+
+Add an optional `[home]` table to share a location and timezone across
+integrations. It can coexist with integration settings in the same file.
+This fictional coordinates-only profile is valid:
+
+```toml
+[home]
+country_code = "NL"
+timezone = "Europe/Amsterdam"
+
+[home.coordinates]
+latitude = 52.3
+longitude = 5.1
+```
+
+`country_code` is a two-letter country code stored in uppercase.
+`timezone` is an IANA timezone available in the system timezone database.
+If you include `[home.coordinates]`, provide both finite WGS84 values
+in decimal degrees. Latitude ranges from −90 to 90 and longitude from
+−180 to 180. Manual coordinates take precedence when a resolved address
+also supplies coordinates.
+
+For Dutch addresses, see the [address resolution guide](integrations/pdok.md).
+For other countries, an optional `[home.address]` can contain any of
+`address_line`, `postal_code`, `locality`, and `region`. Supply at
+least one nonempty string and use the local address format. Other country
+resolvers are deferred.

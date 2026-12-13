@@ -1,11 +1,12 @@
-"""Load local integration configuration and wire startup capability discovery."""
+"""Load local household configuration and wire startup capability discovery."""
 
 import re
 import tomllib
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from habiwise.application import (
     CapabilityConfig,
@@ -25,6 +26,14 @@ from habiwise.domain import (
     Observation,
     Unit,
 )
+from habiwise.home import (
+    Coordinates,
+    DutchAddress,
+    HomeProfile,
+    InternationalAddress,
+    InvalidAddress,
+)
+from habiwise.home_cache import read_resolution
 from habiwise.simulator import SimulatedCapabilityPort
 
 type Snapshot = Mapping[CapabilityId, CapabilityReading]
@@ -63,13 +72,27 @@ class _IntegrationRouter:
 
 def discover_from_config(path: Path) -> DiscoveryResult:
     """Validate the entire TOML file, then discover configured capabilities."""
-    integrations = _load_configuration(path)
+    table = _read_configuration(path)
+    if "home" in table:
+        _parse_home(table["home"])
+    integrations = _parse_integrations(table)
     return discover_capabilities(
         tuple(item.config for item in integrations), _IntegrationRouter(integrations)
     )
 
 
-def _load_configuration(path: Path) -> tuple[_ConfiguredIntegration, ...]:
+def load_home_profile(path: Path) -> HomeProfile | None:
+    """Load the configured home and any matching local resolution without a lookup."""
+    table = _read_configuration(path)
+    if "home" not in table:
+        return None
+    profile = _parse_home(table["home"])
+    if isinstance(profile.address, DutchAddress):
+        return replace(profile, resolution=read_resolution(path, profile.address))
+    return profile
+
+
+def _read_configuration(path: Path) -> dict[str, object]:
     try:
         with path.open("rb") as file:
             table = tomllib.load(file)
@@ -92,7 +115,85 @@ def _load_configuration(path: Path) -> tuple[_ConfiguredIntegration, ...]:
             "Invalid TOML value. Check numeric and date literals."
         ) from None
 
-    _check_fields(table, "root", {"integrations"})
+    _check_fields(table, "root", {"home", "integrations"})
+    return table
+
+
+def _parse_home(value: object) -> HomeProfile:
+    table = _table(
+        value, "home", {"country_code", "timezone", "address", "coordinates"}
+    )
+    country = table.get("country_code")
+    if not isinstance(country, str) or not re.fullmatch(
+        r"[A-Za-z]{2}", country.strip()
+    ):
+        raise ConfigurationError("home.country_code must be a two-letter country code.")
+    country = country.strip().upper()
+
+    timezone_name = _name(table, "home", "timezone")
+    if timezone_name.startswith(("posix/", "right/")) or timezone_name in {
+        "localtime",
+        "posixrules",
+    }:
+        raise ConfigurationError("home.timezone must be an IANA timezone.")
+    try:
+        timezone = ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ConfigurationError("home.timezone must be an IANA timezone.") from None
+
+    address = _parse_address(table["address"], country) if "address" in table else None
+    coordinates = None
+    if "coordinates" in table:
+        point = _table(
+            table["coordinates"], "home.coordinates", {"latitude", "longitude"}
+        )
+        try:
+            coordinates = Coordinates.parse(
+                point.get("latitude"), point.get("longitude")
+            )
+        except ValueError as error:
+            raise ConfigurationError(f"home.coordinates.{error}") from None
+    return HomeProfile(country, timezone, address, coordinates)
+
+
+def _parse_address(value: object, country: str) -> DutchAddress | InternationalAddress:
+    if country == "NL":
+        fields = {
+            "postal_code",
+            "house_number",
+            "house_letter",
+            "house_number_addition",
+        }
+        table = _table(value, "home.address", fields)
+        try:
+            return DutchAddress.parse(
+                table.get("postal_code"),
+                table.get("house_number"),
+                table.get("house_letter"),
+                table.get("house_number_addition"),
+            )
+        except InvalidAddress as error:
+            raise ConfigurationError(str(error)) from None
+
+    fields = {"address_line", "postal_code", "locality", "region"}
+    table = _table(value, "home.address", fields)
+    if not table:
+        raise ConfigurationError("home.address must have at least one address field.")
+    return InternationalAddress(
+        **{key: _name(table, "home.address", key) for key in table}
+    )
+
+
+def _table(value: object, path: str, fields: set[str]) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise ConfigurationError(f"{path} must be a table.")
+    _check_fields(value, path, fields)
+    return value
+
+
+def _parse_integrations(
+    table: Mapping[str, object],
+) -> tuple[_ConfiguredIntegration, ...]:
     integrations: list[_ConfiguredIntegration] = []
     integration_ids: set[IntegrationId] = set()
     for index, entry in enumerate(

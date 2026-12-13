@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added an optional local home profile and an explicit Dutch address
+  resolution command backed by PDOK Locatieserver. Matching resolved profiles
+  can be reused offline alongside manually configured coordinates.
+
 - Reworked the README as a product landing page, moved technical setup
   into dedicated guides and established a repository documentation policy.
 
