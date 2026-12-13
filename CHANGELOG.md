@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added offline solar position, daily daylight and twilight, solar paths, and
+  remaining daylight calculations through the Home Profile and solar CLI.
+
 - Fixed Windows home timezone support with the locked `tzdata` dependency
   and added separate diagnostics for unavailable timezone data and invalid
   timezone identifiers.
