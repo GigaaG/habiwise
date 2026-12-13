@@ -91,6 +91,17 @@ into these values. The CLI uses the shared Home Profile for the address and
 local reference date. Collection dates use their own contract alongside
 measurement observations and capability discovery. [HVC guide](integrations/hvc.md)
 
+### Weather forecasts
+
+The Open-Meteo adapter returns a `WeatherForecast` with model-derived current
+conditions and hourly predictions. The forecast contract lives alongside the
+other domain values and carries UTC validity, retrieval time, model provenance,
+requested and grid coordinates, units and aggregation semantics. The CLI
+loads the Home Profile, uses its effective coordinates for one explicit fetch
+and converts times to the home timezone for display. Weather estimates use
+their own contract independent of device observations and `CapabilityPort`.
+[Open-Meteo integration guide](integrations/open-meteo.md)
+
 ## Runtime and data
 
 Target a locally hosted Linux/Raspberry Pi deployment initially. A single process or modest container composition is preferred until measured needs justify alternatives. Home Assistant may provide device connectivity; Habiwise owns its own application decisions, not a duplicate device ecosystem. Choose storage, transport, API framework and scheduling mechanisms in the first relevant use case rather than now.
