@@ -16,7 +16,7 @@ privacy-focused home intelligence.
   Dutch address through PDOK for offline reuse. [Address setup](docs/integrations/pdok.md)
 - **Weather Intelligence:** Request model-derived current conditions and a
   48-hour hourly forecast from Open-Meteo using KNMI HARMONIE AROME Netherlands.
-  The CLI is covered by mocked tests. Live verification is pending.
+  The CLI is covered by mocked tests and has been live-tested on Windows.
   [Weather forecast guide](docs/integrations/open-meteo.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
