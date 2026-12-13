@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Updated the product feature overview and documentation consistency checks.
+
 - Added offline solar position, daily daylight and twilight, solar paths, and
   remaining daylight calculations through the Home Profile and solar CLI.
 
@@ -13,7 +15,8 @@
 
 - Added an HVC waste collection CLI using the shared Dutch home address and
   timezone. The adapter is tested against mocked website responses.
-  Standalone access and acceptable automated use remain unverified.
+  Standalone access was verified for one household on 2026-12-13;
+  acceptable recurring automated use and broader verification remain pending (#29).
 
 - Enforced BAG house number and suffix rules for Dutch addresses. Address
   resolution and cache reuse now preserve exact suffix casing.
