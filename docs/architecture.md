@@ -75,6 +75,14 @@ snapshot bound to the normalized input address. Loading a profile reuses a
 matching snapshot without contacting the provider. See the
 [configuration guide](configuration.md#home-profile).
 
+### Solar geometry
+
+`SolarGeometry` uses coordinates and an IANA timezone from the Home Profile or
+directly from its caller. The calculation boundary returns position, events
+and intervals backed by an offline ephemeris. These values have their own
+contract independent of observations and `CapabilityPort`.
+[Solar geometry guide](solar-geometry.md)
+
 ### Waste collection dates
 
 `WasteCollection` represents a local date, waste type, source and optional

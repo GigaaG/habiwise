@@ -70,6 +70,8 @@ in decimal degrees. Latitude ranges from −90 to 90 and longitude from
 also supplies coordinates.
 
 For Dutch addresses, see the [address resolution guide](integrations/pdok.md).
+The [solar geometry CLI](solar-geometry.md) uses the profile's timezone and
+effective coordinates entirely offline.
 For other countries, an optional `[home.address]` can contain any of
 `address_line`, `postal_code`, `locality`, and `region`. Supply at
 least one nonempty string and use the local address format. Other country
