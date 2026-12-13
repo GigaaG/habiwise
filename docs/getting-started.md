@@ -33,3 +33,12 @@ When it has a measurement, it also prints the value, unit and UTC timestamp.
 See the [simulator guide](integrations/simulator.md) for what the fictional
 example reports. To pass a different TOML file, follow the
 [configuration guide](configuration.md).
+
+## Explore available features
+
+- [Home Profile](configuration.md#home-profile): set your location and timezone.
+- [Dutch address resolution](integrations/pdok.md): resolve and save coordinates locally.
+- [Solar geometry](solar-geometry.md): calculate solar position and daylight offline from configured or cached coordinates.
+- [HVC waste collection](integrations/hvc.md): read the provider requirements and verification limitations before live use.
+
+Windows and Linux development checks are covered by CI. Native Raspberry Pi execution is not yet verified.
