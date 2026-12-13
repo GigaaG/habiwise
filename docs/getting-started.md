@@ -39,6 +39,7 @@ example reports. To pass a different TOML file, follow the
 - [Home Profile](configuration.md#home-profile): set your location and timezone.
 - [Dutch address resolution](integrations/pdok.md): resolve and save coordinates locally.
 - [Solar geometry](solar-geometry.md): calculate solar position and daylight offline from configured or cached coordinates.
+- [Weather forecast](integrations/open-meteo.md): fetch model-derived current conditions and hourly forecasts on demand.
 - [HVC waste collection](integrations/hvc.md): read the provider requirements and verification limitations before live use.
 
 Windows and Linux development checks are covered by CI. Native Raspberry Pi execution is not yet verified.
