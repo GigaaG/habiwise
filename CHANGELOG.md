@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reworked the README as a product landing page, moved technical setup
+  into dedicated guides and established a repository documentation policy.
+
 - Added local TOML startup configuration and explicit adapter routing.
   The fictional example runs two independent simulator instances and includes
   a disabled integration. Configuration errors identify invalid fields, and

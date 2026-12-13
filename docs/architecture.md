@@ -54,39 +54,15 @@ configuration order. Readings outside that configuration are ignored.
 
 ### Startup configuration
 
-The composition root loads a local TOML file once using Python's
-`tomllib`. A blank file or an empty `integrations` array is valid.
-For a populated file, the schema uses these fields.
-
-| Table | Field | Accepted values |
-| --- | --- | --- |
-| `[[integrations]]` | `id` | Required integration ID, unique within the file. |
-| | `adapter` | Required adapter name. The registry currently supports `simulated`. |
-| | `enabled` | Optional boolean, defaults to `true`. |
-| | `capabilities` | Required array of capability tables. Use `capabilities = []` for an integration with no capabilities. |
-| `[[integrations.capabilities]]` | `device`, `id` | Required local IDs. A capability ID must be unique within its device and integration. |
-| | `type` | Required capability type, either `temperature` or `relative humidity`. |
-| | `location` | Required logical location name. |
-| | `enabled` | Optional boolean, defaults to `true`. |
-| | `value` | Optional simulated measurement in degrees Celsius or percent. It must satisfy the domain's measurement bounds. |
-| | `availability` | Optional simulated status, one of `available`, `unavailable` or `unknown`. Defaults to `available` when a value is present and `unknown` otherwise. Only `available` accepts a value. |
-
-IDs and locations are nonempty strings without surrounding whitespace.
-The simulator uses a fixed UTC observation time. The loader rejects unknown
-fields and validates all entries, including disabled ones, before creating
-any adapters. Errors identify the field using zero-based array positions
-or report the parser's position for malformed TOML when available. They omit
-input values. The example CLI reports a configuration error on stderr and
-exits with status 2.
+The composition root loads [local TOML configuration](configuration.md) with
+Python's `tomllib` and validates the whole file before constructing adapters.
 
 An explicit factory registry resolves adapter names at startup. The
 composition root routes each integration ID through the existing
 `CapabilityPort` and creates a separate adapter instance when discovery
 reads that integration. Disabled integrations and integrations without
-enabled capabilities never reach a factory. Initialization and read
-exceptions follow discovery's failure handling, so affected capabilities
-stay visible with unknown availability and discovery proceeds with the
-remaining integrations. [Fictional example](../integrations.example.toml)
+enabled capabilities never reach a factory. Initialization exceptions follow
+the discovery failure contract above.
 
 ## Runtime and data
 
@@ -100,7 +76,7 @@ Separate observations, recommendations and commands. Before a command can execut
 
 ## Evolution
 
-Prefer additive versioned public APIs and data schemas; do not silently change meaning or remove fields. Test compatibility and migrations before release, document deprecation and breaking changes. SemVer applies to the documented public contract; keep schema/model versions independent where useful. Start with one vertical slice and defer databases, web frameworks, message brokers, ML infrastructure, public research ingestion and SDKs until requirements justify them.
+Start with one vertical slice and defer databases, web frameworks, message brokers, ML infrastructure, public research ingestion and SDKs until requirements justify them. Follow the [versioning and compatibility policy](../CONTRIBUTING.md#versioning-and-backwards-compatibility) for public APIs and data schemas.
 
 Future research should retain provenance, compare simple baselines and use time-aware evaluation without future leakage. Public results require privacy and licensing review before publication.
 
