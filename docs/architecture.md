@@ -64,6 +64,17 @@ reads that integration. Disabled integrations and integrations without
 enabled capabilities never reach a factory. Initialization exceptions follow
 the discovery failure contract above.
 
+### Home profile
+
+`load_home_profile` exposes one typed local profile with an IANA timezone,
+optional structured address and optional coordinates. Consumers can inspect
+whether the effective coordinates were manually configured or resolved.
+The PDOK adapter translates BAG-derived results into the shared
+`ResolvedAddress` contract. The explicit resolution command writes a local
+snapshot bound to the normalized input address. Loading a profile reuses a
+matching snapshot without contacting the provider. See the
+[configuration guide](configuration.md#home-profile).
+
 ## Runtime and data
 
 Target a locally hosted Linux/Raspberry Pi deployment initially. A single process or modest container composition is preferred until measured needs justify alternatives. Home Assistant may provide device connectivity; Habiwise owns its own application decisions, not a duplicate device ecosystem. Choose storage, transport, API framework and scheduling mechanisms in the first relevant use case rather than now.

@@ -224,3 +224,4 @@ __marimo__/
 
 # Private household configuration
 *.local.toml
+*.local.json
