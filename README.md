@@ -14,6 +14,10 @@ privacy-focused home intelligence.
   offline. [Explore solar geometry](docs/solar-geometry.md)
 - **Home Profile:** Configure your home's location and timezone, or resolve a
   Dutch address through PDOK for offline reuse. [Address setup](docs/integrations/pdok.md)
+- **Weather Intelligence:** Request model-derived current conditions and a
+  48-hour hourly forecast from Open-Meteo using KNMI HARMONIE AROME Netherlands.
+  The CLI is covered by mocked tests. Live verification is pending.
+  [Weather forecast guide](docs/integrations/open-meteo.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)
@@ -33,7 +37,7 @@ uv run --locked python -m habiwise.example integrations.example.toml
 
 ## Where it's headed
 
-Weather intelligence, solar production forecasts, energy optimization, device connectivity and context-aware recommendations are planned. [Read the product vision](docs/vision.md).
+Morning Briefing, solar production forecasts, energy optimization, device connectivity and context-aware recommendations are planned. [Read the product vision](docs/vision.md).
 
 *Build for one, design for many. Fun is a feature.*
 
