@@ -119,7 +119,12 @@ against the official [Forecast API](https://open-meteo.com/en/docs),
 [Open-Meteo's documentation repository](https://github.com/open-meteo/open-meteo-website/tree/fcc4303b71a303d1f385279fb1f6f805afde389a).
 Automated tests use deterministic mocked responses. The development
 environment returned HTTP 403 when connecting to the API host, so the live
-response shape and data availability remain unverified.
+response shape could not be verified in that environment. On 2026-12-13,
+the maintainer successfully ran the CLI on Windows for one configured Dutch
+household: current conditions and all 48 hourly summary rows were populated,
+and all 204 tests passed. This verifies the response parsing and displayed
+fields for that request, not the accuracy of predictions, availability of
+every additional hourly variable, or all model coverage areas.
 
 For a local noncommercial smoke test, create a temporary config file with
 these example coordinates and run the `--all-hours` command above with that
