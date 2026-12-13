@@ -3,11 +3,11 @@
 You need Python 3.12 and [uv 0.13.9](https://docs.astral.sh/uv/getting-started/installation/).
 The initial targets are Linux and 64-bit Raspberry Pi OS.
 
-Clone the current development branch and install from the committed lockfile.
+Clone the repository's default branch and install from the committed lockfile.
 If you already have the checkout, run only the last command from its root.
 
 ```sh
-git clone --branch chore/project-foundation https://github.com/GigaaG/habiwise.git
+git clone https://github.com/GigaaG/habiwise.git
 cd habiwise
 uv sync --locked
 ```
