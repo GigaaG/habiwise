@@ -5,13 +5,28 @@
 Your home. Your data. Your intelligence.
 
 Habiwise is an early-stage, source-available project for local-first,
-privacy-focused home intelligence. The repository currently provides a Python
-development foundation. Device connectivity, forecasts and recommendations are
-part of the [product vision](docs/vision.md).
+privacy-focused home intelligence. The first read-only slice discovers
+configured measurement capabilities from simulated sources. Device
+connectivity, forecasts and recommendations are part of the
+[product vision](docs/vision.md).
 
 Build for one, design for many. Fun is a feature.
 
 The brand palette pairs dark green `#152820` with mint `#A7E1CA`.
+
+## Capability discovery example
+
+From the repository root, run the example with Python 3.12 and uv.
+
+```sh
+uv run --locked python -m habiwise.example
+```
+
+The simulated multisensor reports indoor and garden temperatures and living
+room humidity. A separate hall sensor also reports temperature, and the offline
+attic sensor remains listed as unavailable. The disabled spare channel is
+filtered out. The example uses fixed measurements and timestamps and runs
+locally without hardware or credentials. See the [discovery contract](docs/architecture.md#read-only-capability-discovery).
 
 ## Development
 
