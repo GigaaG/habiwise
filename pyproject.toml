@@ -10,13 +10,13 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = "PolyForm-Noncommercial-1.0.0"
 license-files = ["LICENSE"]
-dependencies = []
+dependencies = ["tzdata; sys_platform == 'win32'"]
 
 [dependency-groups]
 dev = ["mypy>=1.19,<3", "pytest>=9,<10", "ruff>=0.15,<0.16"]
 
 [tool.uv]
-required-version = "==0.13.9"
+required-version = ">=0.13.9,<0.14"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

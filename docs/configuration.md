@@ -57,7 +57,13 @@ longitude = 5.1
 ```
 
 `country_code` is a two-letter country code stored in uppercase.
-`timezone` is an IANA timezone available in the system timezone database.
+`timezone` is an IANA timezone identifier such as `Europe/Amsterdam`.
+On Linux, use the system's IANA timezone database (typically provided by the
+distribution's `tzdata` package). On Windows, `uv sync --locked` installs
+Python's first-party `tzdata` package. Python's
+[`zoneinfo` module](https://docs.python.org/3.12/library/zoneinfo.html#data-sources)
+uses it when system timezone data is unavailable.
+
 If you include `[home.coordinates]`, provide both finite WGS84 values
 in decimal degrees. Latitude ranges from −90 to 90 and longitude from
 −180 to 180. Manual coordinates take precedence when a resolved address

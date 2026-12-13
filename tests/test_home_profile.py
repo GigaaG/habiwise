@@ -2,12 +2,14 @@ import json
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import Mock
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
 
-from habiwise import pdok
+from habiwise import pdok, startup
 from habiwise.home import Coordinates, DutchAddress, InvalidAddress
 from habiwise.resolve_home import main
 from habiwise.startup import ConfigurationError, discover_from_config, load_home_profile
@@ -88,6 +90,35 @@ def test_invalid_profile_is_redacted(tmp_path: Path, contents: str, field: str) 
     with pytest.raises(ConfigurationError, match=field) as error:
         discover_from_config(config(tmp_path, contents))
     assert "Private/Unknown" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("timezone_name", "has_data", "message"),
+    [
+        ("Private/Unknown", True, "home.timezone must be an IANA timezone."),
+        ("Europe/Amsterdam", False, "IANA timezone data is unavailable."),
+    ],
+)
+def test_timezone_error_is_redacted_at_cli(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    timezone_name: str,
+    has_data: bool,
+    message: str,
+) -> None:
+    path = config(tmp_path, HOME.replace("Europe/Amsterdam", timezone_name) + ADDRESS)
+    requests = mock_pdok(monkeypatch, [])
+    if not has_data:
+        loader = Mock(spec=ZoneInfo, side_effect=ZoneInfoNotFoundError(timezone_name))
+        loader.no_cache.side_effect = ZoneInfoNotFoundError("Etc/UTC")
+        monkeypatch.setattr(startup, "ZoneInfo", loader)
+
+    assert main([str(path)]) == 2
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert output.err == f"Configuration error: {message}\n"
+    assert not requests
 
 
 def test_dutch_address_normalization(tmp_path: Path) -> None:

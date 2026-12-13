@@ -130,17 +130,7 @@ def _parse_home(value: object) -> HomeProfile:
         raise ConfigurationError("home.country_code must be a two-letter country code.")
     country = country.strip().upper()
 
-    timezone_name = _name(table, "home", "timezone")
-    if timezone_name.startswith(("posix/", "right/")) or timezone_name in {
-        "localtime",
-        "posixrules",
-    }:
-        raise ConfigurationError("home.timezone must be an IANA timezone.")
-    try:
-        timezone = ZoneInfo(timezone_name)
-    except (ZoneInfoNotFoundError, ValueError):
-        raise ConfigurationError("home.timezone must be an IANA timezone.") from None
-
+    timezone = _parse_timezone(_name(table, "home", "timezone"))
     address = _parse_address(table["address"], country) if "address" in table else None
     coordinates = None
     if "coordinates" in table:
@@ -154,6 +144,25 @@ def _parse_home(value: object) -> HomeProfile:
         except ValueError as error:
             raise ConfigurationError(f"home.coordinates.{error}") from None
     return HomeProfile(country, timezone, address, coordinates)
+
+
+def _parse_timezone(name: str) -> ZoneInfo:
+    if name.startswith(("posix/", "right/")) or name in {"localtime", "posixrules"}:
+        raise ConfigurationError("home.timezone must be an IANA timezone.")
+    unavailable = "IANA timezone data is unavailable."
+    try:
+        return ZoneInfo(name)
+    except ZoneInfoNotFoundError:
+        # A missing key and a missing database raise the same exception.
+        try:
+            ZoneInfo.no_cache("Etc/UTC")
+        except (ZoneInfoNotFoundError, OSError, ValueError, EOFError):
+            raise ConfigurationError(unavailable) from None
+    except (OSError, EOFError):
+        raise ConfigurationError(unavailable) from None
+    except ValueError:
+        pass
+    raise ConfigurationError("home.timezone must be an IANA timezone.") from None
 
 
 def _parse_address(value: object, country: str) -> DutchAddress | InternationalAddress:
