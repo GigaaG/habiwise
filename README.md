@@ -9,21 +9,21 @@ privacy-focused home intelligence.
 
 ## Available today
 
-Try read-only capability discovery from the command line. The simulator
-reports temperature and relative humidity for a fictional household and
-shows when a configured sensor is unavailable. The demo runs locally with
-no devices or accounts.
-
-You can also configure a local home profile with a timezone and coordinates,
-or resolve a Dutch address for offline reuse. [Address setup](docs/integrations/pdok.md)
-
-An HVC waste collection calendar is implemented and tested with mocked
-responses. Standalone access and acceptable automated use still need
-verification before household use. [HVC integration](docs/integrations/hvc.md)
+- **Solar Intelligence:** Calculate solar position, sunrise, sunset, twilight,
+  golden and blue hours, daylight duration and daily solar paths entirely
+  offline. [Explore solar geometry](docs/solar-geometry.md)
+- **Home Profile:** Configure your home's location and timezone, or resolve a
+  Dutch address through PDOK for offline reuse. [Address setup](docs/integrations/pdok.md)
+- **Household Information:** Retrieve address-specific HVC waste collection
+  dates. Standalone connectivity was verified for one household; recurring
+  automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)
+- **Capability Discovery:** Explore temperature, relative humidity and sensor
+  availability with a fictional household simulator. No physical devices
+  or accounts required. [Simulator guide](docs/integrations/simulator.md)
 
 ## Try it locally
 
-From the repository root with Python 3.12 and uv, run:
+From the repository root, after following the [installation guide](docs/getting-started.md), run the simulator with Python 3.12 and uv:
 
 ```sh
 uv run --locked python -m habiwise.example integrations.example.toml
@@ -33,7 +33,7 @@ uv run --locked python -m habiwise.example integrations.example.toml
 
 ## Where it's headed
 
-Device connectivity, forecasts and recommendations are planned. [Read the product vision](docs/vision.md).
+Weather intelligence, solar production forecasts, energy optimization, device connectivity and context-aware recommendations are planned. [Read the product vision](docs/vision.md).
 
 *Build for one, design for many. Fun is a feature.*
 

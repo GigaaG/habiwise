@@ -17,7 +17,11 @@ Read the assigned issue and only the relevant files. These rules apply throughou
 ## Documentation policy
 
 - Prefer authoritative, primary sources for domain rules, standards and external API contracts. Treat third-party examples as exploratory evidence, not normative specifications. Explicitly document assumptions and unverified behavior.
-- Keep [README.md](README.md) product-focused, concise and visually engaging. Update it only when a change materially affects product presentation, feature availability or getting-started instructions.
+- Keep [README.md](README.md) product-focused, concise and visually engaging.
+- Every change that introduces, removes or materially changes user-facing functionality MUST update the README's current feature overview in the same pull request. Update getting-started instructions and material validation status when they change.
+- Keep technical implementation details in dedicated guides and link to them from the README.
+- Verify that README.md, CHANGELOG.md and relevant guides consistently describe actual feature availability, validation status and known limitations.
+- During final validation, explicitly report whether the README was updated; if not, briefly explain why.
 - Clearly distinguish implemented functionality from planned functionality. Never present illustrative screenshots or planned functionality as implemented features.
 - Document integration-specific setup, configuration, supported capabilities, data sources and limitations in `docs/integrations/`.
 - Update [architecture documentation](docs/architecture.md) only when architectural boundaries, contracts or significant design decisions change.
@@ -35,4 +39,4 @@ Work on the assigned branch. Never push to main, merge a PR, publish a release o
 
 ## Definition of done
 
-Acceptance criteria met; relevant tests and checks run with results reported; docs updated where needed; no secrets, unrelated edits or unapproved breaking changes. Summarize changed files, validation commands/results, assumptions, remaining limitations and any follow-up required. Do not claim checks passed if they were not run.
+Acceptance criteria met; relevant tests and checks run with results reported; documentation consistency and README update requirement explicitly checked; no secrets, unrelated edits or unapproved breaking changes. Summarize changed files, validation commands/results, assumptions, remaining limitations and any follow-up required. Do not claim checks passed if they were not run.
