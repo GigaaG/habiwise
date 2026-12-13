@@ -93,5 +93,8 @@ ID are distinct strings. Missing values stay missing. The saved result
 includes the source and UTC validation timestamp.
 
 The request and response shape were checked against PDOK's published
-examples. The Cloud network policy blocked verification against the live
-endpoint. Automated tests use fictional data. [PDOK Locatieserver API documentation](https://github.com/PDOK/locatieserver/wiki/API-Locatieserver)
+examples. The Cloud network policy initially blocked live verification.
+On 2026-12-13 the maintainer successfully resolved and saved one Dutch
+household address on Windows, then used the cached coordinates for local
+solar calculations. This smoke test does not establish coverage of all
+address variants. Automated tests use fictional data. [PDOK Locatieserver API documentation](https://github.com/PDOK/locatieserver/wiki/API-Locatieserver)
