@@ -8,13 +8,13 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from habiwise import pdok
-from habiwise.home import Coordinates, DutchAddress
+from habiwise.home import Coordinates, DutchAddress, InvalidAddress
 from habiwise.resolve_home import main
 from habiwise.startup import ConfigurationError, discover_from_config, load_home_profile
 
 HOME = '[home]\ncountry_code = " nl "\ntimezone = "Europe/Amsterdam"\n'
 ADDRESS = '[home.address]\npostal_code = " 1234 zx "\nhouse_number = 27\n'
-SUFFIXES = 'house_letter = "a"\nhouse_number_addition = "bis"\n'
+SUFFIXES = 'house_letter = "A"\nhouse_number_addition = "BIS"\n'
 DOCUMENT = {
     "type": "adres",
     "bron": "BAG",
@@ -75,7 +75,9 @@ def test_foreign_address_is_local_only(tmp_path: Path) -> None:
         (HOME + ADDRESS.replace("1234 zx", "0000 zx"), "postal_code"),
         (HOME + ADDRESS.replace("27", "true"), "house_number"),
         (HOME + ADDRESS.replace("27", "0"), "house_number"),
+        (HOME + ADDRESS.replace("27", "100000"), "house_number"),
         (HOME + ADDRESS + 'house_letter = "AB"\n', "house_letter"),
+        (HOME + ADDRESS + 'house_number_addition = "A-1"\n', "house_number_addition"),
         (HOME + "[home.coordinates]\nlatitude = 91\nlongitude = 1", "latitude"),
         (HOME + "[home.coordinates]\nlatitude = 0\nlongitude = -181", "longitude"),
         (HOME + "[home.coordinates]\nlatitude = nan\nlongitude = 1", "latitude"),
@@ -89,9 +91,10 @@ def test_invalid_profile_is_redacted(tmp_path: Path, contents: str, field: str) 
 
 
 def test_dutch_address_normalization(tmp_path: Path) -> None:
-    profile = load_home_profile(config(tmp_path, HOME + ADDRESS + SUFFIXES))
+    suffixes = 'house_letter = "a"\nhouse_number_addition = "biS"\n'
+    profile = load_home_profile(config(tmp_path, HOME + ADDRESS + suffixes))
     assert profile is not None
-    assert profile.address == DutchAddress("1234ZX", 27, "A", "BIS")
+    assert profile.address == DutchAddress("1234ZX", 27, "a", "biS")
 
 
 def mock_pdok(
@@ -177,7 +180,7 @@ def test_resolve_and_reuse_profile_offline(
     assert "Private" not in error
     assert load_home_profile(path) == manual
 
-    config(tmp_path, HOME + ADDRESS + SUFFIXES.replace("bis", "ter"))
+    config(tmp_path, HOME + ADDRESS + SUFFIXES.replace("BIS", "TER"))
     changed = load_home_profile(path)
     assert changed is not None
     assert changed.resolution is None and changed.coordinates is None
@@ -194,9 +197,14 @@ def test_resolve_and_reuse_profile_offline(
         ([], pdok.NoMatch),
         ([DOCUMENT | {"huisnummer": 28}], pdok.NoMatch),
         ([DOCUMENT | {"huisletter": "B"}], pdok.NoMatch),
+        ([DOCUMENT | {"huisletter": "a"}], pdok.NoMatch),
+        ([DOCUMENT | {"huisnummertoevoeging": "bis"}], pdok.NoMatch),
         ([DOCUMENT | {"huisnummertoevoeging": "A"}], pdok.NoMatch),
         ([DOCUMENT, DOCUMENT], pdok.AmbiguousAddress),
         ([DOCUMENT | {"huisnummer": "27"}], pdok.MalformedResponse),
+        ([DOCUMENT | {"huisnummer": 100000}], pdok.MalformedResponse),
+        ([DOCUMENT | {"huisletter": " A"}], pdok.MalformedResponse),
+        ([DOCUMENT | {"huisnummertoevoeging": "A-1"}], pdok.MalformedResponse),
         ([DOCUMENT | {"centroide_ll": "POINT(181 0)"}], pdok.MalformedResponse),
         ([DOCUMENT | {"nummeraanduiding_id": 123}], pdok.MalformedResponse),
     ],
@@ -268,3 +276,100 @@ def test_address_edit_during_lookup_does_not_save_outdated_result(
     mock_pdok(monkeypatch, [DOCUMENT], during_request=change_address)
     assert main([str(path)]) == 2
     assert not list(tmp_path.glob("*.local.json"))
+
+
+@pytest.mark.parametrize("number", [1, 99999])
+def test_valid_bag_house_numbers(number: int) -> None:
+    assert DutchAddress.parse("1234ZX", number).house_number == number
+
+
+@pytest.mark.parametrize("number", [0, -1, 100000, True, False, 1.0, 1.5, "1"])
+def test_invalid_bag_house_numbers(number: object) -> None:
+    with pytest.raises(InvalidAddress, match=r"home.address.house_number\b"):
+        DutchAddress.parse("1234ZX", number)
+
+
+@pytest.mark.parametrize(
+    "addition", ["BIS", "bis", "II", "HS", "1", "12", "1ET", "A123"]
+)
+def test_valid_bag_additions_preserve_case(addition: str) -> None:
+    assert DutchAddress.parse("1234ZX", 27, "a", addition) == DutchAddress(
+        "1234ZX", 27, "a", addition
+    )
+
+
+@pytest.mark.parametrize(
+    "addition", ["", "  ", "A1234", "GARAGE", "/1", "A-1", "é", "!", " B", 1]
+)
+def test_invalid_bag_additions(addition: object) -> None:
+    with pytest.raises(InvalidAddress, match="home.address.house_number_addition"):
+        DutchAddress.parse("1234ZX", 27, house_number_addition=addition)
+
+
+@pytest.mark.parametrize("letter", ["", " ", " A ", "AB", "1", "é"])
+def test_invalid_bag_house_letters(letter: str) -> None:
+    with pytest.raises(InvalidAddress, match="home.address.house_letter"):
+        DutchAddress.parse("1234ZX", 27, letter)
+
+
+@pytest.mark.parametrize(
+    ("letter", "addition"), [(None, None), ("a", None), (None, "bis"), ("a", "bis")]
+)
+def test_optional_bag_suffix_combinations(
+    letter: str | None, addition: str | None
+) -> None:
+    assert DutchAddress.parse("1234ZX", 27, letter, addition) == DutchAddress(
+        "1234ZX", 27, letter, addition
+    )
+
+
+def test_pdok_selects_exact_casing_among_case_variants(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lowercase = DOCUMENT | {
+        "huisletter": "a",
+        "huisnummertoevoeging": "bis",
+        "nummeraanduiding_id": "0000200000000003",
+    }
+    mock_pdok(monkeypatch, [DOCUMENT, lowercase])
+    resolved = pdok.resolve_address(DutchAddress("1234ZX", 27, "a", "bis"))
+    assert resolved.bag_number_designation_id == lowercase["nummeraanduiding_id"]
+
+
+@pytest.mark.parametrize("suffix", ["A", "BIS"])
+def test_cached_address_identity_is_case_sensitive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, suffix: str
+) -> None:
+    path = config(tmp_path, HOME + ADDRESS + SUFFIXES)
+    requests = mock_pdok(monkeypatch, [DOCUMENT])
+    assert main([str(path)]) == 0
+    profile = load_home_profile(path)
+    assert profile is not None and profile.resolution is not None
+
+    changed_suffixes = SUFFIXES.replace(f'"{suffix}"', f'"{suffix.lower()}"')
+    config(tmp_path, HOME + ADDRESS + changed_suffixes)
+    changed = load_home_profile(path)
+    assert changed is not None
+    assert changed.resolution is None and changed.coordinates is None
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("has_suffixes", [True, False])
+def test_legacy_cache_reuse_requires_case_safe_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, has_suffixes: bool
+) -> None:
+    path = config(tmp_path, HOME + ADDRESS + (SUFFIXES if has_suffixes else ""))
+    document = DOCUMENT.copy()
+    if not has_suffixes:
+        del document["huisletter"]
+        del document["huisnummertoevoeging"]
+    mock_pdok(monkeypatch, [document])
+    assert main([str(path)]) == 0
+
+    sidecar = path.with_name(f"{path.name}.home.local.json")
+    entry = json.loads(sidecar.read_text(encoding="utf-8"))
+    entry.pop("matching_version", None)
+    sidecar.write_text(json.dumps(entry), encoding="utf-8")
+    profile = load_home_profile(path)
+    assert profile is not None
+    assert (profile.resolution is None) == has_suffixes

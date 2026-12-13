@@ -15,6 +15,7 @@ Read the assigned issue and only the relevant files. These rules apply throughou
 
 ## Documentation policy
 
+- Prefer authoritative, primary sources for domain rules, standards and external API contracts. Treat third-party examples as exploratory evidence, not normative specifications. Explicitly document assumptions and unverified behavior.
 - Keep [README.md](README.md) product-focused, concise and visually engaging. Update it only when a change materially affects product presentation, feature availability or getting-started instructions.
 - Clearly distinguish implemented functionality from planned functionality. Never present illustrative screenshots or planned functionality as implemented features.
 - Document integration-specific setup, configuration, supported capabilities, data sources and limitations in `docs/integrations/`.

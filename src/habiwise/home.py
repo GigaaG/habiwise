@@ -32,25 +32,24 @@ class DutchAddress:
             r"[1-9][0-9]{3}\s*[A-Za-z]{2}", postal_code.strip()
         ):
             raise InvalidAddress("home.address.postal_code must be a Dutch postcode.")
-        if type(house_number) is not int or house_number < 1:
+        if type(house_number) is not int or not 1 <= house_number <= 99_999:
             raise InvalidAddress(
-                "home.address.house_number must be a positive integer."
+                "home.address.house_number must be an integer from 1 to 99999."
             )
         if house_letter is not None:
             if not isinstance(house_letter, str) or not re.fullmatch(
-                r"[A-Za-z]", house_letter.strip()
-            ):
-                raise InvalidAddress("home.address.house_letter must be one letter.")
-            house_letter = house_letter.strip().upper()
-        if house_number_addition is not None:
-            if (
-                not isinstance(house_number_addition, str)
-                or not house_number_addition.strip()
+                r"[A-Za-z]", house_letter
             ):
                 raise InvalidAddress(
-                    "home.address.house_number_addition must be a nonempty string."
+                    "home.address.house_letter must be one ASCII letter."
                 )
-            house_number_addition = house_number_addition.strip().upper()
+        if house_number_addition is not None:
+            if not isinstance(house_number_addition, str) or not re.fullmatch(
+                r"[A-Za-z0-9]{1,4}", house_number_addition
+            ):
+                raise InvalidAddress(
+                    "home.address.house_number_addition must be one to four ASCII letters or digits."
+                )
         return cls(
             "".join(postal_code.split()).upper(),
             house_number,

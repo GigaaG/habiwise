@@ -8,6 +8,8 @@ from tempfile import NamedTemporaryFile
 
 from habiwise.home import Coordinates, DutchAddress, ResolvedAddress
 
+_MATCHING_VERSION = 2
+
 
 def _cache_path(config: Path) -> Path:
     return config.with_name(f"{config.name}.home.local.json")
@@ -18,6 +20,12 @@ def read_resolution(config: Path, address: DutchAddress) -> ResolvedAddress | No
         with _cache_path(config).open(encoding="utf-8") as file:
             entry = json.load(file)
         if entry["address"] != asdict(address):
+            return None
+        # Older files may hold a case-folded match for an address with suffixes.
+        if (
+            address.house_letter is not None
+            or address.house_number_addition is not None
+        ) and entry.get("matching_version") != _MATCHING_VERSION:
             return None
         values = entry["resolution"]
         validated_at = datetime.fromisoformat(values["validated_at"])
@@ -64,7 +72,11 @@ def save_resolution(
     path = _cache_path(config)
     values = asdict(resolution)
     values["validated_at"] = resolution.validated_at.isoformat()
-    entry = {"address": asdict(address), "resolution": values}
+    entry = {
+        "matching_version": _MATCHING_VERSION,
+        "address": asdict(address),
+        "resolution": values,
+    }
     temporary_path = None
     try:
         with NamedTemporaryFile(

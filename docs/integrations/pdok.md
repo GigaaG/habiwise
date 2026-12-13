@@ -15,11 +15,35 @@ house_letter = "A"
 house_number_addition = "BIS"
 ```
 
-Use a Dutch postcode and a positive integer house number. Habiwise stores
-the postcode in uppercase without spaces. The optional single house letter
-and optional house number addition are separate fields and are trimmed and
-uppercased. Omit a suffix field when the address has no such suffix.
-Omission matches a BAG address without that suffix.
+Use these rules for Dutch addresses:
+
+| Field | Supported input |
+| --- | --- |
+| `postal_code` | Four digits and two ASCII letters, starting with a nonzero digit. Habiwise accepts lowercase and whitespace around the postcode or between its digits and letters, then stores it in uppercase without spaces. |
+| `house_number` | An integer from 1 to 99999 inclusive. |
+| `house_letter` | Optional. Exactly one ASCII letter, uppercase or lowercase. |
+| `house_number_addition` | Optional. One to four ASCII letters or digits, such as `bis`, `12`, or `A123`. |
+
+House letter and house number addition are separate fields. Omit a suffix
+field when it is absent from the registered address. Suffixes with whitespace
+or punctuation are invalid. The same rules apply to configured and returned
+address fields. The examples describe accepted syntax and are fictional.
+
+Enter suffixes with their registered casing. The BAG definitions allow both
+cases, and equivalence for address identity could not be established.
+Habiwise preserves suffix casing and compares it exactly when resolving
+addresses and reusing saved results.
+
+Kadaster BAG catalog definitions:
+
+- [Huisnummer](https://catalogus.kadaster.nl/bag/nl/page/Huisnummer)
+- [Huisletter](https://catalogus.kadaster.nl/bag/nl/page/Huisletter)
+- [Huisnummertoevoeging](https://catalogus.kadaster.nl/bag/nl/page/Huisnummertoevoeging)
+- [Postcode](https://catalogus.kadaster.nl/bag/nl/page/Postcode)
+- [Nummeraanduiding](https://catalogus.kadaster.nl/bag/nl/page/Nummeraanduiding)
+
+The field patterns were cross-checked against the BAG catalog source.
+[BAG catalog source](https://github.com/Geonovum/IMBAG/blob/7156659c47ee699ef992def5fc4871fba6f7bb19/section_007.md#L1050-L1300)
 
 ## Resolve and reuse the address
 
@@ -40,7 +64,9 @@ the configured address. After editing the address, run the command again
 to validate it. Until then the profile uses the new address and any manually
 configured coordinates. You can also run the command to refresh an unchanged
 address. A failed refresh leaves the previous saved result on disk. Local
-reuse continues for a matching address. Startup performs no external lookup.
+reuse continues for a matching address. Saved results with suffixes from
+versions that uppercased suffixes require one explicit resolution before they
+can be reused. Startup performs no external lookup.
 
 The command reports invalid or unsupported input, no exact match, multiple
 exact matches, service unavailability, and malformed or incomplete responses.
