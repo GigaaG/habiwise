@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added local TOML startup configuration and explicit adapter routing.
+  The fictional example runs two independent simulator instances and includes
+  a disabled integration. Configuration errors identify invalid fields, and
+  discovery isolates adapter initialization and read failures.
+
 - Added read-only discovery for configured temperature and relative humidity
   capabilities, including source identity, availability and integration
   failure reporting. A deterministic simulator and runnable example are included.
