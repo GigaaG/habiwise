@@ -156,6 +156,22 @@ Future KNMI configuration reserves `HABIWISE_KNMI_EDR_API_KEY`,
 `HABIWISE_KNMI_OPEN_DATA_API_KEY` and `HABIWISE_KNMI_NOTIFICATION_API_KEY` for
 the corresponding services.
 
+### Geographic station discovery
+
+`habiwise.weather_stations` takes the coordinates from the Home Profile and
+works with immutable station and observation records. Discovery derives
+distance, bearing, sector and per-variable availability without making
+provider requests. Selection is a separate operation that applies radius
+and count limits, sector coverage and manual preferences using those records.
+Both operations preserve provider-scoped identity.
+
+The CLI obtains one KNMI EDR catalogue and one WOW snapshot per combined
+run at most. It supplies the UTC reference time, WOW bucket-start convention
+and preferred official catalogue to the provider-independent functions. A
+provider failure leaves records from the other provider available. The
+Home Profile and coordinates stay local.
+[Station discovery guide](integrations/weather-stations.md)
+
 ## Runtime and data
 
 Target a locally hosted Linux/Raspberry Pi deployment initially. A single process or modest container composition is preferred until measured needs justify alternatives. Home Assistant may provide device connectivity; Habiwise owns its own application decisions, not a duplicate device ecosystem. Choose storage, transport, API framework and scheduling mechanisms in the first relevant use case rather than now.

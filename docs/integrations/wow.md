@@ -61,8 +61,8 @@ The [WOW-NL overview][nl], [WOW-NL FAQ][nl-faq], [WOW-BE site][be],
 [WOW-BE API documentation][be-api], [legacy API documentation][be-api-v1]
 and [historical dataset record][history] were inaccessible from the Cloud
 environment. The response and measurement mappings below were verified against
-the pinned upstream implementation. Live agreement with that implementation
-and the current public documentation still await maintainer validation.
+the pinned upstream implementation. The maintainer also validated a live
+snapshot on Windows. The public documentation remains unverified.
 The historical dataset is published under CC BY 4.0. That licence applies
 to the historical release. The recurring live-access conditions and download
 limits remain unconfirmed. The [upstream README][upstream-readme] documents
@@ -144,13 +144,20 @@ single attempt. HTTP 429 is a provider error with safe `Retry-After` delay
 seconds or a canonical UTC HTTP date when supplied. Habiwise sends no
 household data, station selections or credentials to WOW.
 
-The adapter is covered by offline tests with fictional station records.
-Maintainer live validation is pending. The endpoint is a browser-map
-implementation detail, with stability and live usage conditions to be
-confirmed. Only explicit snapshot retrieval is in scope. Polling, historical
-retrieval, geographic selection and persistence are deferred. The proposed
-future refresh interval is ten minutes or slower, subject to confirmed
-access conditions.
+The adapter is covered by offline tests with fictional station records. On
+2026-12-14 the maintainer ran 303 automated tests on Windows in 2.72 seconds
+and retrieved one live snapshot at 14:52:20 UTC. All 1,282 station features
+were normalized, including 95 official and 1,187 community stations. The
+11,538 normalized observations comprised 10,100 numeric values and 1,438
+missing values. The reported measurement timestamps ranged from 14:25 to
+14:50 UTC. The adapter reported zero invalid features, duplicate features,
+invalid values, unsupported fields or unusable measurement records.
+
+The live check verified retrieval and normalization. Sensor accuracy,
+endpoint stability and permission for recurring access remain unverified.
+[Geographic station discovery](weather-stations.md) uses the same on-demand
+snapshot to select nearby stations locally. Polling, historical retrieval
+and persistence are deferred.
 
 [upstream]: https://github.com/KMI-IRM/wowbe/tree/15b43d8167fc50689d5cd9d04c48634508cbd297
 [upstream-readme]: https://github.com/KMI-IRM/wowbe/blob/15b43d8167fc50689d5cd9d04c48634508cbd297/README.md#rate-limiting

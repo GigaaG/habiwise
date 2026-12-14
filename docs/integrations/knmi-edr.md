@@ -7,6 +7,11 @@ one HTTPS request. Listing stations and querying measurements are separate
 operations, and both work without a Home Profile. The measurement request
 sends the selected station ID, parameter IDs and UTC window.
 
+For nearby station selection, the [geographic discovery CLI](weather-stations.md)
+uses the EDR catalogue with the local Home Profile. Its KNMI entries show
+catalogue metadata and unknown current measurement availability. Use the
+station inspection command below to request a measurement series.
+
 ## Configuration and CLI
 
 Set `HABIWISE_KNMI_EDR_API_KEY` in the local environment used to launch

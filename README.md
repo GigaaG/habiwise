@@ -23,8 +23,10 @@ privacy-focused home intelligence.
   Berkhout measurement parameters on Windows on 2026-12-14.
   [KNMI observations guide](docs/integrations/knmi-edr.md)
   Retrieve one recent snapshot of community and official stations from WOW
-  on demand. Offline tests cover the adapter and live validation is pending.
-  [WOW integration guide](docs/integrations/wow.md)
+  on demand. The maintainer verified a live snapshot of 1,282 WOW stations
+  on Windows on 2026-12-14. [WOW integration guide](docs/integrations/wow.md)
+  Discover nearby weather stations and select a local network with per-variable
+  freshness and compass-sector coverage. [Station discovery guide](docs/integrations/weather-stations.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)

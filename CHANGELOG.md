@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+- Added on-demand geographic station discovery and selection from the local
+  Home Profile, with compass coverage, configurable radius, per-variable
+  freshness and manual station preferences (#41).
+
 - Added an on-demand WOW CLI for one bundled snapshot of community and
   official stations. It summarizes nine measurement types and station coverage.
-  Offline tests cover the adapter, with live validation pending (#40).
+  Offline tests cover the adapter. The maintainer verified retrieval and
+  normalization of 1,282 stations on Windows on 2026-12-14 (#40).
 
 - Added an on-demand KNMI EDR CLI for the official station catalogue and
   recent station measurements. The maintainer verified catalogue retrieval

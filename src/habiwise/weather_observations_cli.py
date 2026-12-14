@@ -1,27 +1,16 @@
 """Inspect KNMI station measurements on demand."""
 
 import argparse
-import os
 import sys
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from habiwise import knmi_edr
+from habiwise._weather_cli import safe_label, utc_timestamp
 from habiwise.weather_observations import WeatherStation
 
 _STALE_AFTER = timedelta(minutes=30)
 _SOURCE = f"Source {knmi_edr.PROVIDER} EDR / {knmi_edr.COLLECTION}"
-
-
-def _utc(instant: datetime) -> str:
-    return instant.isoformat().replace("+00:00", "Z")
-
-
-def _safe(value: str) -> str:
-    key = os.environ.get(knmi_edr.API_KEY_ENV)
-    if key:
-        value = value.replace(key, "[redacted]")
-    return "".join(char if char.isprintable() else repr(char)[1:-1] for char in value)
 
 
 def _station_line(station: WeatherStation) -> str:
@@ -38,15 +27,15 @@ def _station_line(station: WeatherStation) -> str:
 
 
 def _print_observations(result: knmi_edr.StationObservations) -> None:
-    print(f"Station {_safe(result.station.station_id)}")
-    print(f"Retrieved {_utc(result.retrieved_at)}")
+    print(f"Station {safe_label(result.station.station_id)}")
+    print(f"Retrieved {utc_timestamp(result.retrieved_at)}")
     available = [
         item.valid_at for item in result.observations if item.value is not None
     ]
     if available:
         latest = max(available)
         freshness = " (stale)" if result.retrieved_at - latest > _STALE_AFTER else ""
-        print(f"Latest available measurement {_utc(latest)}{freshness}")
+        print(f"Latest available measurement {utc_timestamp(latest)}{freshness}")
     else:
         print("No measurement values available in the requested window.")
     for item in result.observations:
@@ -56,10 +45,10 @@ def _print_observations(result: knmi_edr.StationObservations) -> None:
             labels.append(f"{item.interval.duration.total_seconds():g} s")
         labels.append(f"quality {item.quality}")
         labels.extend(
-            _safe(f"{name}={flag}") for name, flag in item.provider_quality_flags
+            safe_label(f"{name}={flag}") for name, flag in item.provider_quality_flags
         )
         print(
-            f"{_utc(item.valid_at)}  {item.variable.value[0]}  {value} {item.unit}  ({', '.join(labels)})"
+            f"{utc_timestamp(item.valid_at)}  {item.variable.value[0]}  {value} {item.unit}  ({', '.join(labels)})"
         )
     if result.unavailable_parameters:
         print(f"Parameters omitted by KNMI {', '.join(result.unavailable_parameters)}")
@@ -91,7 +80,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             stations = knmi_edr.list_stations()
             print(_SOURCE)
             for station in stations:
-                print(_safe(_station_line(station)))
+                print(safe_label(_station_line(station)))
         else:
             hours = args.hours if args.hours is not None else knmi_edr.DEFAULT_HOURS
             parameters = (
@@ -105,10 +94,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(_SOURCE)
             _print_observations(result)
     except knmi_edr.KnmiConfigurationError as error:
-        print(_safe(str(error)), file=sys.stderr)
+        print(safe_label(str(error)), file=sys.stderr)
         return 2
     except knmi_edr.KnmiProviderError as error:
-        print(_safe(str(error)), file=sys.stderr)
+        print(safe_label(str(error)), file=sys.stderr)
         return 1
     return 0
 
