@@ -27,7 +27,8 @@ privacy-focused home intelligence.
   on demand. The maintainer verified a live snapshot of 1,282 WOW stations
   on Windows on 2026-12-14. [WOW integration guide](docs/integrations/wow.md)
   Select a local weather-station network with an official reference where
-  available, geographic coverage and a separate view of recent measurements.
+  available, directional coverage in dense local networks and a separate
+  view of recent measurements.
   The maintainer verified combined KNMI EDR and WOW discovery on Windows at the
   pre-hardening baseline. [Station discovery guide](docs/integrations/weather-stations.md)
   Archive explicitly selected KNMI and WOW station measurements in local

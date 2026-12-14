@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fill uncovered compass sectors in an oversubscribed local station network
+  by replacing redundant picks within the initial radius (#57).
+  [Station discovery guide](docs/integrations/weather-stations.md)
+
 - Reject observation validity later than retrieval in WOW snapshots and new
   archive ingestion. Preserve nominal WOW bucket ends and existing schema-v1
   records (#53). [Observation archive guide](docs/observation-archive.md)
