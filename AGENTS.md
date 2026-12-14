@@ -1,6 +1,6 @@
 # Habiwise agent instructions
 
-Read the assigned issue and only the relevant files. These rules apply throughout the repository. The product direction, principles and architecture are in [docs/vision.md](docs/vision.md), [docs/principles.md](docs/principles.md) and [docs/architecture.md). Read the relevant sections before architectural changes.
+Read the assigned issues and only the relevant files. These rules apply throughout the repository. The product direction, principles and architecture are in [docs/vision.md](docs/vision.md), [docs/principles.md](docs/principles.md) and [docs/architecture.md). Read the relevant sections before architectural changes.
 
 ## Working agreement
 
@@ -35,14 +35,57 @@ Read the assigned issue and only the relevant files. These rules apply throughou
 - Avoid duplication across documentation files. Link to the authoritative guide and preserve useful content by relocating it when its original location no longer fits.
 - Write technical documentation in English and use fictional example data only.
 
+## Development work packages
+
+A GitHub issue defines an individually scoped problem, feature or improvement. A development work package coordinates one or more issues under one assignment, task number, implementation session and dedicated branch. Git commits are logical, reviewable steps. A pull request (PR) delivers the coherent package through one coordinated validation and merge cycle.
+
+The maintainer and architecture assistant agree on package scope before implementation. Each issue keeps its own scope, acceptance criteria, priority and roadmap identity. Agents implement the agreed scope and seek approval for scope changes.
+
+Group small issues when shared context, modules, dependencies or regression coverage reduce repeated setup, implementation, testing or CI work and the changes can be reviewed and released together. Examples include related CLI or documentation changes, test infrastructure and regressions, archive query improvements or closely related adapter corrections. Keep packages small enough for reliable context, meaningful review and safe rollback. Give major architectural decisions, substantial independent features, high-risk changes, urgent security fixes, uncertain research and changes needing independent release or rollback their own packages.
+
+Use separate logical commits for independently reviewable changes where practical and reference the corresponding issues. These commits support review and traceability before squash merge. If an issue is blocked, report the blocker and assess whether completed work can be separated safely. State each issue's acceptance status in the PR and final report. Use GitHub closing references only for issues whose acceptance criteria are fully satisfied.
+
+### Task numbering
+
+Give each new standalone work package the next sequential task number. A single number covers all included issues. GitHub issue numbers are independent identifiers. Use letter suffixes for corrections, reviews and additional validation rounds. A suffix needs a new issue only when it represents independent work.
+
+- Task 016 — Local Observation Archive (issue #42)
+- Task 016A — Archive Validation & Refinement (additional work on #42)
+- Task 017 — Engineering Workflow & Technical Debt Management (issue #48)
+
 ## Efficient execution
 
-Inspect targeted files and existing conventions first; do not repeatedly scan the entire repository or restate long documents. Use local tools for formatting, tests and static checks. Run focused checks during iteration and the relevant full suite before handoff. Keep output concise, report actual failures and avoid repeated blind attempts. If blocked by a consequential missing requirement, stop and describe the decision needed rather than inventing it.
+Give the implementation agent one coherent prompt covering the package and each issue's acceptance criteria. Read shared architecture and repository conventions once where practical and reuse that context. Inspect targeted files and existing conventions first. Avoid repeated whole-repository scans and restatements of long documents. Use focused tool calls and concise reports that state actual results and failures.
 
-Use existing project commands when available. The initial proposed toolchain is Python, uv, pytest, Ruff and mypy; do not assume configuration exists until verified. Introduce only what the assigned task needs.
+Continue the same session for corrections, reviews and validation while its context remains reliable. Start a new session for independent review, unreliable or excessively large context, a substantially different domain or a justified change of model or reasoning configuration. Correctness, independent review and security verification take precedence over token savings.
 
-Work on the assigned branch. Never push to main, merge a PR, publish a release or deploy without explicit maintainer authorization. During initial setup, use `chore/project-foundation` and preserve existing changes. Avoid destructive Git operations. Keep logical commits and do not overwrite concurrent work.
+Use existing project commands when available. The initial proposed toolchain is Python, uv, pytest, Ruff and mypy. Verify configuration before use and introduce only what the assignment needs. Avoid repeated blind attempts. If blocked by a consequential missing requirement, stop and describe the decision needed.
+
+## Pull request lifecycle
+
+1. Agree on the work package, included issues and acceptance criteria.
+2. Use a focused feature or maintenance branch from an appropriate validated base. Work on the assigned branch. During initial setup, use `chore/project-foundation` and preserve existing changes. Avoid destructive Git operations and preserve concurrent work.
+3. Give the agent one coherent implementation assignment.
+4. Implement and iterate with logical commits. Multiple commits and fast-forward branch pushes are fine before opening a PR.
+5. Run focused local checks during development.
+6. Run the relevant full local checks and review the implementation. Match local validation to the change, including documentation checks for docs-only work.
+7. Perform maintainer platform or live validation when relevant.
+8. Open a PR when implementation is complete or nearly complete. Open one early only for collaboration, a specific review or security-validation requirement, or another concrete need for early feedback. Avoid drafts that merely host ongoing development and use the same PR for corrections.
+9. Require all applicable GitHub CI and security checks, including required CodeQL checks, to pass on the final PR head. Regular CI runs on PRs and pushes to main. Check separately managed security workflows on their own terms. Never disable, bypass or weaken required checks to reduce executions.
+10. Resolve review threads and address material findings.
+11. Squash merge only with explicit maintainer authorization. Direct pushes to main, publishing releases and deploying also require explicit maintainer authorization.
+12. Verify the merged main commit, linked issue closure and post-merge checks.
+
+## Technical debt registration
+
+Record concrete deferred findings in GitHub and search for related issues first. Assess material security or correctness findings and resolve them before merge when necessary. Address missing critical regression coverage in the current package. Create a focused follow-up for independent, non-blocking improvements and update an existing issue when it already covers the work. Reserve debt issues for findings with a concrete engineering rationale. Minor stylistic observations, speculative optimizations without demonstrated need and future features deliberately left unimplemented generally need no debt issue.
+
+Describe the concrete problem, evidence or originating task, measurements or reproduction details when available, reason for deferral, proposed scope and acceptance criteria where practical, relevant dependencies and suggested area, priority, effort and parent initiative.
+
+Every final implementation or review report must identify resolved findings, actionable deferrals with verified existing or new GitHub issue references, and findings needing no further action where relevant. If permissions or connectivity prevent registration, report the limitation and provide enough detail for the maintainer to file the issue.
+
+Use GitHub as the authoritative source for issue scope and status. When proposing a future package, consider shared context, modules and dependencies, combined effort, validation overlap, risk, reviewability, roadmap priorities and blockers. Proposed combinations require maintainer approval. Balance debt and product work using evidence, actual user needs and engineering risk. Recording debt preserves the option to defer it until justified.
 
 ## Definition of done
 
-Acceptance criteria met; relevant tests and checks run with results reported; documentation consistency and README update requirement explicitly checked; no secrets, unrelated edits or unapproved breaking changes. Summarize changed files, validation commands/results, assumptions, remaining limitations and any follow-up required. Do not claim checks passed if they were not run.
+Check acceptance per issue, report the relevant checks actually run and their results, verify documentation consistency and explicitly state whether a README update was needed. Review for secrets, unrelated edits and unapproved breaking changes. Summarize changed files, assumptions, remaining limitations and the disposition of findings under [Technical debt registration](#technical-debt-registration).
