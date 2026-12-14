@@ -2,7 +2,8 @@
 
 import sqlite3
 from collections.abc import Iterator
-from dataclasses import replace
+from contextlib import contextmanager
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -79,6 +80,58 @@ def test_initialize_reopen_and_reject_newer_schema(
     with sqlite3.connect(archive.path) as connection:
         assert connection.execute("PRAGMA user_version").fetchone() == (2,)
         assert connection.execute("SELECT COUNT(*) FROM stations").fetchone() == (1,)
+
+
+def test_lightweight_stats_match_full_counts_without_reading_revision_content(
+    archive: ObservationArchive, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def check_counts() -> None:
+        full = archive.stats()
+        with monkeypatch.context() as patch:
+            connect = archive._connect
+
+            def authorize(
+                action: int,
+                table: str | None,
+                column: str | None,
+                database: str | None,
+                source: str | None,
+            ) -> int:
+                if (
+                    action == sqlite3.SQLITE_READ
+                    and table == "observation_retrievals"
+                    and column == "content_id"
+                ):
+                    return sqlite3.SQLITE_DENY
+                return sqlite3.SQLITE_OK
+
+            @contextmanager
+            def guarded_connect() -> Iterator[sqlite3.Connection]:
+                with connect() as db:
+                    db.set_authorizer(authorize)
+                    yield db
+
+            patch.setattr(archive, "_connect", guarded_connect)
+            with pytest.raises(ArchiveError):
+                archive.stats()
+            counts = archive.lightweight_stats()
+
+        expected = asdict(full)
+        del expected["observation_revisions"]
+        assert asdict(counts) == expected
+
+    check_counts()
+    restored = replace(READING, retrieved_at=LAST)
+    revised = replace(READING, value=1, retrieved_at=LATER)
+    archive.ingest([STATION], [restored, READING, READING], station_retrieved_at=FIRST)
+    archive.ingest([], [revised, revised])
+    full = archive.stats()
+    assert (
+        full.observations,
+        full.observation_revisions,
+        full.observation_retrievals,
+    ) == (1, 3, 3)
+    check_counts()
 
 
 def test_full_domain_round_trip(archive: ObservationArchive) -> None:

@@ -138,6 +138,16 @@ class IngestionStats:
 
 
 @dataclass(frozen=True, slots=True)
+class ArchiveCounts:
+    schema_version: int
+    stations: int
+    station_metadata_versions: int
+    station_retrievals: int
+    observations: int
+    observation_retrievals: int
+
+
+@dataclass(frozen=True, slots=True)
 class ArchiveStats:
     schema_version: int
     stations: int
@@ -493,31 +503,28 @@ class ObservationArchive:
             retrievals,
         )
 
-    def stats(self) -> ArchiveStats:
+    def lightweight_stats(self) -> ArchiveCounts:
+        """Count archived records without deriving observation revision runs."""
         with self._connect() as db:
-            row = db.execute("""
-                SELECT (SELECT COUNT(*) FROM stations) AS stations,
-                       (SELECT COUNT(*) FROM station_metadata) AS metadata,
-                       (SELECT COUNT(*) FROM station_retrievals) AS station_events,
-                       (SELECT COUNT(*) FROM observations) AS observations,
-                       (SELECT COUNT(*) FROM observation_retrievals) AS observation_events,
+            row = db.execute(_ARCHIVE_COUNTS).fetchone()
+            return ArchiveCounts(schema_version=SCHEMA_VERSION, **dict(row))
+
+    def stats(self) -> ArchiveStats:
+        """Count archived records and all chronological observation revision runs."""
+        with self._connect() as db:
+            row = db.execute(
+                _ARCHIVE_COUNTS
+                + """,
                        (SELECT COUNT(*) FROM (
                            SELECT content_id,
                                   LAG(content_id) OVER (
                                       PARTITION BY observation_id ORDER BY retrieved_at
                                   ) AS previous_content
                            FROM observation_retrievals
-                       ) WHERE content_id IS NOT previous_content) AS revisions
-                """).fetchone()
-            return ArchiveStats(
-                SCHEMA_VERSION,
-                row["stations"],
-                row["metadata"],
-                row["station_events"],
-                row["observations"],
-                row["revisions"],
-                row["observation_events"],
-            )
+                       ) WHERE content_id IS NOT previous_content) AS observation_revisions
+                """
+            ).fetchone()
+            return ArchiveStats(schema_version=SCHEMA_VERSION, **dict(row))
 
     def list_stations(
         self, *, limit: int = PAGE_SIZE, offset: int = 0
@@ -769,6 +776,14 @@ def _record_observation(
         added += int(content_id != following_id) - int(previous_id != following_id)
     return inserted, added, True
 
+
+_ARCHIVE_COUNTS = """
+    SELECT (SELECT COUNT(*) FROM stations) AS stations,
+           (SELECT COUNT(*) FROM station_metadata) AS station_metadata_versions,
+           (SELECT COUNT(*) FROM station_retrievals) AS station_retrievals,
+           (SELECT COUNT(*) FROM observations) AS observations,
+           (SELECT COUNT(*) FROM observation_retrievals) AS observation_retrievals
+"""
 
 # The latest receipt lookup also excludes observations with no eligible receipt.
 _LATEST_RECEIPT = """

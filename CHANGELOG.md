@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `stats --lightweight` to report exact archive record counts without
+  calculating observation revision runs (#55).
+  [Observation archive guide](docs/observation-archive.md)
+
 - Paginate broad observation archive queries using the existing SQLite
   indexes, preserving latest and historical revision results (#54).
   [Observation archive guide](docs/observation-archive.md)

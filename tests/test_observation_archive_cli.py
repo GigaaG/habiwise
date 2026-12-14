@@ -86,6 +86,30 @@ def test_cli_inspects_offline_and_suppresses_private_data(
     wow_request.assert_not_called()
 
 
+def test_stats_lightweight_reports_the_omitted_revision_count(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "weather.sqlite3"
+    ObservationArchive(path).initialize()
+    args = ["--database", str(path), "stats"]
+    assert observation_archive_cli.main(args) == 0
+    full = capsys.readouterr().out
+    assert full == (
+        "Schema version  1\n"
+        "Stations  0\n"
+        "Station metadata versions  0\n"
+        "Station retrievals  0\n"
+        "Observations  0\n"
+        "Observation revisions  0\n"
+        "Observation retrievals  0\n"
+    )
+    assert observation_archive_cli.main([*args, "--lightweight"]) == 0
+    lightweight = capsys.readouterr().out
+    assert lightweight == full.replace("Observation revisions  0\n", "") + (
+        "Observation revisions  omitted (--lightweight)\n"
+    )
+
+
 @pytest.mark.parametrize(
     ("option", "offset"),
     [

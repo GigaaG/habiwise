@@ -13,6 +13,7 @@ from habiwise.observation_archive import (
     DEFAULT_ARCHIVE_PATH,
     MAX_PAGE_SIZE,
     PAGE_SIZE,
+    ArchiveCounts,
     ArchivedObservation,
     ArchiveError,
     ArchiveStats,
@@ -47,7 +48,10 @@ def _parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init", help="initialize or verify a local archive")
-    commands.add_parser("stats", help="show archive counts offline")
+    stats = commands.add_parser("stats", help="show archive counts offline")
+    stats.add_argument(
+        "--lightweight", action="store_true", help="skip counting observation revisions"
+    )
     stations = commands.add_parser("stations", help="list archived stations offline")
     _page_options(stations)
 
@@ -159,7 +163,7 @@ def _print_observation(row: ArchivedObservation) -> None:
     )
 
 
-def _print_counts(stats: ArchiveStats | IngestionStats) -> None:
+def _print_counts(stats: ArchiveCounts | ArchiveStats | IngestionStats) -> None:
     for name, value in asdict(stats).items():
         print(f"{name.replace('_', ' ').capitalize()}  {value}")
 
@@ -169,7 +173,11 @@ def _run(args: argparse.Namespace, archive: ObservationArchive) -> int:
         archive.initialize()
         print("Archive ready.")
     elif args.command == "stats":
-        _print_counts(archive.stats())
+        if args.lightweight:
+            _print_counts(archive.lightweight_stats())
+            print("Observation revisions  omitted (--lightweight)")
+        else:
+            _print_counts(archive.stats())
     elif args.command == "stations":
         for station in archive.list_stations(limit=args.limit, offset=args.offset):
             print(

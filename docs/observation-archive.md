@@ -14,6 +14,7 @@ Put `--database PATH` before the subcommand to choose a different local file.
 ```sh
 uv run --locked python -m habiwise.observation_archive_cli init
 uv run --locked python -m habiwise.observation_archive_cli stats
+uv run --locked python -m habiwise.observation_archive_cli stats --lightweight
 uv run --locked python -m habiwise.observation_archive_cli stations --limit 25 --offset 0
 uv run --locked python -m habiwise.observation_archive_cli query --provider WOW --station fictional-site --start 2025-01-02T12:00:00Z --end 2025-01-02T13:00:00Z --variable temperature
 uv run --locked python -m habiwise.observation_archive_cli query --provider WOW --station fictional-site --start 2025-01-02T12:00:00Z --end 2025-01-02T13:00:00Z --history --as-of 2025-01-02T13:05:00Z
@@ -23,8 +24,9 @@ All four operations work offline. `init` creates missing parent directories
 and initializes or verifies the file. Other inspection commands open an
 existing archive read-only. `stats` counts station identities, station metadata
 versions and retrievals, logical observations, observation revisions and
-observation retrievals. `stations` lists the current metadata. `query`
-prints validity, value and unit, aggregation, available interval details,
+observation retrievals. Use `stats --lightweight` for the same record counts
+without calculating observation revision runs. Its output marks the revision
+count as omitted. `stations` lists current metadata. `query` prints validity, value and unit, aggregation, available interval details,
 normalized quality and the revision's first and last retrievals. Provider
 flags and station coordinates are available through the Python interface.
 
@@ -156,7 +158,11 @@ The stations in one batch share that time. The observation objects each
 carry their own retrieval time. Use `list_stations()`, `station_history(identity)`
 and `query_observations(identity, ...)` to read domain objects. A query result
 wraps the `WeatherObservation` with its first retrieval in the revision and
-its optional archived station metadata.
+its optional archived station metadata. `stats()` returns full `ArchiveStats`.
+`lightweight_stats()` returns `ArchiveCounts` with the schema version and exact
+station, metadata, observation and retrieval counts. The lightweight result
+has no revision count field. A full revision count of zero represents an
+archive with no revision runs.
 
 Successful batches report these counts.
 
@@ -285,12 +291,105 @@ candidate identities or receipts to fill a page. Finding the beginning of a
 long unchanged run can scan that run for the preceding content change. The
 query optimization uses the original schema-v1 indexes.
 
-### Windows maintainer check
+### Task 019 benchmark comparison
 
-From an up-to-date `feat/observation-archive` checkout in PowerShell, run the
-offline checks first. Create a fresh validation archive under your profile.
+Run the offline benchmark from the repository root.
+
+```sh
+uv run --locked python scripts/benchmark_observation_archive.py
+```
+
+The same script ran against the original implementation at `e200ca2` and the
+Task 019 implementation, using Codex Cloud Linux x86-64 on an AMD EPYC 9V74
+with a four-CPU quota, Python 3.12.14 and SQLite 3.53.1. The script runs in
+one process with fresh databases on the local overlay filesystem. It generates
+five variables every ten minutes for ten fictional stations across two
+providers. A second receipt is generated for 20% of observations, a content
+change for 2%, and an exact replay for 1%. Initial readings are missing about
+2.1% of the time. The three datasets have 10,200, 102,000 and 1,020,000 revision
+runs and 12,000, 120,000 and 1,200,000 stored receipts, respectively. Their
+sample values and metadata differ from Task 016A, so compare Task 019's two
+runs directly.
+
+Ingestion measures median wall time over three fresh databases per size.
+It includes record generation, station ingestion and committed batches of
+up to 10,000 logical measurements through the public API. Database size and
+read measurements use the final database per size. Reopen measures
+`ObservationArchive(path).initialize()`. Reopen, query and statistics medians
+use five calls with fresh SQLite connections and the OS cache left in its
+normal state. Queries and statistics also have one unmeasured warmup.
+Statistics cover the whole archive. Bounded queries
+use one station's first 24 hours (720 logical measurements). Broad queries
+use its entire range (1,000, 10,000 or 100,000 logical measurements). Both
+use all five variables and a limit of 50. As-of queries request the latest
+revision with a cutoff at the start of the range plus 12 hours. Offsets are
+zero except where shown.
+
+Each cell shows before → after with its relative change. The final column
+shows the absolute change at one million observations, calculated from
+unrounded measurements. Task 019 introduced the lightweight option.
+
+| Operation | 10,000 logical | 100,000 logical | 1,000,000 logical | 1,000,000 absolute change |
+| --- | ---: | ---: | ---: | ---: |
+| File size (bytes) | 2,740,224 → 2,740,224 (0%) | 27,250,688 → 27,250,688 (0%) | 273,408,000 → 273,408,000 (0%) | 0 |
+| Ingestion (s) | 0.358 → 0.328 (-8.3%) | 3.396 → 3.924 (+15.5%) | 34.933 → 36.508 (+4.5%) | +1.575 |
+| Throughput (logical/s) | 27,929 → 30,467 (+9.1%) | 29,442 → 25,484 (-13.4%) | 28,627 → 27,392 (-4.3%) | -1,235 |
+| Reopen (ms) | 0.059 → 0.080 (+35.0%) | 0.066 → 0.082 (+24.9%) | 0.054 → 0.101 (+84.6%) | +0.046 |
+| Full stats (ms) | 6.924 → 6.097 (-11.9%) | 65.016 → 80.101 (+23.2%) | 701.532 → 621.193 (-11.5%) | -80.339 |
+| Lightweight stats (ms) | n/a → 0.488 | n/a → 3.048 | n/a → 27.135 | n/a |
+| Bounded latest (ms) | 5.869 → 1.547 (-73.6%) | 6.658 → 2.466 (-63.0%) | 6.594 → 1.981 (-70.0%) | -4.613 |
+| Bounded history (ms) | 6.712 → 1.758 (-73.8%) | 5.984 → 2.496 (-58.3%) | 8.432 → 1.636 (-80.6%) | -6.796 |
+| Bounded as-of (ms) | 4.560 → 1.629 (-64.3%) | 5.735 → 2.564 (-55.3%) | 4.859 → 1.721 (-64.6%) | -3.139 |
+| Broad latest (ms) | 8.262 → 1.479 (-82.1%) | 56.599 → 2.524 (-95.5%) | 654.766 → 1.552 (-99.8%) | -653.215 |
+| Broad history (ms) | 8.206 → 3.582 (-56.4%) | 64.420 → 2.660 (-95.9%) | 593.345 → 1.662 (-99.7%) | -591.683 |
+| Broad as-of (ms) | 4.789 → 1.907 (-60.2%) | 10.582 → 2.570 (-75.7%) | 69.708 → 1.682 (-97.6%) | -68.026 |
+| Broad latest, offset 250 (ms) | 7.794 → 2.739 (-64.9%) | 65.578 → 2.974 (-95.5%) | 608.701 → 1.848 (-99.7%) | -606.853 |
+| Broad history, offset 250 (ms) | 7.731 → 2.007 (-74.0%) | 61.066 → 2.969 (-95.1%) | 588.644 → 1.911 (-99.7%) | -586.732 |
+| Broad as-of, offset 250 (ms) | 4.658 → 2.295 (-50.7%) | 10.081 → 1.687 (-83.3%) | 65.761 → 1.797 (-97.3%) | -63.964 |
+
+Lightweight stats saved 5.61 ms (92.0%), 77.05 ms (96.2%) and 594.06 ms
+(95.6%) compared with full stats on the updated 10,000-, 100,000- and
+1,000,000-observation archives.
+Database sizes matched exactly. Ingestion and reopen use the same code and
+schema across both runs. A repeat at 100,000 observations, alternating the two
+implementations in six pairs of fresh databases, measured 3.662 → 3.729 s
+(+1.8%), compared with +15.5% in the main comparison.
+
+Before, the query plan used the provider/station, observation identity and
+receipt indexes to build separate event, revision and run stages, with
+temporary B-trees for ordering and grouping before pagination. After, the
+plan walks the observation identity index in order for the selected station
+and validity range. Latest uses an indexed maximum receipt lookup. History
+uses ordered primary-key receipt scans and next-receipt lookups. The
+inclusive cutoff bounds the receipt index search. Revision starts and the
+content and metadata joins are resolved from the page. The measured query
+plans require no temporary B-trees. Full statistics retain the whole-archive
+receipt scan with a window function. Lightweight stats only count records,
+so their work still increases with the size of the tables and indexes counted.
+
+A separate probe alternated the implementations on the same original
+million-observation file over the selected station's entire range. For
+offset 99,950, latest took 650.00 → 119.66 ms and history took 666.65 →
+100.48 ms. A cutoff at the start of the range yielded an empty as-of page
+at offset 250 and took 59.43 → 75.01 ms. Each figure is the median of five
+calls after one warmup. The sparse cutoff still requires checking every
+candidate identity for eligibility.
+
+All 27 query pages in the benchmark matched their original output, and a
+separate test of 2,352 page requests matched the original implementation on
+a reopened schema-v1 fixture. The comparison covered both query paths,
+revision runs, cutoff boundaries, offsets, variable filters and pinned
+metadata. SQLite integrity and foreign-key checks passed on all six retained
+benchmark databases. These results describe the Cloud setup and workload.
+
+### Task 019 Windows maintainer check
+
+Run from the repository root in PowerShell. This validation is pending.
 
 ```powershell
+git fetch origin refs/heads/perf/observation-archive:refs/remotes/origin/perf/observation-archive
+git switch perf/observation-archive
+git pull --ff-only origin perf/observation-archive
 uv sync --locked
 uv run --locked ruff check .
 uv run --locked ruff format --check .
@@ -298,13 +397,30 @@ uv run --locked mypy
 uv run --locked pytest --durations=20
 git diff --check
 
-$db = Join-Path $env:LOCALAPPDATA ("Habiwise\observations-validation-{0}.sqlite3" -f [guid]::NewGuid())
+$bench = Join-Path $env:LOCALAPPDATA ("Habiwise\archive-bench-{0}" -f [guid]::NewGuid())
+uv run --locked python scripts/benchmark_observation_archive.py --sizes 10000 --ingest-repeats 1 --reads 5 --directory "$bench"
+$db = Join-Path $bench "archive-10000-0.sqlite3"
 function Invoke-ObservationArchive {
     uv run --locked python -m habiwise.observation_archive_cli --database "$db" @args
 }
 Invoke-ObservationArchive init
 Invoke-ObservationArchive stats
-Invoke-ObservationArchive stations
+Invoke-ObservationArchive stats --lightweight
+Invoke-ObservationArchive query --provider fictional-0 --station station-0 --start 2025-01-01T00:00:00Z --end 2025-01-02T00:00:00Z --history --as-of 2025-01-01T12:00:00Z --limit 50 --offset 250
+```
+
+The benchmark performs integrity and foreign-key checks on the fictional
+archive. Compare the full and lightweight record counts. To check a previous
+schema-v1 archive, set `$db` to a local copy made using the backup guidance
+above and rerun `init` and both `stats` commands.
+
+### Task 016A optional Windows live check
+
+Use a fresh private database path with the same PowerShell function.
+
+```powershell
+$db = Join-Path $env:LOCALAPPDATA ("Habiwise\observations-validation-{0}.sqlite3" -f [guid]::NewGuid())
+Invoke-ObservationArchive init
 ```
 
 For the optional live check, configure the EDR key privately and use one
