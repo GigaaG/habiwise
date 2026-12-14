@@ -19,7 +19,8 @@ privacy-focused home intelligence.
   The CLI is covered by mocked tests and has been live-tested on Windows.
   [Weather forecast guide](docs/integrations/open-meteo.md)
   List official KNMI stations and inspect recent station measurements on demand
-  with an EDR API key. Live validation of the station CLI is pending.
+  with an EDR API key. The maintainer verified catalogue retrieval and nine
+  Berkhout measurement parameters on Windows on 2026-12-14.
   [Weather observations guide](docs/integrations/knmi-edr.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring

@@ -25,10 +25,8 @@ def _safe(value: str) -> str:
 
 
 def _station_line(station: WeatherStation) -> str:
-    position = f"{station.coordinates.latitude:g}, {station.coordinates.longitude:g}"
     metadata = [
         f"{station.identity.station_id}  {station.display_name}",
-        position,
         station.classification.value,
     ]
     if station.elevation_m.value is not None:
@@ -41,10 +39,6 @@ def _station_line(station: WeatherStation) -> str:
 
 def _print_observations(result: knmi_edr.StationObservations) -> None:
     print(f"Station {_safe(result.station.station_id)}")
-    if result.coordinates is not None:
-        print(
-            f"Coordinates {result.coordinates.latitude:g}, {result.coordinates.longitude:g}"
-        )
     print(f"Retrieved {_utc(result.retrieved_at)}")
     available = [
         item.valid_at for item in result.observations if item.value is not None
@@ -62,7 +56,7 @@ def _print_observations(result: knmi_edr.StationObservations) -> None:
             labels.append(f"{item.interval.duration.total_seconds():g} s")
         labels.append(f"quality {item.quality}")
         labels.extend(
-            _safe(f"{name}={flag!r}") for name, flag in item.provider_quality_flags
+            _safe(f"{name}={flag}") for name, flag in item.provider_quality_flags
         )
         print(
             f"{_utc(item.valid_at)}  {item.variable.value[0]}  {value} {item.unit}  ({', '.join(labels)})"

@@ -157,9 +157,7 @@ def _retry_after(header: str | None) -> str:
     return ""
 
 
-def _request(
-    path: str, accept: str, *, no_data_on_404: bool = False
-) -> tuple[dict[str, object] | None, datetime]:
+def _request(path: str, accept: str) -> tuple[dict[str, object], datetime]:
     key = os.environ.get(API_KEY_ENV)
     if not key:
         raise KnmiConfigurationError(f"Set the {API_KEY_ENV} environment variable.")
@@ -173,8 +171,6 @@ def _request(
             body = response.read(_MAX_BYTES + 1)
     except HTTPError as error:
         error.close()
-        if error.code == 404 and no_data_on_404:
-            return None, _utc_now()
         retry = _retry_after(error.headers.get("Retry-After"))
         if error.code == 429 or (error.code == 403 and retry):
             message = "KNMI's rate limit was reached." + retry
@@ -182,6 +178,11 @@ def _request(
             message = "KNMI rejected the API credentials."
         elif error.code == 403:
             message = "KNMI denied access. Check the API key and quota."
+        elif error.code == 404:
+            message = (
+                "KNMI could not find the requested resource (HTTP 404). "
+                "Check the station ID and query window when requesting observations."
+            )
         elif 300 <= error.code < 400:
             message = "KNMI returned an unexpected redirect."
         elif error.code == 400:
@@ -272,14 +273,21 @@ def list_stations() -> tuple[WeatherStation, ...]:
     """Read the collection's GeoJSON station catalogue."""
     document, _ = _request("/locations", "application/geo+json")
     try:
-        if document is None or document["type"] != "FeatureCollection":
+        if document["type"] != "FeatureCollection":
             raise ValueError
         stations = tuple(_station(item) for item in _array(document["features"]))
         if len({station.identity for station in stations}) != len(stations):
             raise ValueError
-        return stations
+        links = _array(document.get("links", []))
+        has_next = any(_object(link).get("rel") == "next" for link in links)
+        matched = document.get("numberMatched")
     except (KeyError, ValueError, OverflowError):
         raise KnmiProviderError(_INVALID) from None
+    if has_next or (type(matched) is int and matched > len(stations)):
+        raise KnmiProviderError(
+            "KNMI returned a partial station catalogue. Page retrieval is unsupported."
+        )
+    return stations
 
 
 def _utc_string(value: datetime) -> str:
@@ -573,27 +581,25 @@ def fetch_observations(
     document, retrieved_at = _request(
         f"/locations/{quote(station_id, safe='')}?{query}",
         _COVERAGE_JSON,
-        no_data_on_404=True,
     )
     station = StationIdentity(PROVIDER, station_id)
     try:
-        if document is not None:
-            if document["type"] != "CoverageCollection" or document.get(
-                "domainType"
-            ) not in (None, "PointSeries"):
-                raise ValueError
-            coverages = _array(document["coverages"])
-            if coverages:
-                (coverage,) = coverages
-                return _series(
-                    document,
-                    _object(coverage),
-                    station,
-                    names,
-                    start,
-                    end,
-                    retrieved_at,
-                )
+        if document["type"] != "CoverageCollection" or document.get(
+            "domainType"
+        ) not in (None, "PointSeries"):
+            raise ValueError
+        coverages = _array(document["coverages"])
+        if coverages:
+            (coverage,) = coverages
+            return _series(
+                document,
+                _object(coverage),
+                station,
+                names,
+                start,
+                end,
+                retrieved_at,
+            )
     except (KeyError, ValueError, TypeError, OverflowError):
         raise KnmiProviderError(_INVALID) from None
     return StationObservations(station, None, retrieved_at, (), names)

@@ -267,6 +267,8 @@ def test_cli_lists_stations(
     assert STATION in output
     assert "Example Station" in output
     assert "-1.5 m" in output
+    assert "5.1" not in output
+    assert "52.3" not in output
 
 
 def test_cli_labels_old_window_and_missing_values(
@@ -282,6 +284,9 @@ def test_cli_labels_old_window_and_missing_values(
     assert "stale" in output
     assert "missing" in output
     assert "2026-12-14T14:00:00Z" in output
+    assert "wind speed  7.2 km/h" in output
+    assert "5.1" not in output
+    assert "52.3" not in output
     assert KEY not in output
 
 
@@ -319,11 +324,44 @@ def test_absent_range_and_empty_response(
     result = knmi_edr.fetch_observations(STATION, parameters=("ta", "ff"))
     assert len(result.observations) == 2
     assert result.unavailable_parameters == ("ff",)
-    opener(HTTPError("https://example.invalid", 404, "", Message(), io.BytesIO()))
+    opener({"type": "CoverageCollection", "coverages": []})
     result = knmi_edr.fetch_observations(STATION, parameters=("ta", "ff"))
     assert result.observations == ()
     assert result.unavailable_parameters == ("ta", "ff")
     assert result.retrieved_at == NOW
+
+
+@pytest.mark.parametrize("arguments", [["--list-stations"], ["--station", STATION]])
+def test_cli_reports_http_404_without_printing_provider_error(
+    opener: InstallOpener, capsys: pytest.CaptureFixture[str], arguments: list[str]
+) -> None:
+    calls = opener(
+        HTTPError(
+            "https://example.invalid", 404, KEY, Message(), io.BytesIO(KEY.encode())
+        )
+    )
+    assert weather_observations_cli.main(arguments) == 1
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "HTTP 404" in output.err
+    assert KEY not in output.err
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "pagination",
+    [
+        {"links": [{"rel": "next", "href": "https://example.invalid/next"}]},
+        {"numberMatched": 10},
+    ],
+)
+def test_catalogue_rejects_an_advertised_partial_page(
+    catalogue: dict[str, Any], opener: InstallOpener, pagination: dict[str, object]
+) -> None:
+    calls = opener(catalogue | pagination)
+    with pytest.raises(knmi_edr.KnmiProviderError, match="partial station catalogue"):
+        knmi_edr.list_stations()
+    assert len(calls) == 1
 
 
 def test_location_id_is_quoted_and_window_is_bounded(opener: InstallOpener) -> None:
@@ -463,3 +501,35 @@ def test_cli_sanitizes_provider_control_characters_and_reflected_credentials(
     output = capsys.readouterr().out
     assert KEY not in output
     assert "[redacted]\\nSecond line" in output
+
+
+def test_cli_redacts_quality_flags_before_escaping_terminal_controls(
+    coverage: dict[str, Any],
+    opener: InstallOpener,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    key = "test'quote\"and\\backslash"
+    coverage["parameters"]["ta_q"] = {
+        "type": "Parameter",
+        "observedProperty": {"id": "https://example.invalid/quality_flag"},
+    }
+    coverage["parameterGroups"] = [{"members": ["ta", "ta_q"]}]
+    coverage["coverages"][0]["ranges"]["ta_q"] = {
+        "type": "NdArray",
+        "dataType": "string",
+        "axisNames": ["t"],
+        "shape": [2],
+        "values": [f"{key}\x1b[2J\u202e", None],
+    }
+    opener(coverage)
+    monkeypatch.setenv(knmi_edr.API_KEY_ENV, key)
+    assert (
+        weather_observations_cli.main(["--station", STATION, "--parameters", "ta,ff"])
+        == 0
+    )
+    output = capsys.readouterr().out
+    assert "ta_q=[redacted]\\x1b[2J\\u202e" in output
+    assert "backslash" not in output
+    assert "\x1b" not in output
+    assert "\u202e" not in output

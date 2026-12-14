@@ -24,15 +24,17 @@ uv run --locked python -m habiwise.weather_observations_cli --station <location-
 Replace `<location-id>` with the exact ID returned by the catalogue.
 The default window is the last two hours. The CLI accepts whole hours from
 1 through 24 and defaults to `ta,dd,ff,gff`. The catalogue shows each
-station's provider ID, name, WGS84 latitude and longitude, classification
-and available elevation. A station-specific `parameter-name` list, when
+station's provider ID, name, classification and available elevation.
+Public WGS84 station coordinates are kept in the adapter's results for
+Python callers. A station-specific `parameter-name` list, when
 reported, supplies any supported quantities it identifies unambiguously.
 Country, region and station-specific reporting cadence remain unknown.
 The ten-minute collection cadence describes publication frequency.
 
-Measurement output includes the selected station ID, returned coordinates
-when available, the UTC retrieval and valid times, units, aggregation,
-known duration, quality and any recognized companion flags. A row is
+Measurement output includes the selected station ID, UTC retrieval and valid
+times, units, aggregation, known duration, quality and recognized companion
+flags. Free-text fields are redacted for reflections of the configured key
+and escaped for terminal display. A row is
 printed for each returned value, including explicit nulls. The CLI lists
 requested parameters omitted by KNMI separately. A request can return no
 values for a station and window. The CLI labels the latest populated
@@ -52,24 +54,23 @@ The adapter checks each returned parameter's observed quantity and unit.
 Additional selectable IDs are conditional on what the station returns
 and whether the response metadata confirms the mapping.
 
-| CLI parameter ID | Quantity | Canonical unit |
-| --- | --- | --- |
-| `ta` | Air temperature | °C |
-| `dd` | Wind direction | ° |
-| `ff` | Wind speed | km/h |
-| `gff` | Wind gust speed | km/h |
-| `rh` | Relative humidity | % |
-| `td` | Dew point | °C |
-| `p0`, `pp` | Surface or mean sea-level pressure, classified by the reported observed property | hPa |
-| `rg` | Precipitation intensity | mm/h |
-| `R1H` | Preceding one-hour precipitation amount, when declared as such | mm |
-| `qg` | Global horizontal irradiance, when reported as power per area | W/m² |
+| CLI parameter ID | Quantity | Canonical unit | Windows live result |
+| --- | --- | --- | --- |
+| `ta` | Air temperature | °C | Preceding one-minute mean |
+| `dd` | Wind direction | ° | Preceding ten-minute mean |
+| `ff` | Wind speed | km/h | Preceding ten-minute mean |
+| `gff` | Wind gust speed | km/h | Preceding ten-minute maximum |
+| `rh` | Relative humidity | % | Preceding one-minute mean |
+| `td` | Dew point | °C | Preceding one-minute mean |
+| `p0`, `pp` | Surface or mean sea-level pressure, classified by the reported observed property | hPa | Omitted at Berkhout and unverified live |
+| `rg` | Precipitation intensity | mm/h | Preceding ten-minute mean |
+| `R1H` | Precipitation amount | mm | Preceding one-hour sum |
+| `qg` | Global horizontal irradiance | W/m² | Preceding ten-minute mean |
 
 Wind in m/s is multiplied by 3.6. The adapter takes aggregation and
-duration from `measurementType`. A negative duration identifies the
-interval ending at the reported valid time. The captured KNMI response
-reports a preceding one-minute mean for `ta`, a preceding ten-minute
-mean for `dd` and `ff`, and a preceding ten-minute maximum for `gff`.
+duration from `measurementType`. A negative duration identifies the interval
+ending at the reported valid time. The collection's ten-minute reporting
+cadence is independent of these per-parameter measurement intervals.
 When timing metadata is unavailable the corresponding fields remain
 unknown. Precipitation rates and rolling sums retain their individual
 units and meanings. Irradiance accepts power per area. Cumulative
@@ -96,17 +97,37 @@ fictional records and a fake key. [KNMI CoverageJSON capture](https://github.com
 · [Station catalogue evidence](https://github.com/earthobservations/wetterdienst/blob/0647289dd22ed617e6e8eeff51b4eb770b6d454a/tests/provider/knmi/observation/catalogue.py)
 · [OGC API – EDR](https://docs.ogc.org/is/19-086r9/19-086r9.html)
 
-The development proxy returned HTTP 403 for all three KNMI hosts. Direct
-verification of KNMI's OpenAPI, fair-use terms, dataset documentation and
-authenticated responses is pending. In particular, live validation still
-needs to confirm the optional parameters and their exact metadata, any
-quality flags, and catalogue completeness. To validate locally, list
-stations, choose an ID returned by the catalogue and run the two commands
-above. For a station with the appropriate sensors, repeat with
-`--parameters rh,td,p0,pp,rg,R1H,qg` and check the returned definitions
-against the dataset documentation. Use the dataset page for current
-license and attribution terms; the CLI attributes data to KNMI and
-displays normalized units and UTC timestamps.
-[Swagger UI](https://api.dataplatform.knmi.nl/edr/v1/docs)
-· [KNMI dataset](https://dataplatform.knmi.nl/dataset/10-minute-in-situ-meteorological-observations-1-0)
+On 2026-12-14 the maintainer used an authenticated EDR key on Windows.
+The catalogue returned IDs, names, WGS84 coordinates and elevation
+metadata for Berkhout, De Kooy Airport, Wijdenes, Wijk aan Zee and
+Stavoren. Berkhout (`0-20000-0-06249`) returned 48 observations for the
+four default parameters and 108 for nine of eleven requested parameters,
+across twelve consecutive ten-minute reporting timestamps. All returned
+measurements had numeric values and unknown source quality. The wind
+speed and gust values were normalized to km/h. The maintainer integrated
+`rg` over two non-overlapping hours and found agreement with the
+corresponding `R1H` amounts of 0.589 mm and 0.149 mm.
+
+The Windows run verifies that the observed catalogue records and the
+nine measurement mappings worked for that request. Sensor accuracy,
+catalogue completeness, KNMI quality codes and provider licensing remain
+unverified. Consult the dataset page for current license and attribution
+terms. [KNMI dataset](https://dataplatform.knmi.nl/dataset/10-minute-in-situ-meteorological-observations-1-0)
 · [KNMI dataset variable reference](https://dataplatform.knmi.nl/dataset/docs/10-minute-in-situ-meteorological-observations-1-0)
+
+## HTTP 404 and catalogue pages
+
+The OGC EDR standard describes HTTP 404 as a missing resource and permits
+paging for implementations and formats that support it. The CLI reports a
+404 as a provider error and renders a successful empty coverage response
+as an empty measurement result. For catalogue responses, an explicit
+`next` link or a `numberMatched` greater than the returned station count
+produces a partial-catalogue error. Catalogue discovery uses one request
+and never follows provider-supplied links.
+[OGC EDR status and paging specification](https://github.com/opengeospatial/ogcapi-environmental-data-retrieval/blob/3e0a0016c53816008c56eed7b0ceacfdcba48ac5/core/standard/sections/clause_9_general.adoc)
+
+The development proxy blocked the KNMI documentation hosts. KNMI's exact
+404 cases and catalogue pagination behavior are still unverified. In
+particular, an observation 404 may also represent a station/time query
+with no matching data.
+[KNMI OpenAPI](https://api.dataplatform.knmi.nl/edr/v1/openapi.json)

@@ -3,8 +3,12 @@
 ## Unreleased
 
 - Added an on-demand KNMI EDR CLI for the official station catalogue and
-  recent station measurements. Automated checks use mocked responses. Live
-  KNMI validation is pending (#39).
+  recent station measurements. The maintainer verified catalogue retrieval
+  and nine Berkhout measurement parameters on Windows on 2026-12-14. The
+  pressure mappings await live confirmation (#39).
+- Kept station coordinates internal and redacted reflected credentials in
+  quality flags before escaping terminal control characters. The CLI
+  reports HTTP 404 and explicitly partial catalogues as provider errors.
 
 - Added internal contracts for station metadata and weather observations,
   including measurement intervals, quality flags and distinct precipitation
