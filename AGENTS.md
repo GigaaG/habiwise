@@ -14,6 +14,12 @@ Read the assigned issue and only the relevant files. These rules apply throughou
 - Preserve documented public contracts; test compatibility and migrations, document breaking changes. Update relevant documentation with behavior changes.
 - Respect the existing license and third-party terms. Do not introduce incompatible dependencies or claim OSI-approved open source.
 
+## External data access
+
+- Respect provider usage conditions and rate limits. Poll only as often as the source publishes meaningful new data. Default regular observation polling to once every five minutes or slower.
+- Prefer batching, shared caching and event-driven notifications where supported. Avoid redundant historical downloads and use bounded backoff for recurring integrations.
+- Never commit, print or log credentials. Keep live API tests explicit and opt-in.
+
 ## Documentation policy
 
 - Prefer authoritative, primary sources for domain rules, standards and external API contracts. Treat third-party examples as exploratory evidence, not normative specifications. Explicitly document assumptions and unverified behavior.

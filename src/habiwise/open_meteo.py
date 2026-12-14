@@ -29,6 +29,7 @@ _MAX_BYTES = 256 * 1024
 _HOURS = 48
 _HOUR = timedelta(hours=1)
 _CURRENT_INTERVAL = 900
+_MAX_CURRENT_AGE = timedelta(minutes=30)
 _BASELINE = {
     "temperature_2m": WeatherVariable.TEMPERATURE,
     "relative_humidity_2m": WeatherVariable.RELATIVE_HUMIDITY,
@@ -125,6 +126,16 @@ def fetch_forecast(coordinates: Coordinates) -> WeatherForecast:
         raise WeatherProviderError(
             "Open-Meteo returned an invalid or incomplete forecast."
         ) from None
+
+    if hourly[-1].valid_at <= retrieved_at:
+        raise WeatherProviderError("The Open-Meteo forecast window has expired.")
+    age = retrieved_at - current.valid_at
+    if age < timedelta(0):
+        raise WeatherProviderError(
+            "Open-Meteo's current conditions are dated in the future."
+        )
+    if age > _MAX_CURRENT_AGE:
+        raise WeatherProviderError("Open-Meteo's current conditions are too old.")
 
     return WeatherForecast(
         PROVIDER, MODEL, coordinates, grid, retrieved_at, current, hourly

@@ -78,7 +78,9 @@ failure.
 
 The resolver calls PDOK Locatieserver's public v3.1 `/free` endpoint over
 HTTPS without credentials. It sends the normalized postcode and house number
-when you run the command. It compares house letters and additions locally
+when you run the command. Unexpected redirects are treated as service
+unavailability so the address query stays on the documented endpoint.
+It compares house letters and additions locally
 and does not send them, manually configured coordinates, the timezone, or
 integration settings.
 

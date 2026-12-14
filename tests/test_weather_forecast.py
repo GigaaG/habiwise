@@ -77,15 +77,16 @@ def document() -> dict[str, object]:
     }
 
 
-class FixedDateTime(datetime):
-    @classmethod
-    def now(cls, tz: object = None) -> FixedDateTime:
-        assert tz is UTC
-        return cls.fromtimestamp(NOW.timestamp(), tz=UTC)
-
-
-def mock_provider(monkeypatch: pytest.MonkeyPatch, reply: object) -> list[Request]:
+def mock_provider(
+    monkeypatch: pytest.MonkeyPatch, reply: object, *, retrieved_at: datetime = NOW
+) -> list[Request]:
     calls: list[Request] = []
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz: object = None) -> FixedDateTime:
+            assert tz is UTC
+            return cls.fromtimestamp(retrieved_at.timestamp(), tz=UTC)
 
     def open_url(request: Request, *, timeout: float) -> BytesIO:
         assert 0 < timeout <= 10
@@ -99,7 +100,7 @@ def mock_provider(monkeypatch: pytest.MonkeyPatch, reply: object) -> list[Reques
     def unexpected_geocoding(*args: object, **kwargs: object) -> None:
         pytest.fail("Weather must not contact PDOK")
 
-    monkeypatch.setattr(pdok, "urlopen", unexpected_geocoding)
+    monkeypatch.setattr(pdok._OPENER, "open", unexpected_geocoding)
     monkeypatch.setattr(open_meteo, "datetime", FixedDateTime)
     monkeypatch.setattr(open_meteo._OPENER, "open", open_url)
     return calls
@@ -185,6 +186,79 @@ def test_null_missing_and_undefined_columns_stay_missing(
     assert result.hourly[0].values[WeatherVariable.HIGH_CLOUD_COVER] is None
     assert result.hourly[0].values[WeatherVariable.WEATHER_CODE] == 0
     assert result.hourly[1].values[WeatherVariable.WEATHER_CODE] == 123
+
+
+def test_freshness_allows_publication_delay_across_an_hour_boundary(
+    monkeypatch: pytest.MonkeyPatch, document: dict[str, object]
+) -> None:
+    retrieved_at = HOUR + timedelta(hours=1)
+    calls = mock_provider(monkeypatch, document, retrieved_at=retrieved_at)
+
+    result = open_meteo.fetch_forecast(POINT)
+
+    assert len(calls) == 1
+    assert result.retrieved_at == retrieved_at
+    assert result.current.valid_at == retrieved_at - timedelta(minutes=30)
+    assert result.hourly[0].valid_at == retrieved_at
+    assert result.hourly[-1].valid_at == HOUR + timedelta(hours=48)
+    assert len(result.hourly) == 48
+    assert result.model_initialized_at is None
+    assert result.model_published_at is None
+
+
+def test_cli_marks_elapsed_hour_when_provider_publication_crosses_hour_boundary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    document: dict[str, object],
+) -> None:
+    config = tmp_path / "household.local.toml"
+    config.write_text(HOME + MANUAL, encoding="utf-8")
+    section(document, "current")["time"] = int(
+        (HOUR + timedelta(minutes=45)).timestamp()
+    )
+    mock_provider(monkeypatch, document, retrieved_at=HOUR + timedelta(minutes=65))
+
+    assert weather_forecast.main([str(config), "--all-hours"]) == 0
+
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert "Hourly forecast · 48 of 48 hours" in output.out
+    assert "2026-10-25 02:00 +0200 (elapsed)" in output.out
+    assert "2026-10-25 02:00 +0100  temperature" in output.out
+    assert output.out.count("(elapsed)") == 1
+
+
+@pytest.mark.parametrize(
+    ("retrieved_at", "diagnostic"),
+    [
+        pytest.param(HOUR + timedelta(hours=48), "window has expired", id="expired"),
+        pytest.param(HOUR + timedelta(hours=24), "too old", id="old-current"),
+        pytest.param(
+            HOUR + timedelta(hours=1, seconds=1), "too old", id="past-tolerance"
+        ),
+        pytest.param(
+            HOUR + timedelta(minutes=29, seconds=59), "in the future", id="future"
+        ),
+    ],
+)
+def test_cli_rejects_forecast_outside_freshness_policy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    document: dict[str, object],
+    retrieved_at: datetime,
+    diagnostic: str,
+) -> None:
+    config = tmp_path / "household.local.toml"
+    config.write_text(HOME + MANUAL, encoding="utf-8")
+    calls = mock_provider(monkeypatch, document, retrieved_at=retrieved_at)
+
+    assert weather_forecast.main([str(config)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert diagnostic in captured.err
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize(

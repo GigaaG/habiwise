@@ -102,6 +102,80 @@ and converts times to the home timezone for display. Weather estimates use
 their own contract independent of device observations and `CapabilityPort`.
 [Open-Meteo integration guide](integrations/open-meteo.md)
 
+### Weather observations
+
+The `habiwise.weather_observations` domain models measurements from official,
+community and personal stations. `StationIdentity` pairs a provider with its
+opaque station ID. `WeatherStation` carries a display name, WGS84 coordinates
+and a classification that can be unknown. Classification is independent of
+measurement quality. Optional elevation in metres, country, region, supported
+variables and reporting cadence use `StationMetadata`. It distinguishes
+reported and inferred facts, confirmed absence and unknown metadata. A known
+empty set of supported variables is different from an unknown set.
+
+`WeatherObservation` represents one variable at one station. The valid time
+and retrieval time are independent. Both are normalized to UTC, as are any
+known `MeasurementInterval` boundaries. An interval can have a start, an end
+or a duration, depending on the available evidence. Station reporting cadence
+alone does not establish a measurement interval. Observation aggregation
+covers instantaneous values, interval means, minima, maxima and sums, rates,
+cumulative totals and unknown semantics. Compatible quantities reuse
+`WeatherVariable` and its canonical unit. Observations use their own
+aggregation and interval fields. Forecast aggregation defaults, current
+conditions and CLI behavior remain specific to the forecast contract.
+
+Precipitation amount uses `WeatherVariable.PRECIPITATION` in mm. Precipitation
+intensity uses `ObservationVariable.PRECIPITATION_INTENSITY` in mm/h.
+`ObservationVariable.CUMULATIVE_PRECIPITATION` carries a running total in mm,
+such as a daily counter when its meaning is established. Counter reset times
+and rate integration windows require source evidence. The contracts perform
+no conversion between these quantities.
+
+An unavailable value is `None`, and zero is a valid measurement. Normalized
+quality may be verified, provisional, suspect, invalid, missing or unknown.
+Provider flags are retained as immutable name and scalar value pairs, including
+unmapped codes. A suspect or invalid flag can accompany a retained numeric
+value. An unestablished quality mapping stays unknown.
+
+The KNMI EDR adapter maps the GeoJSON catalogue to `WeatherStation` and a
+single selected station's CoverageJSON series to `WeatherObservation` records.
+The inspection CLI uses configured credentials and one explicitly requested
+EDR operation without a Home Profile. The domain contracts are shared without
+adapter-specific fields. [KNMI EDR guide](integrations/knmi-edr.md)
+
+The WOW adapter returns one immutable GeoJSON snapshot with shared station
+and observation records plus adapter-specific parsing counts. It preserves
+each station's upstream bucket timestamp and keeps classification separate
+from measurement quality. Generic solar irradiance has its own observation
+quantity in W/m² for sources that leave sensor orientation unspecified.
+The CLI makes one bundled request without household data and uses the same
+snapshot for optional station inspection. [WOW guide](integrations/wow.md)
+
+Provider access follows the [external data rules](../AGENTS.md#external-data-access).
+Future KNMI configuration reserves `HABIWISE_KNMI_EDR_API_KEY`,
+`HABIWISE_KNMI_OPEN_DATA_API_KEY` and `HABIWISE_KNMI_NOTIFICATION_API_KEY` for
+the corresponding services.
+
+### Geographic station discovery
+
+`habiwise.weather_stations` takes the coordinates from the Home Profile and
+works with immutable station and observation records. Discovery derives
+distance, bearing, sector and per-variable availability without making
+provider requests. Selection builds a local core, reserves an official
+reference where eligible and adds stations to fill geographic gaps within
+the configured radius and count limits. The result presents geographic
+coverage separately from sectors with recent numeric observations. Both
+operations preserve provider-scoped identity.
+
+The CLI obtains one KNMI EDR catalogue and one WOW snapshot per combined
+run at most. It supplies the UTC reference time, WOW bucket-start convention
+and preferred official catalogue to the provider-independent functions. A
+provider failure leaves records from the other provider available. The
+Home Profile and coordinates stay local. Fixed diagnostics keep configuration
+and provider exceptions out of the discovery output. Provider labels and
+IDs pass through the shared terminal formatter for redaction and escaping.
+[Station discovery guide](integrations/weather-stations.md)
+
 ## Runtime and data
 
 Target a locally hosted Linux/Raspberry Pi deployment initially. A single process or modest container composition is preferred until measured needs justify alternatives. Home Assistant may provide device connectivity; Habiwise owns its own application decisions, not a duplicate device ecosystem. Choose storage, transport, API framework and scheduling mechanisms in the first relevant use case rather than now.

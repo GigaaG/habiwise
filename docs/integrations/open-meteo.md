@@ -70,6 +70,16 @@ to retain the next 48 hourly valid times. For example, a response generated
 during the 10:00 UTC hour starts its retained forecast at 11:00 UTC. The
 precipitation value at 11:00 covers 10:00 to 11:00 UTC.
 
+Habiwise checks freshness against the UTC retrieval time after reading the
+response. The current estimate must be valid at or before retrieval and at
+most 30 minutes old. This inclusive tolerance is a Habiwise default that
+allows for publication delays in the 15-minute estimates. The forecast
+window expires when its final hourly point is at or before retrieval. An
+expired window or an estimate outside the tolerance produces a provider
+error before the CLI displays any weather. An accepted response retains all
+48 source forecast points. If publication delay has carried the response
+past the first hourly point, the CLI marks that point as elapsed.
+
 The Python entry point `habiwise.open_meteo.fetch_forecast(Coordinates)`
 returns a `WeatherForecast` with separate `CurrentConditions` and
 `HourlyForecast` records. The result retains requested WGS84 coordinates and
@@ -93,8 +103,9 @@ encodes unavailable values as `null`.
 
 One explicit command sends the effective coordinates to Open-Meteo over HTTPS.
 The request uses the coordinates and forecast parameters. Your address and
-configured timezone stay local. The command keeps forecasts in memory for
-the invocation. Open-Meteo states that troubleshooting logs may contain
+configured timezone stay local. The client rejects redirects at the fixed
+forecast endpoint. The command keeps forecasts in memory for the invocation.
+Open-Meteo states that troubleshooting logs may contain
 coordinates and are deleted after 90 days. The provider also documents that
 it may collect IP addresses. [Open-Meteo terms and privacy policy](https://open-meteo.com/en/terms)
 

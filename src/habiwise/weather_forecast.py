@@ -56,8 +56,9 @@ def main(argv: list[str] | None = None) -> int:
     hours = forecast.hourly if args.all_hours else forecast.hourly[:6]
     print(f"\nHourly forecast · {len(hours)} of {len(forecast.hourly)} hours")
     for hour in hours:
+        elapsed = " (elapsed)" if hour.valid_at < forecast.retrieved_at else ""
         print(
-            f"{_local_time(hour.valid_at, timezone)}  {_summary(hour.values, _SUMMARY_FIELDS, '1 h')}"
+            f"{_local_time(hour.valid_at, timezone)}{elapsed}  {_summary(hour.values, _SUMMARY_FIELDS, '1 h')}"
         )
     return 0
 

@@ -13,11 +13,23 @@ privacy-focused home intelligence.
   golden and blue hours, daylight duration and daily solar paths entirely
   offline. [Explore solar geometry](docs/solar-geometry.md)
 - **Home Profile:** Configure your home's location and timezone, or resolve a
-  Dutch address through PDOK for offline reuse. [Address setup](docs/integrations/pdok.md)
+  Dutch address through PDOK for offline reuse. Address lookups stay on the
+  documented PDOK endpoint. [Address setup](docs/integrations/pdok.md)
 - **Weather Intelligence:** Request model-derived current conditions and a
   48-hour hourly forecast from Open-Meteo using KNMI HARMONIE AROME Netherlands.
-  The CLI is covered by mocked tests and has been live-tested on Windows.
+  The CLI checks freshness before displaying a forecast.
   [Weather forecast guide](docs/integrations/open-meteo.md)
+  List official KNMI stations and inspect recent station measurements on demand
+  with an EDR API key. The maintainer verified catalogue retrieval and nine
+  Berkhout measurement parameters on Windows on 2026-12-14.
+  [KNMI observations guide](docs/integrations/knmi-edr.md)
+  Retrieve one recent snapshot of community and official stations from WOW
+  on demand. The maintainer verified a live snapshot of 1,282 WOW stations
+  on Windows on 2026-12-14. [WOW integration guide](docs/integrations/wow.md)
+  Select a local weather-station network with an official reference where
+  available, geographic coverage and a separate view of recent measurements.
+  The maintainer verified combined KNMI EDR and WOW discovery on Windows at the
+  pre-hardening baseline. [Station discovery guide](docs/integrations/weather-stations.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)

@@ -258,7 +258,12 @@ def test_address_lookup_failures(
         (f"{CALENDAR}/2027", [collection("20270101", 2)], "invalid response"),
         (f"{CALENDAR}/2027", [collection("2027-01-01", True)], "invalid response"),
         (f"{CALENDAR}/2027", b" " * (1024 * 1024 + 1), "invalid response"),
-        (f"{CALENDAR}/2027", MockResponse(b"[]", length=4), "invalid response"),
+        pytest.param(
+            f"{CALENDAR}/2027",
+            lambda: MockResponse(b"[]", length=4),
+            "invalid response",
+            id="truncated-http-body",
+        ),
         (STREAMS, [], "invalid response"),
         (STREAMS, b'{"#cache":NaN}', "invalid response"),
         (STREAMS, {"2": {"title": "private input\n"}}, "invalid response"),
@@ -281,7 +286,7 @@ def test_cli_does_not_display_incomplete_calendars_or_raw_errors(
             f"{CALENDAR}/2026": [collection("2026-12-31", 2)],
             f"{CALENDAR}/2027": [],
             STREAMS: {"2": {"title": "restafval"}},
-            route: payload,
+            route: payload() if callable(payload) else payload,
         },
     )
     assert waste_calendar.main([str(config)], reference_date=REFERENCE) == 1

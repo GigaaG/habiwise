@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+- Reject expired Open-Meteo forecast windows and current estimates outside the
+  30-minute freshness tolerance. Keep the 48 source forecast points and mark
+  elapsed points when an accepted response crosses an hour boundary.
+- Reject malformed KNMI UTC offsets before normalization and escape station
+  text that the terminal encoding cannot represent. Keep PDOK address
+  requests on the documented HTTPS endpoint by rejecting redirects.
+- Add offline regressions for measurement units and timing, geographic and
+  recent measurement coverage, provider request privacy, cache replacement
+  failures and repeatable HVC fixtures.
+
+- Refined geographic station selection to keep a local core, reserve an
+  official reference where eligible and expand to fill uncovered sectors
+  within the configured limits. Compact output separates geographic and
+  recent measurement coverage. Use `--verbose` for variable and exclusion
+  details. Discovery uses fixed credential and configuration diagnostics.
+  The maintainer verified combined KNMI EDR and WOW discovery on Windows at
+  the pre-hardening baseline (#41). See the [validation record](docs/integrations/weather-stations.md#maintainer-live-validation).
+
+- Added on-demand geographic station discovery and selection from the local
+  Home Profile, with compass coverage, configurable radius, per-variable
+  freshness and manual station preferences (#41).
+
+- Added an on-demand WOW CLI for one bundled snapshot of community and
+  official stations. It summarizes nine measurement types and station coverage.
+  Offline tests cover the adapter. The maintainer verified retrieval and
+  normalization of 1,282 stations on Windows on 2026-12-14 (#40).
+
+- Added an on-demand KNMI EDR CLI for the official station catalogue and
+  recent station measurements. The maintainer verified catalogue retrieval
+  and nine Berkhout measurement parameters on Windows on 2026-12-14. The
+  pressure mappings await live confirmation (#39).
+- Kept station coordinates internal and redacted reflected credentials in
+  quality flags before escaping terminal control characters. The CLI
+  reports HTTP 404 and explicitly partial catalogues as provider errors.
+
+- Added internal contracts for station metadata and weather observations,
+  including measurement intervals, quality flags and distinct precipitation
+  amounts, intensities and cumulative totals (#38).
+
 - Added an on-demand Open-Meteo weather CLI with model-derived current
   conditions and a 48-hour hourly forecast from KNMI HARMONIE AROME Netherlands,
   using the shared Home Profile. The provider integration is covered by mocked
