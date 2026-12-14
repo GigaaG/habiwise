@@ -102,6 +102,61 @@ and converts times to the home timezone for display. Weather estimates use
 their own contract independent of device observations and `CapabilityPort`.
 [Open-Meteo integration guide](integrations/open-meteo.md)
 
+### Weather observations
+
+The `habiwise.weather_observations` domain models measurements from official,
+community and personal stations. `StationIdentity` pairs a provider with its
+opaque station ID. `WeatherStation` carries a display name, WGS84 coordinates
+and a classification that can be unknown. Classification is independent of
+measurement quality. Optional elevation in metres, country, region, supported
+variables and reporting cadence use `StationMetadata`. It distinguishes
+reported and inferred facts, confirmed absence and unknown metadata. A known
+empty set of supported variables is different from an unknown set.
+
+`WeatherObservation` represents one variable at one station. The valid time
+and retrieval time are independent. Both are normalized to UTC, as are any
+known `MeasurementInterval` boundaries. An interval can have a start, an end
+or a duration, depending on the available evidence. Station reporting cadence
+alone does not establish a measurement interval. Observation aggregation
+covers instantaneous values, interval means, minima, maxima and sums, rates,
+cumulative totals and unknown semantics. Compatible quantities reuse
+`WeatherVariable` and its canonical unit. Observations use their own
+aggregation and interval fields. Forecast aggregation defaults, current
+conditions and CLI behavior remain specific to the forecast contract.
+
+Precipitation amount uses `WeatherVariable.PRECIPITATION` in mm. Precipitation
+intensity uses `ObservationVariable.PRECIPITATION_INTENSITY` in mm/h.
+`ObservationVariable.CUMULATIVE_PRECIPITATION` carries a running total in mm,
+such as a daily counter when its meaning is established. Counter reset times
+and rate integration windows require source evidence. The contracts perform
+no conversion between these quantities.
+
+An unavailable value is `None`, and zero is a valid measurement. Normalized
+quality may be verified, provisional, suspect, invalid, missing or unknown.
+Provider flags are retained as immutable name and scalar value pairs, including
+unmapped codes. A suspect or invalid flag can accompany a retained numeric
+value. An unestablished quality mapping stays unknown.
+
+KNMI's EDR documentation is the reference for a future official station
+adapter, including ten-minute observations.
+[KNMI EDR API documentation](https://api.dataplatform.knmi.nl/edr/v1/docs)
+
+The maintainer's WOW browser capture showed GeoJSON records with station IDs,
+coordinates, timestamps, an official-station indicator and five- and ten-minute
+reporting cadences. It included `dt` (temperature), `dpt` (dew point), `dws`
+(wind speed), `dwd` (wind direction), `drr` (precipitation intensity), `dra`
+(daily precipitation), `dm` (pressure), `dh` (humidity) and `dsr` (solar
+radiation). These are observed field meanings. Future adapters still need to
+establish units, pressure reference, radiation semantics, counter boundaries
+and quality mappings before normalizing values.
+[WOW-NL](https://wow.knmi.nl/) · [WOW-BE](https://wow.meteo.be/) · [WOW-BE repository](https://github.com/KMI-IRM/wowbe)
+
+The foundation provides domain contracts and offline tests. Future provider
+access follows the [external data rules](../AGENTS.md#external-data-access).
+Future KNMI configuration reserves `HABIWISE_KNMI_EDR_API_KEY`,
+`HABIWISE_KNMI_OPEN_DATA_API_KEY` and `HABIWISE_KNMI_NOTIFICATION_API_KEY` for
+the corresponding services.
+
 ## Runtime and data
 
 Target a locally hosted Linux/Raspberry Pi deployment initially. A single process or modest container composition is preferred until measured needs justify alternatives. Home Assistant may provide device connectivity; Habiwise owns its own application decisions, not a duplicate device ecosystem. Choose storage, transport, API framework and scheduling mechanisms in the first relevant use case rather than now.

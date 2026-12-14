@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added internal contracts for station metadata and weather observations,
+  including measurement intervals, quality flags and distinct precipitation
+  amounts, intensities and cumulative totals (#38).
+
 - Added an on-demand Open-Meteo weather CLI with model-derived current
   conditions and a 48-hour hourly forecast from KNMI HARMONIE AROME Netherlands,
   using the shared Home Profile. The provider integration is covered by mocked
