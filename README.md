@@ -21,7 +21,10 @@ privacy-focused home intelligence.
   List official KNMI stations and inspect recent station measurements on demand
   with an EDR API key. The maintainer verified catalogue retrieval and nine
   Berkhout measurement parameters on Windows on 2026-12-14.
-  [Weather observations guide](docs/integrations/knmi-edr.md)
+  [KNMI observations guide](docs/integrations/knmi-edr.md)
+  Retrieve one recent snapshot of community and official stations from WOW
+  on demand. Offline tests cover the adapter and live validation is pending.
+  [WOW integration guide](docs/integrations/wow.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added an on-demand WOW CLI for one bundled snapshot of community and
+  official stations. It summarizes nine measurement types and station coverage.
+  Offline tests cover the adapter, with live validation pending (#40).
+
 - Added an on-demand KNMI EDR CLI for the official station catalogue and
   recent station measurements. The maintainer verified catalogue retrieval
   and nine Berkhout measurement parameters on Windows on 2026-12-14. The

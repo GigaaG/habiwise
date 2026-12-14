@@ -28,6 +28,7 @@ class ObservationVariable(Enum):
 
     PRECIPITATION_INTENSITY = "precipitation intensity", "mm/h"
     CUMULATIVE_PRECIPITATION = "cumulative precipitation", "mm"
+    SOLAR_IRRADIANCE = "solar irradiance", "W/m²"
 
     _value_: tuple[str, str]
 

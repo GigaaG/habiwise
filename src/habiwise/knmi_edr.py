@@ -6,14 +6,13 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from email.utils import format_datetime, parsedate_to_datetime
-from http.client import HTTPException, HTTPMessage
+from http.client import HTTPException
 from math import isfinite
-from typing import IO
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import Request, build_opener
 
+from habiwise._weather_http import NoRedirects, retry_after
 from habiwise.home import Coordinates
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
@@ -100,20 +99,7 @@ class KnmiConfigurationError(ValueError):
     """A local KNMI EDR setting or argument is invalid."""
 
 
-class _NoRedirects(HTTPRedirectHandler):
-    def redirect_request(
-        self,
-        req: Request,
-        fp: IO[bytes],
-        code: int,
-        msg: str,
-        headers: HTTPMessage,
-        newurl: str,
-    ) -> None:
-        return None
-
-
-_OPENER = build_opener(_NoRedirects())
+_OPENER = build_opener(NoRedirects())
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,23 +126,6 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def _retry_after(header: str | None) -> str:
-    if header is None:
-        return ""
-    header = header.strip()
-    if re.fullmatch(r"[0-9]{1,9}", header):
-        return f" Retry after {int(header)} seconds."
-    try:
-        retry_at = parsedate_to_datetime(header)
-        if retry_at.utcoffset() == timedelta(0):
-            date = format_datetime(retry_at.astimezone(UTC), usegmt=True)
-            if header == date:
-                return f" Retry after {date}."
-    except (ValueError, OverflowError):
-        pass
-    return ""
-
-
 def _request(path: str, accept: str) -> tuple[dict[str, object], datetime]:
     key = os.environ.get(API_KEY_ENV)
     if not key:
@@ -171,7 +140,7 @@ def _request(path: str, accept: str) -> tuple[dict[str, object], datetime]:
             body = response.read(_MAX_BYTES + 1)
     except HTTPError as error:
         error.close()
-        retry = _retry_after(error.headers.get("Retry-After"))
+        retry = retry_after(error.headers.get("Retry-After"))
         if error.code == 429 or (error.code == 403 and retry):
             message = "KNMI's rate limit was reached." + retry
         elif error.code == 401:

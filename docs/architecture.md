@@ -143,18 +143,15 @@ The inspection CLI uses configured credentials and one explicitly requested
 EDR operation without a Home Profile. The domain contracts are shared without
 adapter-specific fields. [KNMI EDR guide](integrations/knmi-edr.md)
 
-The maintainer's WOW browser capture showed GeoJSON records with station IDs,
-coordinates, timestamps, an official-station indicator and five- and ten-minute
-reporting cadences. It included `dt` (temperature), `dpt` (dew point), `dws`
-(wind speed), `dwd` (wind direction), `drr` (precipitation intensity), `dra`
-(daily precipitation), `dm` (pressure), `dh` (humidity) and `dsr` (solar
-radiation). These are observed field meanings. Future adapters still need to
-establish units, pressure reference, radiation semantics, counter boundaries
-and quality mappings before normalizing values.
-[WOW-NL](https://wow.knmi.nl/) · [WOW-BE](https://wow.meteo.be/) · [WOW-BE repository](https://github.com/KMI-IRM/wowbe)
+The WOW adapter returns one immutable GeoJSON snapshot with shared station
+and observation records plus adapter-specific parsing counts. It preserves
+each station's upstream bucket timestamp and keeps classification separate
+from measurement quality. Generic solar irradiance has its own observation
+quantity in W/m² for sources that leave sensor orientation unspecified.
+The CLI makes one bundled request without household data and uses the same
+snapshot for optional station inspection. [WOW guide](integrations/wow.md)
 
-The foundation provides domain contracts and offline tests. Future provider
-access follows the [external data rules](../AGENTS.md#external-data-access).
+Provider access follows the [external data rules](../AGENTS.md#external-data-access).
 Future KNMI configuration reserves `HABIWISE_KNMI_EDR_API_KEY`,
 `HABIWISE_KNMI_OPEN_DATA_API_KEY` and `HABIWISE_KNMI_NOTIFICATION_API_KEY` for
 the corresponding services.
