@@ -1,17 +1,17 @@
 """Show upcoming HVC waste collections for a configured household."""
 
-import argparse
 import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from habiwise._cli import SafeArgumentParser
 from habiwise.home import DutchAddress
 from habiwise.hvc import HvcError, fetch_collections
 from habiwise.startup import ConfigurationError, load_home_profile
 
 
 def main(argv: list[str] | None = None, *, reference_date: date | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = SafeArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path, help="Local household TOML configuration")
     args = parser.parse_args(argv)
     try:

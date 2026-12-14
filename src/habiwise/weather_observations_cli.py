@@ -1,11 +1,11 @@
 """Inspect KNMI station measurements on demand."""
 
-import argparse
 import sys
 from collections.abc import Sequence
 from datetime import timedelta
 
 from habiwise import knmi_edr
+from habiwise._cli import SafeArgumentParser
 from habiwise._weather_cli import safe_label, utc_timestamp
 from habiwise.weather_observations import WeatherStation
 
@@ -55,7 +55,7 @@ def _print_observations(result: knmi_edr.StationObservations) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = SafeArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument(
         "--list-stations", action="store_true", help="show the station catalogue"
@@ -74,7 +74,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if args.list_stations and (args.hours is not None or args.parameters is not None):
-        parser.error("--hours and --parameters require --station")
+        parser.fail("--hours and --parameters require --station.")
     try:
         if args.list_stations:
             stations = knmi_edr.list_stations()

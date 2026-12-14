@@ -1,14 +1,14 @@
 """Run local capability discovery with a fictional or household TOML file."""
 
-import argparse
 import sys
 from pathlib import Path
 
+from habiwise._cli import SafeArgumentParser
 from habiwise.startup import ConfigurationError, discover_from_config
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = SafeArgumentParser(description=__doc__)
     parser.add_argument(
         "config",
         type=Path,

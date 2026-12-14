@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Identify invalid options, missing arguments and unsupported choices in CLI
+  diagnostics while keeping supplied values private. Report invalid archive
+  and solar timestamps with UTC offset guidance (#56).
+
 - Block unintended network access in ordinary pytest runs and share the
   in-memory redirect fixture across the provider transport tests (#49).
   [Offline test guide](CONTRIBUTING.md#offline-tests)

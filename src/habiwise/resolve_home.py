@@ -1,9 +1,9 @@
 """Resolve a configured Dutch home address and save it locally."""
 
-import argparse
 import sys
 from pathlib import Path
 
+from habiwise._cli import SafeArgumentParser
 from habiwise.home import DutchAddress, InvalidAddress
 from habiwise.home_cache import save_resolution
 from habiwise.pdok import ResolutionError, resolve_address
@@ -11,7 +11,7 @@ from habiwise.startup import ConfigurationError, load_home_profile
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = SafeArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path, help="Local household TOML configuration")
     args = parser.parse_args(argv)
     path: Path = args.config

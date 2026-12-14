@@ -119,7 +119,9 @@ def test_query_rejects_malformed_offsets(
         observation_archive_cli.main(command)
     assert error.value.code == 2
     captured = capsys.readouterr()
-    assert "Invalid command or arguments" in captured.err
+    assert captured.out == ""
+    assert f"Invalid timestamp for {option}." in captured.err
+    assert "ISO 8601 timestamp with a valid UTC offset" in captured.err
     assert timestamps[option] not in captured.err
 
 
