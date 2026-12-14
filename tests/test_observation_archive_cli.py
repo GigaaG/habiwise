@@ -86,6 +86,99 @@ def test_cli_inspects_offline_and_suppresses_private_data(
     wow_request.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("option", "offset"),
+    [
+        ("--start", "+00:60"),
+        ("--end", "-01:60"),
+        ("--as-of", "+0060"),
+        ("--as-of", "+00:00:60"),
+    ],
+)
+def test_query_rejects_malformed_offsets(
+    option: str, offset: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    timestamps = {
+        "--start": "2025-01-02T13:00:00Z",
+        "--end": "2025-01-02T14:00:00Z",
+        "--as-of": "2025-01-02T14:00:00Z",
+    }
+    timestamps[option] = f"2025-01-02T13:30:00{offset}"
+    command = [
+        "--database",
+        str(tmp_path / "weather.sqlite3"),
+        "query",
+        "--provider",
+        "KNMI",
+        "--station",
+        "fictional",
+    ]
+    for name, value in timestamps.items():
+        command.extend((name, value))
+    with pytest.raises(SystemExit) as error:
+        observation_archive_cli.main(command)
+    assert error.value.code == 2
+    captured = capsys.readouterr()
+    assert "Invalid command or arguments" in captured.err
+    assert timestamps[option] not in captured.err
+
+
+def test_query_normalizes_offsets_and_keeps_microsecond_boundaries(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "weather.sqlite3"
+    archive = ObservationArchive(path)
+    archive.initialize()
+    valid_at = NOW.replace(microsecond=123456)
+    first = WeatherObservation(
+        STATION.identity,
+        WeatherVariable.TEMPERATURE,
+        42,
+        valid_at,
+        valid_at + timedelta(minutes=10),
+    )
+    later_revision = replace(
+        first,
+        value=43,
+        retrieved_at=first.retrieved_at + timedelta(microseconds=1),
+    )
+    next_measurement = replace(
+        first,
+        value=44,
+        valid_at=valid_at + timedelta(microseconds=1),
+    )
+    archive.ingest(
+        [STATION],
+        [first, later_revision, next_measurement],
+        station_retrieved_at=NOW,
+    )
+    assert (
+        observation_archive_cli.main(
+            [
+                "--database",
+                str(path),
+                "query",
+                "--provider",
+                "KNMI",
+                "--station",
+                "fictional",
+                "--start",
+                "2025-01-02T14:30:00.123456+01:30",
+                "--end",
+                "2025-01-02T11:00:00.123457-02:00",
+                "--as-of",
+                "20250102T141000.123456+0100",
+            ]
+        )
+        == 0
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith("2025-01-02T13:00:00.123456Z  temperature 42 ")
+    assert "last 2025-01-02T13:10:00.123456Z" in lines[0]
+
+
 def test_knmi_ingestion_only_requests_one_station_and_bounded_window(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

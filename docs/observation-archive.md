@@ -29,9 +29,11 @@ normalized quality and the revision's first and last retrievals. Provider
 flags and station coordinates are available through the Python interface.
 
 The CLI requires both validity bounds. Use ISO 8601 timestamps with `Z` or
-a numeric UTC offset. The lower bound is inclusive and the upper bound is
-exclusive. `--as-of` includes retrievals exactly at the cutoff. Without
-`--history`, the result contains the latest revision of each matching
+a numeric UTC offset. The CLI validates the raw offset in `--start`, `--end`
+and `--as-of` before UTC conversion, rejects malformed offsets like
+`+00:60` and retains microsecond precision. The lower bound is inclusive and
+the upper bound is exclusive. `--as-of` includes retrievals exactly at the
+cutoff. Without `--history`, the result contains the latest revision of each matching
 logical observation. With both options, it contains all matching revisions
 through the cutoff and clips the last retrieval of the final revision to the
 latest event at or before that cutoff. A query before the first receipt has
@@ -197,12 +199,71 @@ can produce a stale or inconsistent backup.
 ## Validation and limits
 
 The archive and both CLI ingestion paths have offline coverage using
-temporary SQLite files and fictional provider data. Existing provider live
-checks are recorded in the [KNMI EDR guide](integrations/knmi-edr.md)
-and [WOW guide](integrations/wow.md). Live archive ingestion on Windows and
-native Raspberry Pi execution await validation. The archive retains the
-receipts it is given. It provides no scheduled polling, upstream bulk
-downloads, automatic retention or synchronization.
+temporary SQLite files and fictional provider data. Native Raspberry Pi
+execution awaits validation. The archive stores data from explicit retrievals.
+Scheduled polling, upstream bulk downloads, automatic retention and
+synchronization are outside its scope.
+
+### Windows live validation
+
+On 2026-12-14, the maintainer ran 394 tests on Windows in 3.93 seconds
+at baseline `67ddba2` and initialized a SQLite archive. One bundled
+WOW snapshot archived the six selected stations, adding 54 logical
+observations, 54 revisions and 54 retrieval events. The resulting database
+occupied 77,824 bytes. A subsequent KNMI EDR ingestion added one station
+and 108 logical observations.
+
+The final archive contained seven stations, seven metadata versions, seven
+station retrievals, 162 logical observations, 162 revisions and 162 observation
+retrievals. Historical temperature queries reconstructed normalized values,
+measurement intervals, aggregation, quality and microsecond-precision
+retrieval timestamps. SQLite `PRAGMA integrity_check` returned `ok` and
+`PRAGMA foreign_key_check` returned zero violations. The first KNMI invocation
+passed an unquoted parameter list through a PowerShell function. Quoting
+the list as a single string resolved the argument error.
+
+### Synthetic SQLite baseline
+
+The benchmark ran on Codex Cloud Linux x86-64 (Xeon Platinum 8573C, four-CPU
+quota, Python 3.12.14, SQLite 3.53.1) using fresh temporary files on the
+local overlay filesystem. An offline, single-process script exercised the
+public archive interface with ten fictional stations across two provider
+namespaces and five variables every ten minutes. About 20% of observations
+received a second retrieval, about 2% acquired a changed value in the
+larger datasets, and about 1% were replayed with the original retrieval
+timestamp. Source values included missing readings. Ingestion time
+includes record generation, serialization and committed batches of up to
+10,000 logical measurements. File sizes were measured with connections closed.
+
+Reopen and query figures are medians of five calls in a warm process with
+fresh SQLite connections and the OS file cache left in its normal state.
+Reopen measures `ObservationArchive(path).initialize()` on the populated
+file. Queries cover one station, up to 24 hours of validity and a limit of 50
+rows. The as-of cutoff falls at the midpoint of the measured validity window.
+The statistics query covers the entire archive.
+
+| Logical | Revisions | Retrievals | File bytes | Ingest (s) | Logical/s | Reopen (ms) | Stats (ms) | Latest (ms) | History (ms) | As-of (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 1,002 | 1,200 | 532,480 | 0.064 | 15,526 | 0.10 | 0.81 | 3.90 | 3.52 | 3.68 |
+| 10,000 | 10,200 | 12,000 | 4,595,712 | 0.654 | 15,281 | 0.08 | 6.93 | 6.34 | 8.24 | 5.96 |
+| 100,000 | 102,000 | 120,000 | 45,244,416 | 6.489 | 15,412 | 0.16 | 68.73 | 7.10 | 8.49 | 5.05 |
+| 1,000,000 | 1,020,000 | 1,200,000 | 452,816,896 | 67.663 | 14,779 | 0.17 | 706.77 | 12.33 | 9.15 | 5.20 |
+
+SQLite's query plan uses the provider/station and station/validity indexes.
+An as-of cutoff constrains the observation/retrieval primary key. An
+additional variable filter is applied after the station/validity range
+lookup. Latest and history queries sort and group eligible receipts in
+temporary B-trees before applying the page limit. On the million-observation
+archive, a full-range query for one station covered 100,000 logical
+measurements and returned at most 50 rows. Its median was 737 ms for latest,
+761 ms for history, and 77 ms for as-of with a cutoff 12 hours into the
+range. Archive-wide revision statistics scan the retrieval table for
+content transitions, accounting for its growing runtime.
+
+The first performance follow-up is to evaluate earlier pagination for broad
+latest queries if users regularly browse wide ranges. A second is to assess
+the need for a lightweight statistics view if archive-wide revision counts
+become frequent. These measurements describe the Cloud setup and workload.
 
 ### Windows maintainer check
 
@@ -218,27 +279,50 @@ uv run --locked pytest --durations=20
 git diff --check
 
 $db = Join-Path $env:LOCALAPPDATA ("Habiwise\observations-validation-{0}.sqlite3" -f [guid]::NewGuid())
-uv run --locked python -m habiwise.observation_archive_cli --database "$db" init
-uv run --locked python -m habiwise.observation_archive_cli --database "$db" stats
-uv run --locked python -m habiwise.observation_archive_cli --database "$db" stations
+function Invoke-ObservationArchive {
+    uv run --locked python -m habiwise.observation_archive_cli --database "$db" @args
+}
+Invoke-ObservationArchive init
+Invoke-ObservationArchive stats
+Invoke-ObservationArchive stations
 ```
 
 For the optional live check, configure the EDR key privately and use one
 known KNMI location ID and one known WOW site ID. Choose stations with
-recent published observations to check the query output.
+recent published observations to check the query output. Quote the whole
+comma-separated `--parameters` value when passing it through the function.
 
 ```powershell
 $knmi = Read-Host "Exact KNMI EDR location ID"
 $wow = Read-Host "Exact WOW site ID"
-uv run --locked python -m habiwise.observation_archive_cli --database "$db" ingest-knmi --station "$knmi" --hours 2 --parameters ta,ff
-uv run --locked python -m habiwise.observation_archive_cli --database "$db" ingest-wow --station "$wow"
+Invoke-ObservationArchive ingest-knmi --station "$knmi" --hours 2 --parameters "ta,ff"
+Invoke-ObservationArchive ingest-wow --station "$wow"
 $format = "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'"
 $end = [DateTime]::UtcNow.AddMinutes(1).ToString($format)
 $start = [DateTime]::UtcNow.AddHours(-2).ToString($format)
-uv run --locked python -m habiwise.observation_archive_cli --database "$db" stats
-uv run --locked python -m habiwise.observation_archive_cli --database "$db" stations
-uv run --locked python -m habiwise.observation_archive_cli --database "$db" query --provider KNMI --station "$knmi" --start "$start" --end "$end" --history
-uv run --locked python -m habiwise.observation_archive_cli --database "$db" query --provider WOW --station "$wow" --start "$start" --end "$end" --as-of "$end"
+Invoke-ObservationArchive stats
+Invoke-ObservationArchive stations
+Invoke-ObservationArchive query --provider KNMI --station "$knmi" --start "$start" --end "$end" --history
+Invoke-ObservationArchive query --provider WOW --station "$wow" --start "$start" --end "$end" --as-of "$end"
+```
+
+Check the archive integrity with SQLite in read-only mode.
+
+```powershell
+@'
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+
+uri = Path(sys.argv[1]).absolute().as_uri() + "?mode=ro"
+with closing(sqlite3.connect(uri, uri=True)) as db:
+    integrity = db.execute("PRAGMA integrity_check").fetchall()
+    violations = db.execute("PRAGMA foreign_key_check").fetchall()
+print("Integrity", integrity)
+print("Foreign-key violations", len(violations))
+sys.exit(integrity != [("ok",)] or bool(violations))
+'@ | uv run --locked python - "$db"
 ```
 
 Confirm that the two selected station identities appear and that the validity,

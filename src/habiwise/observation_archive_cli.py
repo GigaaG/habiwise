@@ -22,7 +22,7 @@ from habiwise.observation_archive import (
     variable_id,
     variables_by_id,
 )
-from habiwise.weather_observations import StationIdentity
+from habiwise.weather_observations import StationIdentity, _parse_aware_iso_timestamp
 
 _VARIABLES = variables_by_id()
 
@@ -36,14 +36,11 @@ class _Parser(argparse.ArgumentParser):
 
 def _instant(value: str) -> datetime:
     try:
-        instant = datetime.fromisoformat(value)
-        if instant.utcoffset() is not None:
-            return instant
-    except ValueError:
-        pass
-    raise argparse.ArgumentTypeError(
-        "Use an ISO timestamp with an explicit UTC offset."
-    )
+        return _parse_aware_iso_timestamp(value)
+    except (ValueError, OverflowError):
+        raise argparse.ArgumentTypeError(
+            "Use an ISO timestamp with an explicit UTC offset."
+        ) from None
 
 
 def _page_options(parser: argparse.ArgumentParser) -> None:

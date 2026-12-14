@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Reject malformed UTC offsets in archive query bounds and retrieval cutoffs.
+  Record Windows live archive validation and synthetic SQLite measurements
+  through one million logical observations (#42).
+  [Observation archive guide](docs/observation-archive.md)
+
 - Added a local SQLite archive for selected station metadata and observations.
   Transactional ingestion preserves measurement revisions and retrieval times.
   The archive CLI supports offline inspection and explicit KNMI and WOW
