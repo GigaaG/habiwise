@@ -104,6 +104,14 @@ _OPENER = build_opener(NoRedirects())
 
 
 @dataclass(frozen=True, slots=True)
+class StationCatalogue:
+    """The normalized collection locations and their retrieval time."""
+
+    retrieved_at: datetime
+    stations: tuple[WeatherStation, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class StationObservations:
     """Measurements and location metadata returned by a single KNMI request."""
 
@@ -241,7 +249,12 @@ def _station_variables(value: object) -> StationMetadata[frozenset[ObservedVaria
 
 def list_stations() -> tuple[WeatherStation, ...]:
     """Read the collection's GeoJSON station catalogue."""
-    document, _ = _request("/locations", "application/geo+json")
+    return fetch_station_catalogue().stations
+
+
+def fetch_station_catalogue() -> StationCatalogue:
+    """Read the catalogue with the UTC time at which it was received."""
+    document, retrieved_at = _request("/locations", "application/geo+json")
     try:
         if document["type"] != "FeatureCollection":
             raise ValueError
@@ -257,7 +270,7 @@ def list_stations() -> tuple[WeatherStation, ...]:
         raise KnmiProviderError(
             "KNMI returned a partial station catalogue. Page retrieval is unsupported."
         )
-    return stations
+    return StationCatalogue(retrieved_at, stations)
 
 
 def _utc_string(value: datetime) -> str:

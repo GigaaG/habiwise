@@ -30,6 +30,9 @@ privacy-focused home intelligence.
   available, geographic coverage and a separate view of recent measurements.
   The maintainer verified combined KNMI EDR and WOW discovery on Windows at the
   pre-hardening baseline. [Station discovery guide](docs/integrations/weather-stations.md)
+  Archive explicitly selected KNMI and WOW station measurements in local
+  SQLite and query their retrieval and revision history offline. The archive
+  has offline test coverage. [Observation archive guide](docs/observation-archive.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)

@@ -225,3 +225,11 @@ __marimo__/
 # Private household configuration
 *.local.toml
 *.local.json
+
+# Local SQLite archives and sidecar files
+*.sqlite
+*.sqlite3
+*.db
+*-journal
+*-wal
+*-shm
