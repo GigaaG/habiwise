@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Block unintended network access in ordinary pytest runs and share the
+  in-memory redirect fixture across the provider transport tests (#49).
+  [Offline test guide](CONTRIBUTING.md#offline-tests)
+
 - Reject malformed UTC offsets in archive query bounds and retrieval cutoffs.
   Record Windows live archive validation and synthetic SQLite measurements
   through one million logical observations (#42).

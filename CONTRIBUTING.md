@@ -37,6 +37,23 @@ uv run --locked mypy
 uv run --locked pytest
 ```
 
+### Offline tests
+
+Ordinary pytest runs are offline by default. From collection through teardown,
+the suite blocks Python IPv4 and IPv6 socket connections and datagram sends,
+along with standard DNS lookups. The guard stops unmocked HTTP traffic before
+it reaches the network. Unix-domain sockets remain available for local work.
+The only IP loopback exception is the connection created inside Python's
+`socket.socketpair()` fallback on Windows. The guard applies inside the pytest
+process. Run manual live provider CLI validation as a separate, explicit
+command using the relevant integration guide.
+
+Patch the provider transport with `monkeypatch` and return a fresh in-memory
+response on each call. Keep request logs and other mutable fixture state local
+to each test. For redirect tests, use the shared fixture in
+`tests/test_provider_redirects.py` to replace the HTTPS transport while
+keeping the real opener and redirect handler in the request path.
+
 ## Versioning and backwards compatibility
 
 Use SemVer for documented public contracts. During the initial (0.x) series,
