@@ -156,8 +156,9 @@ invalid values, unsupported fields or unusable measurement records.
 The live check verified retrieval and normalization. Sensor accuracy,
 endpoint stability and permission for recurring access remain unverified.
 [Geographic station discovery](weather-stations.md) uses the same on-demand
-snapshot to select nearby stations locally. Polling, historical retrieval
-and persistence are deferred.
+snapshot to select nearby stations locally. The [observation archive](../observation-archive.md)
+can save explicitly selected records from one snapshot. Polling and upstream
+historical retrieval remain deferred.
 
 [upstream]: https://github.com/KMI-IRM/wowbe/tree/15b43d8167fc50689d5cd9d04c48634508cbd297
 [upstream-readme]: https://github.com/KMI-IRM/wowbe/blob/15b43d8167fc50689d5cd9d04c48634508cbd297/README.md#rate-limiting

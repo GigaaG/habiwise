@@ -41,9 +41,15 @@ class ObservationVariable(Enum):
 type ObservedVariable = WeatherVariable | ObservationVariable
 type ProviderQualityFlag = str | int | float | bool | None
 
+_OFFSET_HOURS = r"[+-](?:[01][0-9]|2[0-3])"
+_OFFSET_MINUTE_OR_SECOND = r"[0-5][0-9]"
 _PROVIDER_TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
-    r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+    rf"(?:\.[0-9]{{1,6}})?(?:Z|{_OFFSET_HOURS}:{_OFFSET_MINUTE_OR_SECOND})"
+)
+_ISO_OFFSET_AT_END = re.compile(
+    rf"(?:Z|{_OFFSET_HOURS}(?:(?P<separator>:?){_OFFSET_MINUTE_OR_SECOND}"
+    rf"(?:(?P=separator){_OFFSET_MINUTE_OR_SECOND})?)?(?:[.,][0-9]+)?)\Z"
 )
 
 
@@ -88,6 +94,13 @@ def _parse_provider_timestamp(timestamp: object) -> datetime:
     if not isinstance(timestamp, str) or not _PROVIDER_TIMESTAMP.fullmatch(timestamp):
         raise ValueError("Invalid provider timestamp.")
     return datetime.fromisoformat(timestamp).astimezone(UTC)
+
+
+def _parse_aware_iso_timestamp(timestamp: str) -> datetime:
+    """Parse an explicit offset after checking its components before normalization."""
+    if not _ISO_OFFSET_AT_END.search(timestamp):
+        raise ValueError("Invalid UTC offset.")
+    return _as_utc(datetime.fromisoformat(timestamp), "timestamp")
 
 
 @dataclass(frozen=True, slots=True)

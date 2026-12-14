@@ -11,6 +11,8 @@ For nearby station selection, the [geographic discovery CLI](weather-stations.md
 uses the EDR catalogue with the local Home Profile. Its KNMI entries show
 catalogue metadata and unknown current measurement availability. Use the
 station inspection command below to request a measurement series.
+Use the [observation archive](../observation-archive.md) to save a bounded
+series and its selected station catalogue metadata locally.
 
 ## Configuration and CLI
 

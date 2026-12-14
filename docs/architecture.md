@@ -176,6 +176,21 @@ and provider exceptions out of the discovery output. Provider labels and
 IDs pass through the shared terminal formatter for redaction and escaping.
 [Station discovery guide](integrations/weather-stations.md)
 
+### Local observation archive
+
+`habiwise.observation_archive` is a SQLite persistence adapter for the shared
+`WeatherStation` and `WeatherObservation` contracts. It stores provider-scoped
+identities, versioned station metadata and measurement retrieval events in
+atomic batches. Observations retain their station metadata context and their
+validity and retrieval times. Historical queries derive revisions from
+changes in content across retrievals up to the requested cutoff.
+
+`habiwise.observation_archive_cli` composes the archive and the existing
+KNMI EDR and WOW adapters. Inspection runs offline. Provider access requires
+an explicit ingestion command and a station selection. The archive uses
+public station positions and normalized records and has no Home Profile
+dependency. [Observation archive guide](observation-archive.md)
+
 ## Runtime and data
 
 Target a locally hosted Linux/Raspberry Pi deployment initially. A single process or modest container composition is preferred until measured needs justify alternatives. Home Assistant may provide device connectivity; Habiwise owns its own application decisions, not a duplicate device ecosystem. Choose storage, transport, API framework and scheduling mechanisms in the first relevant use case rather than now.

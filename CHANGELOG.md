@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Reject malformed UTC offsets in archive query bounds and retrieval cutoffs.
+  Record Windows live archive validation and synthetic SQLite measurements
+  through one million logical observations (#42).
+  [Observation archive guide](docs/observation-archive.md)
+
+- Added a local SQLite archive for selected station metadata and observations.
+  Transactional ingestion preserves measurement revisions and retrieval times.
+  The archive CLI supports offline inspection and explicit KNMI and WOW
+  ingestion covered by offline tests (#42).
+  [Observation archive guide](docs/observation-archive.md)
+
 - Reject expired Open-Meteo forecast windows and current estimates outside the
   30-minute freshness tolerance. Keep the 48 source forecast points and mark
   elapsed points when an accepted response crosses an hour boundary.
