@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added an on-demand KNMI EDR CLI for the official station catalogue and
+  recent station measurements. Automated checks use mocked responses. Live
+  KNMI validation is pending (#39).
+
 - Added internal contracts for station metadata and weather observations,
   including measurement intervals, quality flags and distinct precipitation
   amounts, intensities and cumulative totals (#38).

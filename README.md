@@ -18,6 +18,9 @@ privacy-focused home intelligence.
   48-hour hourly forecast from Open-Meteo using KNMI HARMONIE AROME Netherlands.
   The CLI is covered by mocked tests and has been live-tested on Windows.
   [Weather forecast guide](docs/integrations/open-meteo.md)
+  List official KNMI stations and inspect recent station measurements on demand
+  with an EDR API key. Live validation of the station CLI is pending.
+  [Weather observations guide](docs/integrations/knmi-edr.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)

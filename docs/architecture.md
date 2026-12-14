@@ -137,9 +137,11 @@ Provider flags are retained as immutable name and scalar value pairs, including
 unmapped codes. A suspect or invalid flag can accompany a retained numeric
 value. An unestablished quality mapping stays unknown.
 
-KNMI's EDR documentation is the reference for a future official station
-adapter, including ten-minute observations.
-[KNMI EDR API documentation](https://api.dataplatform.knmi.nl/edr/v1/docs)
+The KNMI EDR adapter maps the GeoJSON catalogue to `WeatherStation` and a
+single selected station's CoverageJSON series to `WeatherObservation` records.
+The inspection CLI uses configured credentials and one explicitly requested
+EDR operation without a Home Profile. The domain contracts are shared without
+adapter-specific fields. [KNMI EDR guide](integrations/knmi-edr.md)
 
 The maintainer's WOW browser capture showed GeoJSON records with station IDs,
 coordinates, timestamps, an official-station indicator and five- and ten-minute
