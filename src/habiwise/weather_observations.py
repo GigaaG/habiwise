@@ -1,5 +1,6 @@
 """Provider-neutral contracts for measurements from weather stations."""
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import Enum, StrEnum
@@ -40,6 +41,11 @@ class ObservationVariable(Enum):
 type ObservedVariable = WeatherVariable | ObservationVariable
 type ProviderQualityFlag = str | int | float | bool | None
 
+_PROVIDER_TIMESTAMP = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+)
+
 
 class ObservationAggregation(StrEnum):
     INSTANT = "instant"
@@ -75,6 +81,13 @@ def _as_utc(instant: datetime, field: str) -> datetime:
     if not isinstance(instant, datetime) or instant.utcoffset() is None:
         raise ValueError(f"{field} must be a timezone-aware datetime.")
     return instant.astimezone(UTC)
+
+
+def _parse_provider_timestamp(timestamp: object) -> datetime:
+    """Parse the timestamp format shared by the station providers."""
+    if not isinstance(timestamp, str) or not _PROVIDER_TIMESTAMP.fullmatch(timestamp):
+        raise ValueError("Invalid provider timestamp.")
+    return datetime.fromisoformat(timestamp).astimezone(UTC)
 
 
 @dataclass(frozen=True, slots=True)

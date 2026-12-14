@@ -1,7 +1,6 @@
 """One recent station snapshot from the WOW map endpoint."""
 
 import json
-import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -10,7 +9,7 @@ from math import isfinite
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
-from habiwise._weather_http import NoRedirects, retry_after
+from habiwise._provider_http import NoRedirects, retry_after
 from habiwise.home import Coordinates
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
@@ -25,6 +24,7 @@ from habiwise.weather_observations import (
     StationMetadata,
     WeatherObservation,
     WeatherStation,
+    _parse_provider_timestamp,
 )
 
 PROVIDER = "WOW"
@@ -49,10 +49,6 @@ _FIELDS: dict[str, ObservedVariable] = {
     "dsr": ObservationVariable.SOLAR_IRRADIANCE,
 }
 SUPPORTED_VARIABLES = tuple(_FIELDS.values())
-_TIMESTAMP = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
-    r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
-)
 
 
 class WowProviderError(ValueError):
@@ -160,12 +156,6 @@ def _station(
     return WeatherStation(identity, name, coordinates, classification, elevation)
 
 
-def _bucket_start(timestamp: object) -> datetime:
-    if not isinstance(timestamp, str) or not _TIMESTAMP.fullmatch(timestamp):
-        raise ValueError
-    return datetime.fromisoformat(timestamp).astimezone(UTC)
-
-
 def fetch_snapshot() -> WowSnapshot:
     """Fetch once and isolate invalid or unsupported data within the snapshot."""
     document, retrieved_at = _request()
@@ -206,7 +196,7 @@ def fetch_snapshot() -> WowSnapshot:
 
         primary = properties.get("primary")
         try:
-            start = _bucket_start(properties.get("timestamp"))
+            start = _parse_provider_timestamp(properties.get("timestamp"))
             end = start + _BUCKET_LENGTH
         except (ValueError, OverflowError):
             unusable_records += 1

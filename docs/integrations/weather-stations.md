@@ -130,10 +130,10 @@ for the provider validation and access conditions.
 
 ## Maintainer live validation
 
-On 2026-12-14, the maintainer ran all 334 tests in 2.71 seconds on Windows
-and verified combined KNMI EDR and WOW discovery before this selection
-refinement. The original default run picked six stations and covered five
-of eight sectors at an effective radius of 15.7649 km. A second run with a
-fixed 50 km radius selected twelve stations and covered all eight sectors.
-These results describe the original live runs. The refined selection is
-covered by offline tests with fictional station records.
+On 2026-12-14, the maintainer ran 340 tests on Windows in 1.91 seconds and
+successfully ran combined KNMI EDR and WOW discovery with the refined
+selection policy. The run selected nine stations, represented eight of eight
+geographic sectors, and confirmed recent measurements in five of eight
+sectors. This live result is for the pre-hardening baseline (`1865170`). The
+subsequent QA corrections were validated with offline tests and fictional
+station records.

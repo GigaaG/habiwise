@@ -172,11 +172,18 @@ def test_bad_value_is_isolated(
     assert result.missing_values == 0
 
 
+@pytest.mark.parametrize(
+    "invalid_geometry", [False, True], ids=["bad-time", "bad-geometry"]
+)
 def test_duplicate_ids_exclude_both_and_keep_unrelated_station(
     serve: Callable[[object], list[Request]],
+    invalid_geometry: bool,
 ) -> None:
     duplicate = _feature()
-    duplicate["properties"]["timestamp"] = "invalid"
+    if invalid_geometry:
+        duplicate["geometry"]["coordinates"] = [3, 91]
+    else:
+        duplicate["properties"]["timestamp"] = "invalid"
     serve(_bundle(_feature(), duplicate, _feature(_COMMUNITY)))
     result = wow.fetch_snapshot()
     assert [station.identity.station_id for station in result.stations] == [_COMMUNITY]

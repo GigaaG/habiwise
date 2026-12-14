@@ -4,9 +4,11 @@ import json
 import re
 from datetime import UTC, datetime
 from http.client import HTTPException
+from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import urlopen
+from urllib.request import build_opener
 
+from habiwise._provider_http import NoRedirects
 from habiwise.home import Coordinates, DutchAddress, InvalidAddress, ResolvedAddress
 
 _ENDPOINT = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/free"
@@ -18,6 +20,7 @@ _FIELDS = (
 _ROWS = 50
 _MAX_START = 10_000
 _MAX_BYTES = 256 * 1024
+_OPENER = build_opener(NoRedirects())
 
 
 class ResolutionError(ValueError):
@@ -87,8 +90,11 @@ def _search(address: DutchAddress, start: int) -> tuple[int, list[dict[str, obje
         }
     )
     try:
-        with urlopen(f"{_ENDPOINT}?{query}", timeout=5) as response:
+        with _OPENER.open(f"{_ENDPOINT}?{query}", timeout=5) as response:
             body = response.read(_MAX_BYTES + 1)
+    except HTTPError as error:
+        error.close()
+        raise ServiceUnavailable() from None
     except (OSError, HTTPException):
         raise ServiceUnavailable() from None
     if len(body) > _MAX_BYTES:

@@ -158,7 +158,7 @@ def mock_pdok(
         }
         return BytesIO(json.dumps(payload).encode())
 
-    monkeypatch.setattr(pdok, "urlopen", open_url)
+    monkeypatch.setattr(pdok._OPENER, "open", open_url)
     return requests
 
 
@@ -204,7 +204,7 @@ def test_resolve_and_reuse_profile_offline(
     def offline(*args: object, **kwargs: object) -> None:
         raise URLError("Private provider exception")
 
-    monkeypatch.setattr(pdok, "urlopen", offline)
+    monkeypatch.setattr(pdok._OPENER, "open", offline)
     assert main([str(path)]) == 1
     error = capsys.readouterr().err
     assert "unavailable" in error.lower()
@@ -307,6 +307,43 @@ def test_address_edit_during_lookup_does_not_save_outdated_result(
     mock_pdok(monkeypatch, [DOCUMENT], during_request=change_address)
     assert main([str(path)]) == 2
     assert not list(tmp_path.glob("*.local.json"))
+
+
+def test_cache_replacement_failure_preserves_previous_resolution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = config(tmp_path, HOME + ADDRESS + SUFFIXES)
+    mock_pdok(monkeypatch, [DOCUMENT])
+    assert main([str(path)]) == 0
+    capsys.readouterr()
+    profile = load_home_profile(path)
+    assert profile is not None and profile.resolution is not None
+    sidecar = path.with_name(f"{path.name}.home.local.json")
+    saved = sidecar.read_bytes()
+    attempted: list[Path] = []
+
+    def reject_replace(source: Path, target: Path) -> Path:
+        assert target == sidecar
+        assert source.parent == sidecar.parent and source != sidecar
+        assert source.is_file()
+        attempted.append(source)
+        raise PermissionError(f"private details from {source}: 1234ZX")
+
+    mock_pdok(monkeypatch, [DOCUMENT | {"centroide_ll": "POINT(5.2 52.4)"}])
+    monkeypatch.setattr(Path, "replace", reject_replace)
+
+    assert main([str(path)]) == 1
+
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert (
+        output.err
+        == "Cannot save the resolved address. Check local file permissions.\n"
+    )
+    (temporary,) = attempted
+    assert not temporary.exists()
+    assert sidecar.read_bytes() == saved
+    assert load_home_profile(path) == profile
 
 
 @pytest.mark.parametrize("number", [1, 99999])

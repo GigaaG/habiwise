@@ -8,6 +8,7 @@ from habiwise.weather import WeatherVariable as Variable
 from habiwise.weather_observations import (
     MeasurementInterval,
     MetadataOrigin,
+    ObservationQuality,
     StationClassification,
     StationIdentity,
     StationMetadata,
@@ -66,6 +67,7 @@ def discover(
         (Coordinates(89, 0), Coordinates(89, 90), 157.250, 45.004),
         (Coordinates(52, 4), Coordinates(52, 4), 0, None),
         (Coordinates(90, 45), Coordinates(90, 115), 0, None),
+        (Coordinates(90, 45), Coordinates(89, 115), 111.195, None),
         (Coordinates(0, 180), Coordinates(0, -180), 0, None),
         (HOME, Coordinates(0, 180), 20015.114, None),
     ],
@@ -198,6 +200,79 @@ def test_manual_preferences_preserve_availability_and_exclusion_wins() -> None:
     }
     assert reasons[distant.identity] == "manually included outside search radius"
     assert reasons[excluded.identity] == "manually excluded (overrides inclusion)"
+
+
+def test_invalid_numeric_observation_does_not_confirm_recent_coverage() -> None:
+    north = station("north", latitude=0.1)
+    sample = WeatherObservation(
+        north.identity,
+        Variable.TEMPERATURE,
+        12,
+        NOW,
+        NOW,
+        quality=ObservationQuality.INVALID,
+    )
+
+    result = select_stations(discover([north], [sample]))
+
+    (candidate,) = result.selected
+    (assessment,) = candidate.variables
+    assert assessment.status == "invalid"
+    assert assessment.source_timestamp == NOW
+    assert assessment.recent_numeric_timestamp is None
+    assert Sector.N not in result.uncovered_sectors
+    assert Sector.N in result.recent_uncovered_sectors
+
+
+def test_tied_validity_times_use_the_later_retrieval_regardless_of_input_order() -> (
+    None
+):
+    north = station("north", latitude=0.1)
+    valid_at = NOW - timedelta(minutes=5)
+    observations = [
+        WeatherObservation(north.identity, Variable.TEMPERATURE, 8, valid_at, NOW),
+        WeatherObservation(
+            north.identity,
+            Variable.TEMPERATURE,
+            None,
+            valid_at,
+            NOW - timedelta(minutes=2),
+        ),
+        WeatherObservation(
+            north.identity,
+            Variable.TEMPERATURE,
+            None,
+            valid_at - timedelta(minutes=1),
+            NOW,
+        ),
+    ]
+
+    candidates = discover([north], observations)
+
+    assert candidates == discover([north], observations[::-1])
+    (candidate,) = candidates
+    (assessment,) = candidate.variables
+    assert assessment.status == "fresh"
+    assert assessment.source_timestamp == valid_at
+    assert assessment.recent_numeric_timestamp == valid_at
+
+
+def test_equal_distance_at_selection_limit_is_ordered_by_provider_and_station_id() -> (
+    None
+):
+    first = station("a", latitude=0.1, provider="first")
+    second = station("b", latitude=0.1, provider="first")
+    third = station("0", latitude=0.1, provider="second")
+    candidates = discover([third, second, first])
+    policy = SelectionPolicy(desired_minimum=2, target_maximum=2)
+
+    result = select_stations(candidates, policy)
+
+    assert result == select_stations(candidates[::-1], policy)
+    assert [item.station.identity for item in result.selected] == [
+        first.identity,
+        second.identity,
+    ]
 
 
 def test_official_provider_preference_does_not_merge_identities() -> None:

@@ -1,9 +1,12 @@
+import json
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
+from urllib.request import Request
 
 import pytest
 
-from habiwise import knmi_edr, weather_stations_cli, wow
+from habiwise import knmi_edr, pdok, weather_stations_cli, wow
 from habiwise.home import Coordinates
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
@@ -29,7 +32,10 @@ def config(tmp_path: Path) -> Path:
     return path
 
 
-@pytest.mark.parametrize(("knmi_fails", "verbose"), [(False, False), (True, True)])
+@pytest.mark.parametrize(
+    "knmi_fails", [False, True], ids=["both", "wow-only-available"]
+)
+@pytest.mark.parametrize("verbose", [False, True], ids=["compact", "verbose"])
 def test_combined_cli_uses_bounded_requests_and_sanitizes_output(
     config: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -41,7 +47,7 @@ def test_combined_cli_uses_bounded_requests_and_sanitizes_output(
     official = WeatherStation(
         StationIdentity(knmi_edr.PROVIDER, "fictional-edr"),
         "Reference",
-        Coordinates(0.01, 0.066666),
+        Coordinates(0.012345, 0.08),
         StationClassification.OFFICIAL,
     )
     community = WeatherStation(
@@ -100,18 +106,28 @@ def test_combined_cli_uses_bounded_requests_and_sanitizes_output(
     assert ("Excluded candidates" in output) == verbose
     assert ("WOW:denied" in output and "manually excluded" in output) == verbose
     assert "Effective search radius 15 km" in output
-    assert "Geographic coverage" in output
-    assert "Confirmed recent measurement coverage" in output
+    assert (
+        "Confirmed recent measurement coverage 1/8 (N). Gaps NE, E, SE, S, SW, W, NW"
+        in output.splitlines()
+    )
     assert "No matching station for manual preference WOW:absent" in output
     assert (
         "station measurements and availability are separate from weather at home"
         in output
     )
     if knmi_fails:
+        assert (
+            "Geographic coverage 1/8 (N). Gaps NE, E, SE, S, SW, W, NW"
+            in output.splitlines()
+        )
         assert "KNMI catalogue unavailable" in errors
         assert "Partial provider availability" in errors
         assert "fictional-edr" not in output
     else:
+        assert (
+            "Geographic coverage 2/8 (N, E). Gaps NE, SE, S, SW, W, NW"
+            in output.splitlines()
+        )
         assert errors == ""
         assert "KNMI:fictional-edr" in output
         assert "recent 0, missing 0, availability unknown" in output
@@ -126,6 +142,95 @@ def test_combined_cli_uses_bounded_requests_and_sanitizes_output(
         "untrusted provider",
     ):
         assert secret not in output + errors
+
+
+def test_combined_discovery_keeps_home_data_and_preferences_out_of_http_requests(
+    config: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    catalogue_url = (
+        "https://api.dataplatform.knmi.nl/edr/v1/collections/"
+        "10-minute-in-situ-meteorological-observations/locations"
+    )
+    wow_url = "https://wow.meteo.be/api/v2/observation"
+    responses = {
+        catalogue_url: {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "id": "reference",
+                    "geometry": {"type": "Point", "coordinates": [0.08, 0.012345]},
+                    "properties": {"name": "Fictional official station"},
+                }
+            ],
+        },
+        wow_url: {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "id": "community",
+                    "geometry": {"type": "Point", "coordinates": [0.067, 0.04]},
+                    "properties": {
+                        "site_id": "community",
+                        "name": "Fictional community station",
+                        "isOfficial": False,
+                        "timestamp": "2026-12-14T14:55:00Z",
+                        "primary": {"dt": 0},
+                    },
+                }
+            ],
+        },
+    }
+    requests: list[Request] = []
+
+    def open_provider(request: Request, *, timeout: float) -> BytesIO:
+        assert timeout == 10
+        requests.append(request)
+        return BytesIO(json.dumps(responses[request.full_url]).encode("utf-8"))
+
+    def unexpected_geocoding(*args: object, **kwargs: object) -> None:
+        pytest.fail("Station discovery must not resolve the household address")
+
+    monkeypatch.setenv(knmi_edr.API_KEY_ENV, TOKEN)
+    monkeypatch.setattr(weather_stations_cli, "_utc_now", lambda: NOW)
+    monkeypatch.setattr(knmi_edr._OPENER, "open", open_provider)
+    monkeypatch.setattr(wow._OPENER, "open", open_provider)
+    monkeypatch.setattr(pdok._OPENER, "open", unexpected_geocoding)
+
+    assert (
+        weather_stations_cli.main(
+            [
+                str(config),
+                "--include",
+                "WOW:community",
+                "--exclude",
+                "KNMI:private-preference",
+            ]
+        )
+        == 0
+    )
+
+    catalogue_request, snapshot_request = requests
+    assert catalogue_request.full_url == catalogue_url
+    assert snapshot_request.full_url == wow_url
+    assert all(
+        request.get_method() == "GET" and request.data is None for request in requests
+    )
+    assert dict(catalogue_request.header_items()) == {
+        "Accept": "application/geo+json",
+        "Authorization": TOKEN,
+    }
+    assert dict(snapshot_request.header_items()) == {
+        "Accept": "application/geo+json, application/json",
+    }
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert "KNMI:reference" in output.out
+    assert "WOW:community" in output.out
+    assert "Confirmed recent measurement coverage 1/8" in output.out
 
 
 def test_provider_choice_and_total_failure(

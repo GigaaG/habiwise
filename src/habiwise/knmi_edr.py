@@ -12,7 +12,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, build_opener
 
-from habiwise._weather_http import NoRedirects, retry_after
+from habiwise._provider_http import NoRedirects, retry_after
 from habiwise.home import Coordinates
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
@@ -28,6 +28,7 @@ from habiwise.weather_observations import (
     StationMetadata,
     WeatherObservation,
     WeatherStation,
+    _parse_provider_timestamp,
 )
 
 PROVIDER = "KNMI"
@@ -263,20 +264,6 @@ def _utc_string(value: datetime) -> str:
     return value.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def _valid_time(value: object) -> datetime:
-    text = _text(value)
-    if (
-        re.fullmatch(
-            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
-            r"(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})",
-            text,
-        )
-        is None
-    ):
-        raise ValueError
-    return datetime.fromisoformat(text).astimezone(UTC)
-
-
 def _measurement_type(
     document: dict[str, object],
 ) -> tuple[ObservationAggregation, timedelta | None, bool]:
@@ -468,7 +455,10 @@ def _series(
     coordinates = _coordinates(
         domain.get("referencing", document.get("referencing")), axes
     )
-    times = [_valid_time(value) for value in _array(_object(axes["t"])["values"])]
+    times = [
+        _parse_provider_timestamp(value)
+        for value in _array(_object(axes["t"])["values"])
+    ]
     if not times or len(times) != len(set(times)):
         raise ValueError
     if min(times) < start or max(times) > min(end, retrieved_at):

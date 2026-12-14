@@ -1,4 +1,4 @@
-"""HTTP handling shared by on-demand station observation providers."""
+"""HTTP handling shared by on-demand providers."""
 
 import re
 from datetime import UTC, timedelta

@@ -1,5 +1,6 @@
 import io
 import json
+import sys
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from email.message import Message
@@ -13,9 +14,12 @@ import pytest
 from habiwise import knmi_edr, weather_observations_cli
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
+    MeasurementInterval,
     MetadataOrigin,
     ObservationAggregation,
     ObservationQuality,
+    ObservationVariable,
+    ObservedVariable,
     StationClassification,
 )
 
@@ -258,6 +262,44 @@ def test_invalid_observation_body(
         knmi_edr.fetch_observations(STATION, parameters=("ta", "ff"))
 
 
+@pytest.mark.parametrize(
+    "instant",
+    [
+        "2026-12-14T13:20:00Z",
+        "2026-12-14T13:20:00.000000+00:00",
+        "2026-12-14T14:20:00+01:00",
+        "2026-12-15T13:19:00+23:59",
+        "2026-12-13T13:21:00-23:59",
+    ],
+)
+def test_supported_offsets_normalize_to_utc(
+    coverage: dict[str, Any], opener: InstallOpener, instant: str
+) -> None:
+    coverage["coverages"][0]["domain"]["axes"]["t"]["values"][1] = instant
+    opener(coverage)
+
+    result = knmi_edr.fetch_observations(STATION, parameters=("ta", "ff"))
+
+    valid_at = result.observations[-1].valid_at
+    assert valid_at == datetime(2026, 12, 14, 13, 20, tzinfo=UTC)
+    assert valid_at.tzinfo is UTC
+
+
+@pytest.mark.parametrize(
+    "offset", ["+00:60", "-00:60", "+24:00", "-24:00", "+0100", ""]
+)
+def test_malformed_offsets_are_rejected(
+    coverage: dict[str, Any], opener: InstallOpener, offset: str
+) -> None:
+    coverage["coverages"][0]["domain"]["axes"]["t"]["values"][1] = (
+        f"2026-12-14T13:00:00{offset}"
+    )
+    opener(coverage)
+
+    with pytest.raises(knmi_edr.KnmiProviderError, match="invalid"):
+        knmi_edr.fetch_observations(STATION, parameters=("ta", "ff"))
+
+
 def test_cli_lists_stations(
     catalogue: dict[str, Any], opener: InstallOpener, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -380,44 +422,99 @@ def test_location_id_is_quoted_and_window_is_bounded(opener: InstallOpener) -> N
 
 
 @pytest.mark.parametrize(
-    ("code", "standard_name", "unit", "method", "duration", "label"),
+    (
+        "code",
+        "standard_name",
+        "unit",
+        "method",
+        "minutes",
+        "variable",
+        "canonical_unit",
+        "expected_value",
+    ),
     [
-        ("rh", "relative_humidity", "%", "mean", "-PT1M", "relative humidity"),
-        ("td", "dew_point_temperature", "°C", "mean", "-PT1M", "dew point"),
-        ("p0", "air_pressure", "hPa", "mean", "-PT1M", "surface pressure"),
+        (
+            "rh",
+            "relative_humidity",
+            "%",
+            "mean",
+            1,
+            WeatherVariable.RELATIVE_HUMIDITY,
+            "%",
+            2.5,
+        ),
+        (
+            "td",
+            "dew_point_temperature",
+            "°C",
+            "mean",
+            1,
+            WeatherVariable.DEW_POINT,
+            "°C",
+            2.5,
+        ),
+        (
+            "p0",
+            "air_pressure",
+            "hPa",
+            "mean",
+            1,
+            WeatherVariable.SURFACE_PRESSURE,
+            "hPa",
+            2.5,
+        ),
         (
             "pp",
             "air_pressure_at_mean_sea_level",
             "hPa",
             "mean",
-            "-PT1M",
-            "mean sea-level pressure",
+            1,
+            WeatherVariable.PRESSURE_MSL,
+            "hPa",
+            2.5,
         ),
         (
             "qg",
             "surface_downwelling_shortwave_flux_in_air",
-            "W/m²",
+            "W/m^2",
             "mean",
-            "-PT10M",
-            "global horizontal irradiance",
+            10,
+            WeatherVariable.GLOBAL_IRRADIANCE,
+            "W/m²",
+            2.5,
         ),
         (
             "rg",
             "lwe_precipitation_rate",
             "mm/h",
             "mean",
-            "-PT10M",
-            "precipitation intensity",
+            10,
+            ObservationVariable.PRECIPITATION_INTENSITY,
+            "mm/h",
+            2.5,
         ),
         (
             "R1H",
             "lwe_thickness_of_precipitation_amount",
             "mm",
             "sum",
-            "-PT1H",
-            "precipitation",
+            60,
+            WeatherVariable.PRECIPITATION,
+            "mm",
+            2.5,
+        ),
+        (
+            "gff",
+            "wind_speed_of_gust",
+            "m/s",
+            "maximum",
+            10,
+            WeatherVariable.WIND_GUST,
+            "km/h",
+            9.0,
         ),
     ],
+    ids=["rh", "td", "p0", "pp", "qg", "rg", "R1H", "gff"],
 )
 def test_additional_variables_require_compatible_provider_metadata(
     coverage: dict[str, Any],
@@ -426,23 +523,32 @@ def test_additional_variables_require_compatible_provider_metadata(
     standard_name: str,
     unit: str,
     method: str,
-    duration: str,
-    label: str,
+    minutes: int,
+    variable: ObservedVariable,
+    canonical_unit: str,
+    expected_value: float,
 ) -> None:
     old_range = coverage["coverages"][0]["ranges"]["ta"]
-    coverage["coverages"][0]["ranges"] = {code: old_range}
+    coverage["coverages"][0]["ranges"] = {code: old_range | {"values": [2.5, None]}}
+    duration = "-PT1H" if code == "R1H" else f"-PT{minutes}M"
     coverage["parameters"] = {code: parameter(standard_name, unit, method, duration)}
     opener(coverage)
     result = knmi_edr.fetch_observations(STATION, parameters=(code,))
     observation = result.observations[0]
-    assert observation.variable.value[0] == label
-    assert observation.unit == unit
-    assert observation.value == 0
-    assert observation.interval is not None
-    assert observation.interval.end == observation.valid_at
-    if code == "R1H":
-        assert observation.interval.duration == timedelta(hours=1)
-        assert observation.aggregation is ObservationAggregation.SUM
+    expected_aggregation = {
+        "mean": ObservationAggregation.MEAN,
+        "maximum": ObservationAggregation.MAXIMUM,
+        "sum": ObservationAggregation.SUM,
+    }
+    assert observation.variable is variable
+    assert observation.unit == canonical_unit
+    assert observation.value == pytest.approx(expected_value)
+    assert observation.aggregation is expected_aggregation[method]
+    assert observation.interval == MeasurementInterval(
+        start=observation.valid_at - timedelta(minutes=minutes),
+        end=observation.valid_at,
+        duration=timedelta(minutes=minutes),
+    )
 
 
 def test_explicit_aligned_quality_flags_are_preserved_without_inventing_meanings(
@@ -501,6 +607,30 @@ def test_cli_sanitizes_provider_control_characters_and_reflected_credentials(
     output = capsys.readouterr().out
     assert KEY not in output
     assert "[redacted]\\nSecond line" in output
+
+
+@pytest.mark.parametrize(
+    ("encoding", "label"), [("cp1252", r"\u0141ód\u017a"), ("utf-8", "Łódź")]
+)
+def test_cli_station_labels_respect_output_encoding(
+    catalogue: dict[str, Any],
+    opener: InstallOpener,
+    monkeypatch: pytest.MonkeyPatch,
+    encoding: str,
+    label: str,
+) -> None:
+    catalogue["features"][0]["properties"]["name"] = f"Łódź {KEY}\x1b[2J"
+    opener(catalogue)
+    captured = io.BytesIO()
+    with io.TextIOWrapper(captured, encoding=encoding, errors="strict") as output:
+        with monkeypatch.context() as context:
+            context.setattr(sys, "stdout", output)
+            assert weather_observations_cli.main(["--list-stations"]) == 0
+        output.flush()
+        text = captured.getvalue().decode(encoding)
+    assert rf"{label} [redacted]\x1b[2J" in text
+    assert "\x1b" not in text
+    assert KEY not in text
 
 
 def test_cli_redacts_quality_flags_before_escaping_terminal_controls(
