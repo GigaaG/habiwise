@@ -261,10 +261,29 @@ measurements and returned at most 50 rows. Its median was 737 ms for latest,
 range. Archive-wide revision statistics scan the retrieval table for
 content transitions, accounting for its growing runtime.
 
-The first performance follow-up is to evaluate earlier pagination for broad
-latest queries if users regularly browse wide ranges. A second is to assess
-the need for a lightweight statistics view if archive-wide revision counts
-become frequent. These measurements describe the Cloud setup and workload.
+These measurements describe the Task 016A Cloud setup and workload.
+
+### Query pagination in Task 019
+
+Latest queries walk the existing station and validity index in observation
+order. For each matching identity, a primary-key lookup selects its last
+receipt through the inclusive cutoff. Identities without an eligible receipt
+consume no page slots. History queries walk receipts in chronological order
+and select the last eligible receipt of each run, identified by a change in
+the next eligible receipt's content or by the end of the eligible receipts.
+Each history page therefore counts revision rows, including multiple runs for
+the same logical observation.
+
+For each result, the latest earlier receipt with different content determines
+where the run starts. The first receipt after that change supplies the start,
+or the earliest receipt if no earlier change exists. The last receipt supplies
+the data and its pinned station context. Runs for an identity have the same
+order by start and by end, so the existing pagination order is preserved.
+
+Large offsets and sparse filters or cutoffs can still require scanning many
+candidate identities or receipts to fill a page. Finding the beginning of a
+long unchanged run can scan that run for the preceding content change. The
+query optimization uses the original schema-v1 indexes.
 
 ### Windows maintainer check
 

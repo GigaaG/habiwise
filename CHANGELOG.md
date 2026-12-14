@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Paginate broad observation archive queries using the existing SQLite
+  indexes, preserving latest and historical revision results (#54).
+  [Observation archive guide](docs/observation-archive.md)
+
 - Identify invalid options, missing arguments and unsupported choices in CLI
   diagnostics while keeping supplied values private. Report invalid archive
   and solar timestamps with UTC offset guidance (#56).

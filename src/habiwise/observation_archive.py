@@ -587,25 +587,32 @@ class ObservationArchive:
         end_key = _timestamp(end) if end is not None else None
         if start_key is not None and end_key is not None and start_key >= end_key:
             raise ArchiveError("The validity range must end after it starts.")
-        params: list[str | int] = [station.provider, station.station_id]
-        filters = ["s.provider = ?", "s.station_id = ?"]
+        params: dict[str, str | int] = {
+            "provider": station.provider,
+            "station_id": station.station_id,
+            "limit": limit,
+            "offset": offset,
+        }
+        filters = []
         if start_key is not None:
-            filters.append("o.valid_at >= ?")
-            params.append(start_key)
+            filters.append("AND o.valid_at >= :start")
+            params["start"] = start_key
         if end_key is not None:
-            filters.append("o.valid_at < ?")
-            params.append(end_key)
+            filters.append("AND o.valid_at < :end")
+            params["end"] = end_key
         if variable is not None:
-            filters.append("o.variable = ?")
-            params.append(variable_id(variable))
+            filters.append("AND o.variable = :variable")
+            params["variable"] = variable_id(variable)
+        cutoff = ""
         if as_of is not None:
-            filters.append("r.retrieved_at <= ?")
-            params.append(_timestamp(as_of))
-        params.extend((int(history), limit, offset))
+            cutoff = "AND retrieved_at <= :as_of"
+            params["as_of"] = _timestamp(as_of)
+        eligibility = _HISTORY_RECEIPT if history else _LATEST_RECEIPT
+        query = _OBSERVATION_QUERY.format(
+            filters=" ".join(filters), eligibility=eligibility.format(cutoff=cutoff)
+        )
         with self._connect() as db:
-            rows = db.execute(
-                _OBSERVATION_QUERY.format(where=" AND ".join(filters)), params
-            )
+            rows = db.execute(query, params)
             return [_decode_observation(row, station) for row in rows]
 
 
@@ -763,41 +770,55 @@ def _record_observation(
     return inserted, added, True
 
 
-_OBSERVATION_QUERY = """
-    WITH events AS (
-        SELECT o.id, o.valid_at, o.variable, o.aggregation, o.interval,
-               r.retrieved_at, r.content_id,
-               LAG(r.content_id) OVER (
-                   PARTITION BY o.id ORDER BY r.retrieved_at
-               ) AS previous_content
-        FROM stations AS s
-        JOIN observations AS o ON o.station_key = s.id
-        JOIN observation_retrievals AS r ON r.observation_id = o.id
-        WHERE {where}
-    ), revisions AS (
-        SELECT *,
-               MAX(CASE WHEN content_id IS NOT previous_content THEN retrieved_at END)
-                   OVER (PARTITION BY id ORDER BY retrieved_at) AS first_seen
-        FROM events
-    ), runs AS (
-        SELECT id, valid_at, variable, aggregation, interval, first_seen,
-               MAX(retrieved_at) AS last_seen,
-               LEAD(first_seen) OVER (PARTITION BY id ORDER BY first_seen) AS next_run
-        FROM revisions
-        GROUP BY id, first_seen
-    ), page AS (
-        SELECT * FROM runs WHERE (? OR next_run IS NULL)
-        ORDER BY valid_at, variable, aggregation, interval, first_seen
-        LIMIT ? OFFSET ?
+# The latest receipt lookup also excludes observations with no eligible receipt.
+_LATEST_RECEIPT = """
+    r.retrieved_at = (
+        SELECT MAX(retrieved_at) FROM observation_retrievals
+        WHERE observation_id = o.id {cutoff}
     )
-    SELECT page.*, o.unit, c.body AS content, m.body AS metadata, r.station_retrieved_at
+"""
+
+# A history row ends a run when the next eligible receipt changes content or is absent.
+_HISTORY_RECEIPT = """
+    r.content_id IS NOT (
+        SELECT content_id FROM observation_retrievals
+        WHERE observation_id = o.id AND retrieved_at > r.retrieved_at {cutoff}
+        ORDER BY retrieved_at LIMIT 1
+    )
+    {cutoff}
+"""
+
+# CROSS JOIN keeps the observation identity index as the outer loop, followed
+# by receipts in primary-key order. Within one observation, run ends have the
+# same order as run starts. Resolve the start and pinned metadata after paging.
+_OBSERVATION_QUERY = """
+    WITH page AS (
+        SELECT o.id, o.valid_at, o.variable, o.aggregation, o.interval, o.unit,
+               r.retrieved_at AS last_seen, r.content_id, r.station_key, r.station_retrieved_at
+        FROM observations AS o
+        CROSS JOIN observation_retrievals AS r ON r.observation_id = o.id
+        WHERE o.station_key = (
+            SELECT id FROM stations WHERE provider = :provider AND station_id = :station_id
+        )
+        {filters}
+        AND {eligibility}
+        ORDER BY o.valid_at, o.variable, o.aggregation, o.interval, r.retrieved_at
+        LIMIT :limit OFFSET :offset
+    )
+    SELECT page.*,
+           (
+               SELECT MIN(retrieved_at) FROM observation_retrievals
+               WHERE observation_id = page.id AND retrieved_at > COALESCE((
+                   SELECT MAX(retrieved_at) FROM observation_retrievals
+                   WHERE observation_id = page.id AND retrieved_at < page.last_seen
+                       AND content_id <> page.content_id
+               ), '')
+           ) AS first_seen,
+           c.body AS content, m.body AS metadata
     FROM page
-    JOIN observations AS o ON o.id = page.id
-    JOIN observation_retrievals AS r ON r.observation_id = page.id
-        AND r.retrieved_at = page.last_seen
-    JOIN observation_content AS c ON c.id = r.content_id
-    LEFT JOIN station_retrievals AS sr ON sr.station_key = r.station_key
-        AND sr.retrieved_at = r.station_retrieved_at
+    JOIN observation_content AS c ON c.id = page.content_id
+    LEFT JOIN station_retrievals AS sr ON sr.station_key = page.station_key
+        AND sr.retrieved_at = page.station_retrieved_at
     LEFT JOIN station_metadata AS m ON m.id = sr.metadata_id
-    ORDER BY page.valid_at, page.variable, page.aggregation, page.interval, page.first_seen
+    ORDER BY page.valid_at, page.variable, page.aggregation, page.interval, page.last_seen
 """
