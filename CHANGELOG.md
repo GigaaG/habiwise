@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reject observation validity later than retrieval in WOW snapshots and new
+  archive ingestion. Preserve nominal WOW bucket ends and existing schema-v1
+  records (#53). [Observation archive guide](docs/observation-archive.md)
+
 - Add `stats --lightweight` to report exact archive record counts without
   calculating observation revision runs (#55).
   [Observation archive guide](docs/observation-archive.md)

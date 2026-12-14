@@ -113,11 +113,24 @@ variables and reporting cadence use `StationMetadata`. It distinguishes
 reported and inferred facts, confirmed absence and unknown metadata. A known
 empty set of supported variables is different from an unknown set.
 
-`WeatherObservation` represents one variable at one station. The valid time
-and retrieval time are independent. Both are normalized to UTC, as are any
-known `MeasurementInterval` boundaries. An interval can have a start, an end
-or a duration, depending on the available evidence. Station reporting cadence
-alone does not establish a measurement interval. Observation aggregation
+`WeatherObservation` represents one variable at one station. The validity
+timestamp labels the measurement according to the source. Retrieval time
+records when the response was received. Both are normalized to UTC, as are
+known `MeasurementInterval` boundaries. Acquisition and archive ingestion
+require validity at or before retrieval. Archive reads preserve timestamps
+already stored in schema v1. The elapsed time between validity and retrieval
+has no freshness limit under this rule.
+
+An interval can carry a start, an end or a duration, depending on the
+evidence. When both boundaries are known, the end must be after the start
+and any declared duration must equal their difference. A declared duration
+is positive. The provider mapping establishes whether validity falls inside
+an interval or coincides with a boundary. A KNMI preceding interval ends at
+validity, and a WOW nominal reporting bucket starts at validity. A nominal
+bucket can extend beyond retrieval. Station reporting cadence alone cannot
+establish measurement boundaries. Instantaneous observations can use the
+reported time alone. Missing values retain their timestamp and any known
+interval. Unknown durations and boundaries remain unspecified. Observation aggregation
 covers instantaneous values, interval means, minima, maxima and sums, rates,
 cumulative totals and unknown semantics. Compatible quantities reuse
 `WeatherVariable` and its canonical unit. Observations use their own

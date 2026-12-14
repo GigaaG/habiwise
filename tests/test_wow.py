@@ -397,3 +397,38 @@ def test_cli_provider_error_is_safe(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "WOW is unavailable.\n"
+
+
+def test_bucket_starts_use_retrieval_cutoff_and_preserve_nominal_end(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    retrieved_at = datetime(2026, 1, 2, 9, 10, tzinfo=UTC)
+    on_time = _feature()
+    on_time["properties"]["timestamp"] = "2026-01-02T10:10:00+01:00"
+    future = _feature("private-station-marker", official=False)
+    future["properties"]["timestamp"] = "2026-01-02T10:10:00.000001+01:00"
+    future["properties"]["primary"]["extension"] = "private-payload-marker"
+    monkeypatch.setattr(
+        wow, "_request", lambda: (_bundle(on_time, future), retrieved_at)
+    )
+
+    result = wow.fetch_snapshot()
+    assert len(result.stations) == 2
+    assert result.unusable_measurement_records == 1
+    assert len(result.observations) == 9
+    assert {item.station.station_id for item in result.observations} == {_OFFICIAL}
+    assert {item.valid_at for item in result.observations} == {retrieved_at}
+    for item in result.observations:
+        if item.variable is ObservationVariable.CUMULATIVE_PRECIPITATION:
+            assert item.interval is None
+        else:
+            assert item.interval == MeasurementInterval(
+                retrieved_at, retrieved_at + timedelta(minutes=5), timedelta(minutes=5)
+            )
+
+    assert wow_cli.main([]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert "1 stations with unusable measurement records" in captured.out
+    for marker in ("private-station-marker", "private-payload-marker", ".000001"):
+        assert marker not in captured.out

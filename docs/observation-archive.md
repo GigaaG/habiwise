@@ -79,6 +79,15 @@ failed first ingestion can leave an empty initialized archive. Provider
 requests finish before the write transaction starts. An ingestion failure
 returns a diagnostic and no partial batch. Each explicit command runs once.
 
+New ingestion requires each observation's UTC validity to be at or before
+its own retrieval. Receipts can arrive out of order, and historical or
+backfilled observations may have any age at retrieval. Measurement bounds
+retain their [source semantics](architecture.md#weather-observations),
+including nominal WOW buckets that can end after retrieval and counters
+with unspecified intervals. Reads of existing schema-v1 files preserve their
+stored timestamps and apply the original structural checks. Schema v1
+requires no migration for this ingestion rule.
+
 ## What the archive stores
 
 Schema version 1 uses SQLite's `user_version` and an application identifier.

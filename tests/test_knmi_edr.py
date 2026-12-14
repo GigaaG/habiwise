@@ -262,6 +262,35 @@ def test_invalid_observation_body(
         knmi_edr.fetch_observations(STATION, parameters=("ta", "ff"))
 
 
+@pytest.mark.parametrize("at_retrieval", [True, False])
+def test_query_window_and_retrieval_apply_to_validity(
+    coverage: dict[str, Any],
+    opener: InstallOpener,
+    monkeypatch: pytest.MonkeyPatch,
+    at_retrieval: bool,
+) -> None:
+    start = NOW - timedelta(hours=2)
+    latest = NOW - timedelta(minutes=40)
+    retrieval = latest if at_retrieval else latest - timedelta(microseconds=1)
+    times = iter((NOW, retrieval))
+    monkeypatch.setattr(knmi_edr, "_utc_now", lambda: next(times))
+    coverage["coverages"][0]["domain"]["axes"]["t"]["values"][0] = start.isoformat()
+    opener(coverage)
+
+    if not at_retrieval:
+        with pytest.raises(knmi_edr.KnmiProviderError) as error:
+            knmi_edr.fetch_observations(STATION, parameters=("ta", "ff"))
+        assert str(error.value) == "KNMI returned an invalid or unsupported response."
+        return
+
+    result = knmi_edr.fetch_observations(STATION, parameters=("ta", "ff"))
+    first, *_, last = result.observations
+    assert first.interval == MeasurementInterval(
+        start - timedelta(minutes=1), start, timedelta(minutes=1)
+    )
+    assert last.valid_at == last.retrieved_at == latest
+
+
 @pytest.mark.parametrize(
     "instant",
     [

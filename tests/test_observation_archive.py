@@ -609,3 +609,55 @@ def test_invalid_or_unrelated_files_are_left_intact(tmp_path: Path) -> None:
         assert connection.execute("SELECT value FROM sample").fetchall() == [("keep",)]
     with pytest.raises(ArchiveError, match="permissions"):
         ObservationArchive(path.parent).initialize()
+
+
+def test_ingest_rejects_retrieval_before_validity_and_rolls_back(
+    archive: ObservationArchive,
+) -> None:
+    offset = timezone(timedelta(hours=2))
+    at_retrieval = replace(
+        READING,
+        valid_at=FIRST.astimezone(offset),
+        aggregation=ObservationAggregation.INSTANT,
+    )
+    invalid = replace(
+        READING,
+        valid_at=FIRST + timedelta(microseconds=1),
+        retrieved_at=FIRST.astimezone(offset),
+        value=None,
+        quality=ObservationQuality.MISSING,
+    )
+    with pytest.raises(ArchiveError) as error:
+        archive.ingest([STATION], [at_retrieval, invalid], station_retrieved_at=FIRST)
+    assert str(error.value) == "Observation validity must be at or before retrieval."
+    stats = archive.lightweight_stats()
+    assert stats.stations == stats.observations == stats.observation_retrievals == 0
+    assert (
+        archive.ingest(
+            [STATION], [at_retrieval], station_retrieved_at=FIRST
+        ).retrievals_added
+        == 1
+    )
+
+
+def test_schema_v1_preserves_a_legacy_future_validity_on_read(
+    archive: ObservationArchive,
+) -> None:
+    archive.ingest([STATION], [READING], station_retrieved_at=FIRST)
+    legacy_valid_at = FIRST + timedelta(minutes=5)
+    with sqlite3.connect(archive.path) as connection:
+        # Reproduce the row written by a schema-v1 writer before the ingest check.
+        connection.execute(
+            "UPDATE observations SET valid_at = ?", (legacy_valid_at.isoformat(),)
+        )
+        assert connection.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+    reopened = ObservationArchive(archive.path)
+    assert reopened.lightweight_stats().schema_version == 1
+    for history in (False, True):
+        (row,) = reopened.query_observations(
+            STATION.identity, start=FIRST, end=LAST, as_of=FIRST, history=history
+        )
+        assert row.observation == replace(READING, valid_at=legacy_valid_at)
+        assert row.first_retrieved_at == row.last_retrieved_at == FIRST

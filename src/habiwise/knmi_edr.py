@@ -29,6 +29,7 @@ from habiwise.weather_observations import (
     WeatherObservation,
     WeatherStation,
     _parse_provider_timestamp,
+    _validate_retrieval_time,
 )
 
 PROVIDER = "KNMI"
@@ -474,8 +475,10 @@ def _series(
     ]
     if not times or len(times) != len(set(times)):
         raise ValueError
-    if min(times) < start or max(times) > min(end, retrieved_at):
+    latest = max(times)
+    if min(times) < start or latest > end:
         raise ValueError
+    _validate_retrieval_time(latest, retrieved_at)
     definitions = _object(coverage.get("parameters", document.get("parameters", {})))
     ranges = _object(coverage["ranges"])
     companions = {f"{name}_q": name for name in parameters if name in ranges}

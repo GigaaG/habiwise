@@ -24,6 +24,7 @@ from habiwise.weather_observations import (
     StationMetadata,
     WeatherObservation,
     WeatherStation,
+    _validate_retrieval_time,
 )
 
 DEFAULT_ARCHIVE_PATH = Path("observations.local.sqlite3")
@@ -475,6 +476,12 @@ class ObservationArchive:
                 metadata_versions += new_metadata
             station_keys: dict[StationIdentity, int] = {}
             for observation in observations:
+                try:
+                    _validate_retrieval_time(
+                        observation.valid_at, observation.retrieved_at
+                    )
+                except ValueError as error:
+                    raise ArchiveError(str(error)) from None
                 identity = observation.station
                 if identity not in station_keys:
                     row = db.execute(
