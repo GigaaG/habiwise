@@ -21,9 +21,10 @@ A combined invocation requests the KNMI EDR catalogue at most once and the
 WOW snapshot at most once. It uses the observations bundled with WOW and
 makes zero KNMI station measurement requests. Filtering takes place locally
 without transmitting home coordinates, addresses or station preferences.
-Output shows station names and provider-scoped IDs with distance, compass
-sector, measurement availability and UTC timestamps. Home and station
-coordinates stay internal.
+The compact output shows selected stations, provider-scoped IDs,
+classification, distance, sector, measurement counts and selection reasons.
+Use `--verbose` for per-variable statuses, UTC timestamps and exclusion
+diagnostics. Home and station coordinates stay internal.
 
 If one provider fails, the CLI reports partial availability and continues
 with the other provider. Exit status is 1 if every requested provider fails
@@ -35,6 +36,7 @@ return an empty catalogue or a snapshot with no local stations.
 | Option | Default | Effect |
 | --- | --- | --- |
 | `--provider` | `both` | Use `knmi`, `wow` or both |
+| `--verbose` | Off | Show per-variable details and exclusion diagnostics |
 | `--radius-km` | 15 | Initial radius in kilometres |
 | `--max-radius-km` | 50 | Maximum automatic search radius in kilometres |
 | `--min-stations` | 6 | Desired minimum number of automatic selections |
@@ -61,18 +63,33 @@ automatic minimum and limit and count toward the displayed sector coverage.
    is unavailable, omitted or has no official entries, WOW official stations
    are eligible. WOW community stations remain eligible either way. Manual
    inclusion can override the official-catalogue preference.
-2. Count eligible stations inside the initial radius, including catalogue
-   entries with unknown measurement availability. Expand only enough to reach
-   the desired automatic minimum, or up to the configured maximum if the
-   minimum cannot be reached. Report the effective radius and any shortfall.
-3. Group priority by measurement availability. Stations with recent numeric
-   observations come first, followed by stations with unknown measurement
-   availability, then stations with observations but no recent numeric
-   values. Within each group, order by distance, then provider and station
-   ID. First select a station for each still-uncovered compass sector, up to
-   the automatic limit. Fill remaining places in the same priority order.
-   Report the selection and exclusion reasons and the sectors that remain
-   uncovered.
+2. Keep eligible stations inside the initial radius as the local core. If
+   the core exceeds the automatic limit, take the nearest stations first
+   and break distance ties by provider and station ID.
+3. Reserve a place for the nearest eligible official station within the
+   maximum radius. It can be inside or outside the local core. If needed,
+   reserve its place by dropping the farthest station from the truncated
+   core. A manual selection satisfies this step if it meets the official
+   provider policy and is within the maximum radius.
+4. Add one candidate for each still-uncovered compass sector, up to the
+   automatic limit and maximum radius. Recent observations and unknown
+   measurement availability are both acceptable. Prefer a closer station
+   among these candidates and use recent availability to break distance
+   ties. Candidates with known measurements but no recent numeric values
+   come after those with recent or unknown availability. Provider and
+   station ID break remaining ties.
+5. If the automatic selection is below the desired minimum, add further
+   eligible candidates in the same order. Stop when the goals are met or
+   the limits or available candidates prevent further additions.
+
+The effective radius is the initial radius or the distance to the farthest
+automatic selection, whichever is greater. Candidates can be considered up
+to the configured maximum. Manual selections outside the effective radius
+are labeled separately and do not increase it. The CLI reports both the
+sectors represented by selected stations and the sectors represented by a
+station with at least one recent numeric observation. The latter can vary
+by measurement variable. Both views include manual selections and report
+any remaining gaps.
 
 The calculation uses the Haversine formula on a sphere with a mean Earth
 radius of 6,371.0088 km. Initial bearings use true north and fall into eight
@@ -89,7 +106,9 @@ Elevation and terrain are omitted.
 
 Station capabilities describe reported metadata. The CLI separately reports
 each variable's latest observation status and the timestamp of any earlier
-recent numeric record. Zero counts as numeric. Missing records, explicitly
+recent numeric record in verbose mode. The compact recent count includes
+those earlier records, so a variable can count as both recent and currently
+missing. Zero counts as numeric. Missing records, explicitly
 invalid values and future timestamps cannot qualify as recent. A catalogue
 entry with no retrieved observations has unknown current availability. An
 explicit null in an observation represents a missing value. Freshness
@@ -103,7 +122,18 @@ establish the time of the latest native sensor reading. Retrieval time is
 separate from the source timestamp. The CLI supplies the UTC reference time
 after fetching the requested sources.
 
-Classification, freshness and sector coverage do not establish accuracy or
+This selection policy is an initial product heuristic. Classification,
+freshness and sector coverage do not establish meteorological accuracy or
 representativeness. Selection applies no learned quality scores or physical
 station matching. See the [KNMI EDR guide](knmi-edr.md) and [WOW guide](wow.md)
 for the provider validation and access conditions.
+
+## Maintainer live validation
+
+On 2026-12-14, the maintainer ran all 334 tests in 2.71 seconds on Windows
+and verified combined KNMI EDR and WOW discovery before this selection
+refinement. The original default run picked six stations and covered five
+of eight sectors at an effective radius of 15.7649 km. A second run with a
+fixed 50 km radius selected twelve stations and covered all eight sectors.
+These results describe the original live runs. The refined selection is
+covered by offline tests with fictional station records.

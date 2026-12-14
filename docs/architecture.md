@@ -161,15 +161,19 @@ the corresponding services.
 `habiwise.weather_stations` takes the coordinates from the Home Profile and
 works with immutable station and observation records. Discovery derives
 distance, bearing, sector and per-variable availability without making
-provider requests. Selection is a separate operation that applies radius
-and count limits, sector coverage and manual preferences using those records.
-Both operations preserve provider-scoped identity.
+provider requests. Selection builds a local core, reserves an official
+reference where eligible and adds stations to fill geographic gaps within
+the configured radius and count limits. The result presents geographic
+coverage separately from sectors with recent numeric observations. Both
+operations preserve provider-scoped identity.
 
 The CLI obtains one KNMI EDR catalogue and one WOW snapshot per combined
 run at most. It supplies the UTC reference time, WOW bucket-start convention
 and preferred official catalogue to the provider-independent functions. A
 provider failure leaves records from the other provider available. The
-Home Profile and coordinates stay local.
+Home Profile and coordinates stay local. Fixed diagnostics keep configuration
+and provider exceptions out of the discovery output. Provider labels and
+IDs pass through the shared terminal formatter for redaction and escaping.
 [Station discovery guide](integrations/weather-stations.md)
 
 ## Runtime and data

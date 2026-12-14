@@ -276,6 +276,13 @@ class StationSelection:
     shortfall: int
     unknown_preferences: tuple[StationIdentity, ...]
 
+    @property
+    def recent_uncovered_sectors(self) -> tuple[Sector, ...]:
+        covered = {
+            item.geography.sector for item in self.selected if item.recent_variables
+        }
+        return tuple(sector for sector in Sector if sector not in covered)
+
 
 def _identity_order(identity: StationIdentity) -> tuple[str, str]:
     return identity.provider, identity.station_id
@@ -285,14 +292,13 @@ def _distance_order(candidate: StationCandidate) -> tuple[float, str, str]:
     return candidate.geography.distance_km, *_identity_order(candidate.station.identity)
 
 
-def _automatic_order(candidate: StationCandidate) -> tuple[int, float, str, str]:
-    if candidate.recent_variables:
-        availability = 0
-    elif all(item.status == MeasurementStatus.UNKNOWN for item in candidate.variables):
-        availability = 1
-    else:
-        availability = 2
-    return availability, *_distance_order(candidate)
+def _coverage_order(candidate: StationCandidate) -> tuple[bool, float, bool, str, str]:
+    recent = bool(candidate.recent_variables)
+    known_without_recent = not recent and any(
+        item.status != MeasurementStatus.UNKNOWN for item in candidate.variables
+    )
+    distance, provider, station_id = _distance_order(candidate)
+    return known_without_recent, distance, not recent, provider, station_id
 
 
 def select_stations(
@@ -331,15 +337,78 @@ def select_stations(
             and identity.provider != preferred_official_provider
         ):
             reasons[identity] = "other official catalogue preferred"
-        elif item.geography.distance_km <= policy.maximum_radius_km:
+        elif item.geography.distance_km > policy.maximum_radius_km:
+            reasons[identity] = "outside maximum search radius"
+        else:
             eligible.append(item)
 
-    radius = policy.maximum_radius_km
-    if len(eligible) >= policy.desired_minimum:
-        radius = max(
-            policy.initial_radius_km,
-            eligible[policy.desired_minimum - 1].geography.distance_km,
+    limit = policy.target_maximum
+    local = [
+        item
+        for item in eligible
+        if item.geography.distance_km <= policy.initial_radius_km
+    ]
+    reference = None
+    if not any(
+        item.station.classification == StationClassification.OFFICIAL
+        and item.geography.distance_km <= policy.maximum_radius_km
+        and (
+            not preferred_available
+            or item.station.identity.provider == preferred_official_provider
         )
+        for item in manual
+    ):
+        reference = next(
+            (
+                item
+                for item in eligible
+                if item.station.classification == StationClassification.OFFICIAL
+            ),
+            None,
+        )
+
+    automatic = local[:limit]
+    if reference is not None and reference not in automatic:
+        automatic = automatic[: limit - 1]
+        automatic.append(reference)
+
+    for item in automatic:
+        reason = "local core"
+        if item is reference:
+            reason = (
+                "local core, official reference"
+                if item.geography.distance_km <= policy.initial_radius_km
+                else "official reference"
+            )
+        reasons[item.station.identity] = reason
+
+    covered = {item.geography.sector for item in manual + automatic}
+    remaining = sorted(
+        (item for item in eligible if item.station.identity not in reasons),
+        key=_coverage_order,
+    )
+    for item in remaining:
+        if len(automatic) >= limit:
+            break
+        sector = item.geography.sector
+        if sector is not None and sector not in covered:
+            covered.add(sector)
+            automatic.append(item)
+            reasons[item.station.identity] = "geographic coverage"
+
+    for item in remaining:
+        if len(automatic) >= policy.desired_minimum:
+            break
+        if item.station.identity not in reasons:
+            covered.add(item.geography.sector)
+            automatic.append(item)
+            reasons[item.station.identity] = "automatic station minimum"
+
+    radius = max(
+        (item.geography.distance_km for item in automatic),
+        default=policy.initial_radius_km,
+    )
+    radius = max(radius, policy.initial_radius_km)
     for item in manual:
         reasons[item.station.identity] = (
             "manually included outside search radius"
@@ -347,41 +416,13 @@ def select_stations(
             else "manually included"
         )
 
-    nearby = sorted(
-        (item for item in eligible if item.geography.distance_km <= radius),
-        key=_automatic_order,
+    unselected_reason = (
+        "automatic station limit reached"
+        if len(automatic) >= limit
+        else "selection goals satisfied"
     )
-    covered = {item.geography.sector for item in manual}
-    automatic: list[StationCandidate] = []
-    for item in nearby:
-        if len(automatic) >= policy.target_maximum:
-            break
-        sector = item.geography.sector
-        if sector is not None and sector not in covered:
-            covered.add(sector)
-            automatic.append(item)
-            reasons[item.station.identity] = "selected to cover geographic sector"
-
-    for item in nearby:
-        if len(automatic) >= policy.target_maximum:
-            break
-        if item.station.identity not in reasons:
-            covered.add(item.geography.sector)
-            automatic.append(item)
-            reasons[item.station.identity] = (
-                "selected by measurement availability and distance"
-            )
-
     decisions = tuple(
-        StationDecision(
-            item,
-            reasons.get(
-                item.station.identity,
-                "outside search radius"
-                if item.geography.distance_km > radius
-                else "automatic station limit reached",
-            ),
-        )
+        StationDecision(item, reasons.get(item.station.identity, unselected_reason))
         for item in ordered
     )
     return StationSelection(

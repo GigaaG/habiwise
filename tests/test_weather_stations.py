@@ -102,37 +102,39 @@ def test_compass_boundaries(bearing: float, sector: Sector) -> None:
     assert sector_for(bearing) is sector
 
 
-def test_radius_expands_only_as_needed_and_uses_distinct_sectors() -> None:
-    stations = [
-        station("north-b", 0.05),
-        station("north-a", 0.05),
+def test_six_local_stations_are_preserved_while_radius_expands_for_sectors() -> None:
+    local = [station(f"north-{index}", 0.05) for index in range(6)]
+    stations = local + [
         station("east", longitude=0.18),
         station("west", longitude=-0.2),
+        station("another-north", 0.22),
         station("too far", longitude=1),
     ]
-    policy = SelectionPolicy(desired_minimum=3, target_maximum=3)
-    result = select_stations(discover(stations), policy)
-    assert result == select_stations(discover(stations[::-1]), policy)
-    assert result.effective_radius_km == pytest.approx(20.015, abs=0.001)
-    assert [item.station.display_name for item in result.selected] == [
-        "north-a",
+    result = select_stations(discover(stations))
+    assert result == select_stations(discover(stations[::-1]))
+    assert result.effective_radius_km == pytest.approx(22.239, abs=0.001)
+    assert [item.station for item in result.selected[:6]] == local
+    assert [item.station.display_name for item in result.selected[6:]] == [
         "east",
-        "north-b",
+        "west",
     ]
     assert result.shortfall == 0
     assert result.uncovered_sectors == tuple(
-        sector for sector in Sector if sector not in {Sector.N, Sector.E}
+        sector for sector in Sector if sector not in {Sector.N, Sector.E, Sector.W}
     )
-    assert {
+    reasons = {
         item.candidate.station.display_name: item.reason for item in result.decisions
-    }["too far"] == "outside search radius"
+    }
+    assert reasons["north-0"] == "local core"
+    assert reasons["east"] == "geographic coverage"
+    assert reasons["too far"] == "outside maximum search radius"
 
 
 def test_insufficient_stations_and_coincident_station_dont_imply_coverage() -> None:
     result = select_stations(discover([station("coincident")]))
     assert len(result.selected) == 1
     assert result.shortfall == 5
-    assert result.effective_radius_km == 50
+    assert result.effective_radius_km == 15
     assert result.uncovered_sectors == tuple(Sector)
 
 
@@ -228,7 +230,7 @@ def test_official_provider_preference_does_not_merge_identities() -> None:
     assert len(manual.selected) == 3
 
 
-def test_fixed_radius_and_priority_within_one_sector() -> None:
+def test_local_overflow_favors_distance_and_manual_selection_is_additional() -> None:
     near = station("stale", latitude=0.01)
     farther = station("unknown", latitude=0.02)
     fresh = station("fresh", latitude=0.03)
@@ -245,18 +247,94 @@ def test_fixed_radius_and_priority_within_one_sector() -> None:
     ]
     candidates = discover([outside, fresh, farther, near], observations)
     result = select_stations(candidates, SelectionPolicy(15, 15, 2, 2))
-    assert tuple(item.station for item in result.selected) == (fresh, farther)
+    assert tuple(item.station for item in result.selected) == (near, farther)
     assert result.effective_radius_km == 15
     assert tuple(item.reason for item in result.decisions) == (
+        "local core",
+        "local core",
         "automatic station limit reached",
-        "selected by measurement availability and distance",
-        "selected to cover geographic sector",
-        "outside search radius",
+        "outside maximum search radius",
     )
 
     manual = select_stations(
         candidates, SelectionPolicy(15, 15, 2, 2), include={near.identity}
     )
-    assert tuple(item.station for item in manual.selected) == (near, fresh, farther)
+    assert tuple(item.station for item in manual.selected) == (near, farther, fresh)
     assert manual.selected[0].variables[0].status == "stale"
     assert not manual.selected[0].recent_variables
+
+
+def test_official_reference_reserves_a_slot_when_local_core_is_full() -> None:
+    near = station("near", 0.02)
+    farther = station("farther", 0.04)
+    official = station("reference", 0.25, classification=StationClassification.OFFICIAL)
+    candidates = discover([farther, official, near])
+    policy = SelectionPolicy(desired_minimum=2, target_maximum=2)
+    result = select_stations(candidates, policy)
+    assert [item.station for item in result.selected] == [near, official]
+    assert result.effective_radius_km == pytest.approx(27.799, abs=0.001)
+    assert result.decisions[-1].reason == "official reference"
+    excluded = select_stations(candidates, policy, exclude={official.identity})
+    assert [item.station for item in excluded.selected] == [near, farther]
+
+
+def test_sector_selection_prefers_nearby_unknown_over_distant_fresh() -> None:
+    near = station("catalogue", longitude=0.18)
+    distant = station("fresh", longitude=0.3)
+    stale = station("stale", latitude=-0.17)
+    observations = [
+        WeatherObservation(distant.identity, Variable.TEMPERATURE, 12, NOW, NOW),
+        WeatherObservation(
+            stale.identity, Variable.TEMPERATURE, 9, NOW - timedelta(hours=1), NOW
+        ),
+    ]
+    result = select_stations(
+        discover([near, distant, stale], observations),
+        SelectionPolicy(desired_minimum=1),
+    )
+    assert [item.station for item in result.selected] == [near, stale]
+    assert Sector.E not in result.uncovered_sectors
+    assert Sector.S not in result.uncovered_sectors
+    assert result.recent_uncovered_sectors == tuple(Sector)
+    manual = select_stations(
+        discover([near, distant, stale], observations),
+        SelectionPolicy(desired_minimum=1),
+        include={distant.identity},
+    )
+    assert manual.effective_radius_km == pytest.approx(18.903, abs=0.001)
+    assert Sector.E not in manual.recent_uncovered_sectors
+    assert Sector.S in manual.recent_uncovered_sectors
+
+
+def test_full_sector_coverage_stops_before_automatic_limit() -> None:
+    stations = [
+        station("north", 0.1, classification=StationClassification.OFFICIAL),
+        station("northeast", 0.1, 0.1),
+        station("east", longitude=0.1),
+        station("southeast", -0.1, 0.1),
+        station("south", -0.1),
+        station("southwest", -0.1, -0.1),
+        station("west", longitude=-0.1),
+        station("northwest", 0.1, -0.1),
+    ]
+    extra = station("unneeded", 0.18)
+    result = select_stations(discover([extra, *stations]))
+    assert {item.station for item in result.selected} == set(stations)
+    assert result.uncovered_sectors == ()
+    assert result.effective_radius_km == pytest.approx(15.725, abs=0.001)
+    assert result.decisions[-1].reason == "selection goals satisfied"
+
+
+def test_expansion_adds_same_sector_only_to_reach_minimum() -> None:
+    core = station("core", 0.1)
+    needed = station("needed", 0.18)
+    extra = station("unneeded", 0.25)
+    result = select_stations(
+        discover([extra, needed, core]), SelectionPolicy(desired_minimum=2)
+    )
+    assert [item.station for item in result.selected] == [core, needed]
+    assert [item.reason for item in result.decisions] == [
+        "local core",
+        "automatic station minimum",
+        "selection goals satisfied",
+    ]

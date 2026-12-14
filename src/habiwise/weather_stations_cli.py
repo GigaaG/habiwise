@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,6 +18,8 @@ from habiwise.weather_observations import (
 )
 from habiwise.weather_stations import (
     DEFAULT_MAXIMUM_AGE,
+    MeasurementStatus,
+    Sector,
     SelectionPolicy,
     StationCandidate,
     StationSelection,
@@ -27,7 +30,7 @@ from habiwise.weather_stations import (
 
 class _ArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
-        super().error(safe_label(message))
+        super().error("Invalid command arguments. Use --help for supported options.")
 
 
 def _utc_now() -> datetime:
@@ -45,14 +48,34 @@ def _station_label(identity: StationIdentity) -> str:
     return safe_label(f"{identity.provider}:{identity.station_id}")
 
 
-def _print_candidate(candidate: StationCandidate, reason: str) -> None:
+def _print_candidate(
+    candidate: StationCandidate, reason: str, *, verbose: bool
+) -> None:
     station, geography = candidate.station, candidate.geography
     sector = geography.sector or "undefined sector"
+    counts = Counter(item.status for item in candidate.variables)
+    summary = [
+        f"recent {len(candidate.recent_variables)}",
+        f"missing {counts[MeasurementStatus.MISSING]}",
+    ]
+    if len(candidate.variables) == counts[MeasurementStatus.UNKNOWN]:
+        summary.append("availability unknown")
+    elif counts[MeasurementStatus.UNKNOWN]:
+        summary.append(f"unknown {counts[MeasurementStatus.UNKNOWN]}")
+    for status in (
+        MeasurementStatus.STALE,
+        MeasurementStatus.INVALID,
+        MeasurementStatus.FUTURE,
+    ):
+        if counts[status]:
+            summary.append(f"{status} {counts[status]}")
     print(
         f"  {_station_label(station.identity)}  {safe_label(station.display_name)}"
         f"  |  {station.classification}  |  {geography.distance_km:.2f} km {sector}"
-        f"  |  {reason}"
+        f"  |  {', '.join(summary)}  |  {reason}"
     )
+    if not verbose:
+        return
     variables = station.supported_variables
     if variables.value is None:
         print("    Supported variables unknown")
@@ -76,7 +99,15 @@ def _print_candidate(candidate: StationCandidate, reason: str) -> None:
         print(f"    {item.variable.value[0]} {item.status}{timestamp}{recent}")
 
 
-def _print_selection(selection: StationSelection) -> None:
+def _print_coverage(label: str, uncovered: tuple[Sector, ...]) -> None:
+    covered = ", ".join(sector for sector in Sector if sector not in uncovered)
+    gaps = ", ".join(uncovered)
+    print(
+        f"{label} {len(Sector) - len(uncovered)}/{len(Sector)} ({covered or 'none'}). Gaps {gaps or 'none'}"
+    )
+
+
+def _print_selection(selection: StationSelection, *, verbose: bool) -> None:
     print(
         "Station discovery · station measurements and availability are separate from weather at home"
     )
@@ -86,16 +117,20 @@ def _print_selection(selection: StationSelection) -> None:
     decisions = {
         item.candidate.station.identity: item.reason for item in selection.decisions
     }
-    selected_ids = {item.station.identity for item in selection.selected}
     for item in selection.selected:
-        _print_candidate(item, decisions[item.station.identity])
-    sectors = ", ".join(selection.uncovered_sectors)
-    print(
-        f"Uncovered sectors in the selected network (including manual selections) {sectors or 'none'}"
+        _print_candidate(item, decisions[item.station.identity], verbose=verbose)
+    _print_coverage("Geographic coverage", selection.uncovered_sectors)
+    _print_coverage(
+        "Confirmed recent measurement coverage", selection.recent_uncovered_sectors
     )
-    print(f"Automatic station minimum shortfall {selection.shortfall}")
+    if selection.shortfall:
+        print(f"Automatic station minimum shortfall {selection.shortfall}")
     for identity in selection.unknown_preferences:
         print(f"No matching station for manual preference {_station_label(identity)}")
+    if not verbose:
+        return
+
+    selected_ids = {item.station.identity for item in selection.selected}
     outside = 0
     print("Excluded candidates")
     for decision in selection.decisions:
@@ -105,7 +140,7 @@ def _print_selection(selection: StationSelection) -> None:
         if candidate.geography.distance_km <= radius or decision.reason.startswith(
             "manually excluded"
         ):
-            _print_candidate(candidate, decision.reason)
+            _print_candidate(candidate, decision.reason, verbose=True)
         else:
             outside += 1
     print(f"Other candidates outside the effective radius {outside}")
@@ -162,6 +197,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="PROVIDER:STATION_ID",
         help="exclude an exact provider-scoped identity (repeatable)",
     )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="show variable details and exclusion diagnostics",
+    )
     args = parser.parse_args(argv)
     try:
         policy = SelectionPolicy(
@@ -170,18 +210,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         maximum_age = timedelta(minutes=args.max_age_minutes)
         if maximum_age <= timedelta(0):
             raise ValueError("Maximum observation age must be positive.")
-    except (ValueError, OverflowError) as error:
-        print(f"Invalid selection options. {safe_label(str(error))}", file=sys.stderr)
+    except (ValueError, OverflowError):
+        print(
+            "Invalid selection options. Check radius, station counts and maximum age with --help.",
+            file=sys.stderr,
+        )
         return 2
 
     try:
         profile = load_home_profile(args.config)
-        if profile is None or profile.coordinates is None:
-            raise ConfigurationError(
-                "Station discovery requires manual home coordinates or a cached address resolution."
-            )
-    except ConfigurationError as error:
-        print(f"Configuration error. {safe_label(str(error))}", file=sys.stderr)
+    except ConfigurationError:
+        print(
+            "Cannot load the home profile. Check the configuration file path, permissions and TOML settings.",
+            file=sys.stderr,
+        )
+        return 2
+    if profile is None or profile.coordinates is None:
+        print(
+            "Station discovery requires manual home coordinates or a cached address resolution.",
+            file=sys.stderr,
+        )
         return 2
 
     stations: list[WeatherStation] = []
@@ -193,7 +241,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             available.append("KNMI EDR catalogue")
         except knmi_edr.KnmiConfigurationError:
             print(
-                f"KNMI catalogue unavailable. Check {knmi_edr.API_KEY_ENV}.",
+                "KNMI catalogue unavailable. Check your KNMI EDR credentials in the environment.",
                 file=sys.stderr,
             )
         except knmi_edr.KnmiProviderError:
@@ -234,7 +282,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             include=args.include,
             exclude=args.exclude,
             preferred_official_provider=knmi_edr.PROVIDER,
-        )
+        ),
+        verbose=args.verbose,
     )
     return 0
 

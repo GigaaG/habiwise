@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Refined geographic station selection to keep a local core, reserve an
+  official reference where eligible and expand to fill uncovered sectors
+  within the configured limits. Compact output separates geographic and
+  recent measurement coverage. Use `--verbose` for variable and exclusion
+  details. Discovery uses fixed credential and configuration diagnostics.
+  The maintainer verified combined KNMI EDR and WOW discovery on Windows (#41).
+
 - Added on-demand geographic station discovery and selection from the local
   Home Profile, with compass coverage, configurable radius, per-variable
   freshness and manual station preferences (#41).

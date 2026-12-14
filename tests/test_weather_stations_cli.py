@@ -29,12 +29,13 @@ def config(tmp_path: Path) -> Path:
     return path
 
 
-@pytest.mark.parametrize("knmi_fails", [False, True])
+@pytest.mark.parametrize(("knmi_fails", "verbose"), [(False, False), (True, True)])
 def test_combined_cli_uses_bounded_requests_and_sanitizes_output(
     config: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     knmi_fails: bool,
+    verbose: bool,
 ) -> None:
     monkeypatch.setenv(knmi_edr.API_KEY_ENV, TOKEN)
     official = WeatherStation(
@@ -49,6 +50,11 @@ def test_combined_cli_uses_bounded_requests_and_sanitizes_output(
         Coordinates(0.03, 0.066666),
         StationClassification.COMMUNITY,
     )
+    denied = WeatherStation(
+        StationIdentity(wow.PROVIDER, "denied"),
+        "Excluded fiction",
+        Coordinates(0.03, 0.02),
+    )
     seen = []
 
     def catalogue() -> tuple[WeatherStation, ...]:
@@ -59,10 +65,17 @@ def test_combined_cli_uses_bounded_requests_and_sanitizes_output(
 
     def snapshot() -> wow.WowSnapshot:
         seen.append("snapshot")
-        measurement = WeatherObservation(
-            community.identity, WeatherVariable.TEMPERATURE, 0, NOW, NOW
+        measurements = (
+            WeatherObservation(
+                community.identity, WeatherVariable.TEMPERATURE, 0, NOW, NOW
+            ),
+            WeatherObservation(
+                community.identity, WeatherVariable.PRECIPITATION, None, NOW, NOW
+            ),
         )
-        return wow.WowSnapshot(NOW, (community,), (measurement,), 1, 0, 0, 0, 0, 0, 0)
+        return wow.WowSnapshot(
+            NOW, (community, denied), measurements, 2, 0, 0, 0, 1, 0, 0
+        )
 
     def unexpected(*args: object, **kwargs: object) -> None:
         pytest.fail("Station discovery must not request individual measurements")
@@ -71,14 +84,24 @@ def test_combined_cli_uses_bounded_requests_and_sanitizes_output(
     monkeypatch.setattr(wow, "fetch_snapshot", snapshot)
     monkeypatch.setattr(knmi_edr, "fetch_observations", unexpected)
     monkeypatch.setattr(weather_stations_cli, "_utc_now", lambda: NOW)
-    assert weather_stations_cli.main([str(config), "--include", "WOW:absent"]) == 0
+    flags = ["--verbose"] if verbose else []
+    assert (
+        weather_stations_cli.main(
+            [str(config), "--include", "WOW:absent", "--exclude", "WOW:denied", *flags]
+        )
+        == 0
+    )
     assert seen == ["catalogue", "snapshot"]
     output, errors = capsys.readouterr()
     assert "Community [redacted]" in output
     assert "WOW:site-[redacted]\\n" in output
-    assert "temperature fresh" in output and "bucket start" in output
-    assert "Effective search radius 50 km" in output
-    assert "Uncovered sectors" in output
+    assert "recent 1, missing 1" in output
+    assert ("temperature fresh" in output and "bucket start" in output) == verbose
+    assert ("Excluded candidates" in output) == verbose
+    assert ("WOW:denied" in output and "manually excluded" in output) == verbose
+    assert "Effective search radius 15 km" in output
+    assert "Geographic coverage" in output
+    assert "Confirmed recent measurement coverage" in output
     assert "No matching station for manual preference WOW:absent" in output
     assert (
         "station measurements and availability are separate from weather at home"
@@ -91,7 +114,7 @@ def test_combined_cli_uses_bounded_requests_and_sanitizes_output(
     else:
         assert errors == ""
         assert "KNMI:fictional-edr" in output
-        assert "Current measurement availability and freshness unknown" in output
+        assert "recent 0, missing 0, availability unknown" in output
     for secret in (
         TOKEN,
         "\x1b",
@@ -183,3 +206,43 @@ def test_cached_home_and_wow_failure_allow_knmi_discovery(
     assert "Partial provider availability" in errors
     assert "KNMI:fictional" in output and "0.00 km undefined sector" in output
     assert "0.012345" not in output and "1234AB" not in output
+
+
+def test_configuration_errors_dont_echo_exception_details(
+    config: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from habiwise.startup import ConfigurationError
+
+    def reject(path: Path) -> None:
+        raise ConfigurationError(f"1234 AB at 0.012345 in {path} with {TOKEN}\x1b")
+
+    def unexpected() -> None:
+        pytest.fail("Configuration must be validated before network requests")
+
+    monkeypatch.setattr(weather_stations_cli, "load_home_profile", reject)
+    monkeypatch.setattr(knmi_edr, "list_stations", unexpected)
+    monkeypatch.setattr(wow, "fetch_snapshot", unexpected)
+    assert weather_stations_cli.main([str(config)]) == 2
+    assert capsys.readouterr().err == (
+        "Cannot load the home profile. Check the configuration file path, permissions and TOML settings.\n"
+    )
+
+
+def test_knmi_configuration_error_has_fixed_diagnostic(
+    config: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def reject() -> None:
+        raise knmi_edr.KnmiConfigurationError(TOKEN)
+
+    monkeypatch.setattr(knmi_edr, "list_stations", reject)
+    assert weather_stations_cli.main([str(config), "--provider", "knmi"]) == 1
+    _, errors = capsys.readouterr()
+    assert (
+        "KNMI catalogue unavailable. Check your KNMI EDR credentials in the environment."
+        in errors
+    )
+    assert TOKEN not in errors
