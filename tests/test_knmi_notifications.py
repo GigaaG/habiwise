@@ -1,16 +1,22 @@
 import json
+import sqlite3
 import ssl
 from collections.abc import Callable
+from contextlib import closing
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import Mock
 
 import paho.mqtt.client as mqtt
 import pytest
 from paho.mqtt.enums import CallbackAPIVersion
 
-from habiwise import knmi_edr
+from habiwise import knmi_edr, knmi_refresh
 from habiwise import knmi_notification_cli as cli
 from habiwise import knmi_notifications as knmi
+from habiwise.event_collection import ArchiveReceiver
+from habiwise.knmi_refresh import EVENT_POLICY
+from habiwise.observation_archive import ObservationArchive
 
 NOW = datetime(2026, 12, 15, 11, 0, tzinfo=UTC)
 CLIENT_ID = "e86cd308-e0f1-4489-a6b8-8a31c04f723a"
@@ -346,3 +352,249 @@ def test_live_requires_uuid_before_creating_transport(
         knmi.receive(knmi.SessionLimits(), client_id, TEST_KEY, Mock())
     assert "private" not in str(error.value)
     transport[1].assert_not_called()
+
+
+# Durable production session
+
+
+@pytest.fixture
+def durable(
+    transport: tuple[Mock, Mock], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Mock, ObservationArchive, list[str]]:
+    client, _ = transport
+    archive = ObservationArchive(tmp_path / "receipt.sqlite3")
+    archive.initialize()
+    log: list[str] = []
+
+    def ack(mid: int, qos: int) -> int:
+        summary = archive.collection_summary(knmi.SOURCE, NOW, EVENT_POLICY)
+        log.append(f"ack {mid} after {summary.events} events")
+        return mqtt.MQTT_ERR_SUCCESS
+
+    client.ack.side_effect = ack
+    edr = Mock(side_effect=AssertionError("Receipt must not use EDR."))
+    monkeypatch.setattr(knmi_edr, "fetch_observations", edr)
+    monkeypatch.setattr(knmi_edr, "fetch_ticks", edr)
+    monkeypatch.setattr(knmi_edr, "fetch_history", edr)
+    return client, archive, log
+
+
+def deliver(client: Mock, raw: bytes, mid: int, topic: str = knmi.TOPICS[0]) -> None:
+    client.on_message(
+        client,
+        None,
+        Mock(topic=topic, payload=raw, qos=1, dup=False, retain=False, mid=mid),
+    )
+
+
+def receiver(archive: ObservationArchive) -> ArchiveReceiver:
+    return ArchiveReceiver(
+        archive,
+        knmi.SOURCE,
+        knmi_refresh.scopes(["0-20000-0-06249"], ["ta", "ff"]),
+        EVENT_POLICY,
+        clock=lambda: NOW,
+    )
+
+
+def run_steps(client: Mock, steps: list[Callable[[], object]]) -> None:
+    def tick(timeout: float) -> int:
+        index = client.loop.call_count - 1
+        if index < len(steps):
+            steps[index]()
+        return mqtt.MQTT_ERR_SUCCESS
+
+    client.loop.side_effect = tick
+
+
+def test_durable_session_acknowledges_only_after_commit(
+    durable: tuple[Mock, ObservationArchive, list[str]],
+) -> None:
+    client, archive, log = durable
+    updated = json.dumps(event("updated", "202612151500") | {"id": "u"}).encode()
+    run_steps(
+        client,
+        [
+            lambda: connack(client),
+            lambda: suback(client, 1, 1),
+            lambda: deliver(client, payload("created", "202612151500"), 7),
+            lambda: deliver(client, payload("created", "202612151500"), 8),
+            lambda: deliver(client, updated, 9, knmi.TOPICS[1]),
+        ],
+    )
+    output: list[dict[str, object]] = []
+    knmi.collect(
+        knmi.SessionLimits(30, 3), CLIENT_ID, TEST_KEY, receiver(archive), output.append
+    )
+    assert [line["status"] for line in output] == [
+        "connected",
+        "subscribed",
+        "new",
+        "duplicate",
+        "new",
+        "message_limit",
+    ]
+    assert output[0]["session_present"] is False and output[1]["durable"] is True
+    assert (output[2]["new_work"], output[4]["merged_work"]) == (1, 1)
+    assert log == [
+        "ack 7 after 1 events",
+        "ack 8 after 1 events",
+        "ack 9 after 2 events",
+    ]
+    client.manual_ack_set.assert_called_once_with(True)
+    assert client.connect.call_args.kwargs["clean_start"] is False
+    properties = client.connect.call_args.kwargs["properties"]
+    assert properties.SessionExpiryInterval == 86_400
+    assert properties.ReceiveMaximum == 1
+    client.subscribe.assert_called_once_with([(topic, 1) for topic in knmi.TOPICS])
+    assert "fictional-event-1" not in repr(output) and "secret" not in repr(output)
+    assert archive.notification_session(knmi.SOURCE, NOW)[1] is True
+
+
+def test_resumed_session_skips_subscription_and_keeps_queued_delivery(
+    durable: tuple[Mock, ObservationArchive, list[str]],
+) -> None:
+    client, archive, log = durable
+    archive.notification_session(knmi.SOURCE, NOW)
+    archive.record_subscription(knmi.SOURCE, NOW)
+
+    def resume() -> None:
+        client.on_connect(client, None, mqtt.ConnectFlags(True), Mock(value=0), None)
+        deliver(client, payload(), 3)
+
+    run_steps(client, [resume])
+    output: list[dict[str, object]] = []
+    knmi.collect(
+        knmi.SessionLimits(30, 1), CLIENT_ID, TEST_KEY, receiver(archive), output.append
+    )
+    assert [line["status"] for line in output] == [
+        "connected",
+        "resumed",
+        "new",
+        "message_limit",
+    ]
+    client.subscribe.assert_not_called()
+    assert log == ["ack 3 after 1 events"]
+
+
+def test_lost_broker_session_subscribes_again(
+    durable: tuple[Mock, ObservationArchive, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, archive, _ = durable
+    archive.notification_session(knmi.SOURCE, NOW)
+    archive.record_subscription(knmi.SOURCE, NOW)
+    run_steps(client, [lambda: connack(client), lambda: suback(client, 1, 0)])
+    output: list[dict[str, object]] = []
+    seconds = 0.0
+    monkeypatch.setattr(knmi, "monotonic", lambda: seconds)
+    original = client.loop.side_effect
+
+    def tick(timeout: float) -> int:
+        nonlocal seconds
+        seconds += timeout
+        return int(original(timeout))
+
+    client.loop.side_effect = tick
+    knmi.collect(
+        knmi.SessionLimits(3, 1), CLIENT_ID, TEST_KEY, receiver(archive), output.append
+    )
+    assert output[1] == {
+        "status": "subscribed",
+        "granted_qos": dict(zip(knmi.TOPICS, (1, 0), strict=True)),
+        "durable": False,
+    }
+    assert output[-1]["status"] == "timed_out"
+
+
+@pytest.mark.parametrize("failure", ["persist", "reject", "ack"])
+def test_local_failure_stops_without_acknowledging(
+    durable: tuple[Mock, ObservationArchive, list[str]], failure: str
+) -> None:
+    client, archive, log = durable
+    with closing(sqlite3.connect(archive.path)) as db, db:
+        target = (
+            "ON notification_events"
+            if failure != "reject"
+            else "OF rejected ON notification_sessions"
+        )
+        db.execute(
+            f"""CREATE TRIGGER reject_write BEFORE UPDATE {target}
+                BEGIN SELECT RAISE(ABORT, 'private disk failure'); END"""
+        )
+        if failure == "persist":
+            db.execute(
+                """CREATE TRIGGER reject_insert BEFORE INSERT ON notification_events
+                   BEGIN SELECT RAISE(ABORT, 'private disk failure'); END"""
+            )
+    if failure == "ack":
+        client.ack.side_effect = lambda mid, qos: mqtt.MQTT_ERR_NO_CONN
+    raw = b"invalid" if failure == "reject" else payload()
+    run_steps(
+        client,
+        [
+            lambda: connack(client),
+            lambda: suback(client, 1, 1),
+            lambda: deliver(client, raw, 5),
+        ],
+    )
+    output: list[dict[str, object]] = []
+    with pytest.raises(knmi.NotificationError) as error:
+        knmi.collect(
+            knmi.SessionLimits(30, 3),
+            CLIENT_ID,
+            TEST_KEY,
+            receiver(archive),
+            output.append,
+        )
+    assert "private" not in str(error.value)
+    client.disconnect.assert_called_once()
+    summary = archive.collection_summary(knmi.SOURCE, NOW, EVENT_POLICY)
+    if failure == "ack":
+        assert "acknowledgement" in str(error.value) and summary.events == 1
+    else:
+        assert isinstance(error.value, knmi.ReceiptError)
+        assert "not acknowledged" in str(error.value)
+        assert log == [] and summary.events == 0
+
+
+def test_malformed_delivery_is_counted_and_acknowledged(
+    durable: tuple[Mock, ObservationArchive, list[str]],
+) -> None:
+    client, archive, log = durable
+    run_steps(
+        client,
+        [
+            lambda: connack(client),
+            lambda: suback(client, 1, 1),
+            lambda: deliver(client, b'{"a":1}', 4),
+        ],
+    )
+    output: list[dict[str, object]] = []
+    knmi.collect(
+        knmi.SessionLimits(30, 1), CLIENT_ID, TEST_KEY, receiver(archive), output.append
+    )
+    assert output[2]["status"] == "rejected" and "a" not in output[2]
+    assert log == ["ack 4 after 0 events"]
+    summary = archive.collection_summary(knmi.SOURCE, NOW, EVENT_POLICY)
+    assert summary.session is not None and summary.session.rejected == 1
+
+
+def test_message_limit_leaves_later_deliveries_unacknowledged(
+    durable: tuple[Mock, ObservationArchive, list[str]],
+) -> None:
+    client, archive, log = durable
+
+    def burst() -> None:
+        deliver(client, payload(stamp="202612151450"), 1)
+        deliver(
+            client, payload(stamp="202612151500").replace(b"event-1", b"event-2"), 2
+        )
+
+    run_steps(client, [lambda: connack(client), lambda: suback(client, 1, 1), burst])
+    output: list[dict[str, object]] = []
+    knmi.collect(
+        knmi.SessionLimits(30, 1), CLIENT_ID, TEST_KEY, receiver(archive), output.append
+    )
+    assert output[-1] == {"status": "message_limit", "received": 1}
+    assert log == ["ack 1 after 1 events"]

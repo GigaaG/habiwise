@@ -8,10 +8,27 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TypedDict, cast
+from uuid import uuid4
 
+from habiwise.event_collection import (
+    Claim,
+    ClaimResult,
+    CollectionPolicy,
+    CollectionSummary,
+    ProviderEvent,
+    Receipt,
+    SessionInfo,
+    TickAcquisition,
+    WorkItem,
+    WorkOutcome,
+    choose,
+    next_due,
+    plan_groups,
+)
 from habiwise.home import Coordinates
 from habiwise.provider_refresh import (
     Acquisition,
+    AcquisitionFailure,
     GateStatus,
     LocalReading,
     RefreshCompletion,
@@ -23,6 +40,7 @@ from habiwise.provider_refresh import (
     SourceGate,
     gate_status,
     plan,
+    source_failure,
 )
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
@@ -201,6 +219,72 @@ _SCHEMA = (
         failures INTEGER NOT NULL,
         PRIMARY KEY (source, station_id, parameters)
     ) WITHOUT ROWID
+    """,
+    """
+    CREATE TABLE notification_sessions (
+        source TEXT PRIMARY KEY,
+        client_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        connected_at TEXT,
+        session_present INTEGER,
+        subscribed_at TEXT,
+        rejected INTEGER NOT NULL DEFAULT 0
+    ) WITHOUT ROWID
+    """,
+    """
+    CREATE TABLE notification_events (
+        id INTEGER PRIMARY KEY,
+        source TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        filename TEXT NOT NULL,
+        interval_start TEXT NOT NULL,
+        valid_at TEXT NOT NULL,
+        event_time TEXT,
+        received_at TEXT NOT NULL,
+        last_delivery_at TEXT NOT NULL,
+        deliveries INTEGER NOT NULL DEFAULT 1,
+        conflicts INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (source, fingerprint)
+    )
+    """,
+    """
+    CREATE TABLE notification_work (
+        id INTEGER PRIMARY KEY,
+        source TEXT NOT NULL,
+        station_id TEXT NOT NULL,
+        parameters TEXT NOT NULL,
+        valid_at TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'completed', 'incomplete')),
+        motivation TEXT NOT NULL CHECK (motivation IN ('publication', 'correction')),
+        generation INTEGER NOT NULL CHECK (generation >= 1),
+        settled_generation INTEGER NOT NULL CHECK (settled_generation <= generation),
+        created_at TEXT NOT NULL,
+        pending_since TEXT NOT NULL,
+        due_at TEXT NOT NULL,
+        attempts INTEGER NOT NULL CHECK (attempts >= 0),
+        result TEXT,
+        claimed_at TEXT,
+        claimed_generation INTEGER,
+        claim_expires TEXT,
+        finished_at TEXT,
+        UNIQUE (source, station_id, parameters, valid_at)
+    )
+    """,
+    """
+    CREATE INDEX notification_work_pending ON notification_work (due_at)
+    WHERE state = 'pending'
+    """,
+    """
+    CREATE TABLE notification_event_work (
+        event_id INTEGER NOT NULL REFERENCES notification_events(id) ON DELETE CASCADE,
+        work_id INTEGER NOT NULL REFERENCES notification_work(id),
+        generation INTEGER NOT NULL,
+        PRIMARY KEY (event_id, work_id)
+    ) WITHOUT ROWID
+    """,
+    """
+    CREATE INDEX notification_event_work_by_work ON notification_event_work (work_id)
     """,
 )
 
@@ -560,7 +644,9 @@ def _check_schema(connection: sqlite3.Connection, *, create: bool) -> None:
                AND EXISTS (SELECT 1 FROM pragma_table_info('observations')
                            WHERE name = 'source_uuid')
                AND (SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table'
-                    AND name IN ('refresh_sources', 'refresh_scopes')) = 2
+                    AND name IN ('refresh_sources', 'refresh_scopes',
+                                 'notification_sessions', 'notification_events',
+                                 'notification_work', 'notification_event_work')) = 6
         """).fetchone()[0]
         if not current:
             raise ArchiveError(
@@ -1090,6 +1176,562 @@ class ObservationArchive:
             rows = db.execute(query, params)
             return [_decode_observation(row, station) for row in rows]
 
+    def notification_session(
+        self, source: str, now: datetime, *, connected: bool | None = None
+    ) -> tuple[str, bool]:
+        """Return the per-archive client ID and whether a subscription is recorded.
+
+        The ID is created on first use. A connection without a broker session
+        clears the recorded subscription, so the receiver subscribes again.
+        """
+        with self._connect(write=True) as db:
+            stamp = _timestamp(now)
+            db.execute(
+                """
+                INSERT INTO notification_sessions(source, client_id, created_at)
+                VALUES (?, ?, ?) ON CONFLICT DO NOTHING
+                """,
+                (source, str(uuid4()), stamp),
+            )
+            if connected is not None:
+                db.execute(
+                    """
+                    UPDATE notification_sessions SET connected_at = ?,
+                        session_present = ?,
+                        subscribed_at = CASE WHEN ? THEN subscribed_at END
+                    WHERE source = ?
+                    """,
+                    (stamp, connected, connected, source),
+                )
+            row = db.execute(
+                "SELECT client_id, subscribed_at FROM notification_sessions WHERE source = ?",
+                (source,),
+            ).fetchone()
+            return row["client_id"], row["subscribed_at"] is not None
+
+    def record_subscription(self, source: str, now: datetime) -> None:
+        with self._connect(write=True) as db:
+            db.execute(
+                "UPDATE notification_sessions SET subscribed_at = ? WHERE source = ?",
+                (_timestamp(now), source),
+            )
+
+    def record_rejection(self, source: str, now: datetime) -> None:
+        """Count a malformed delivery durably without storing its payload."""
+        with self._connect(write=True) as db:
+            db.execute(
+                """
+                INSERT INTO notification_sessions(source, client_id, created_at, rejected)
+                VALUES (?, ?, ?, 1)
+                ON CONFLICT (source) DO UPDATE SET rejected = rejected + 1
+                """,
+                (source, str(uuid4()), _timestamp(now)),
+            )
+
+    def record_event(
+        self,
+        event: ProviderEvent,
+        received_at: datetime,
+        scopes: Sequence[RefreshScope],
+        policy: CollectionPolicy,
+    ) -> Receipt:
+        """Commit one event and its work in a short transaction before acknowledgement.
+
+        A repeated identity with identical content counts as a duplicate delivery.
+        A repeated identity with different content keeps the original and counts a
+        conflict. Neither creates work.
+        """
+        received = _timestamp(received_at)
+        content = (
+            event.event_type,
+            event.filename,
+            _timestamp(event.interval_start),
+            _timestamp(event.valid_at),
+            _optional_timestamp_key(event.event_time),
+        )
+        with self._connect(write=True) as db:
+            existing = db.execute(
+                """
+                SELECT id, event_type, filename, interval_start, valid_at, event_time
+                FROM notification_events WHERE source = ? AND fingerprint = ?
+                """,
+                (event.source, event.fingerprint),
+            ).fetchone()
+            if existing is not None:
+                same = tuple(existing)[1:] == content
+                db.execute(
+                    """
+                    UPDATE notification_events SET deliveries = deliveries + ?,
+                        conflicts = conflicts + ?,
+                        last_delivery_at = MAX(last_delivery_at, ?)
+                    WHERE id = ?
+                    """,
+                    (int(same), int(not same), received, existing["id"]),
+                )
+                return Receipt("duplicate" if same else "conflict")
+            (pending,) = db.execute(
+                "SELECT COUNT(*) FROM notification_work WHERE state = 'pending'"
+            ).fetchone()
+            if pending + len(scopes) > policy.max_pending_work:
+                raise ArchiveError(
+                    "The pending work limit is reached. Process pending work "
+                    "before receiving more notifications."
+                )
+            (event_id,) = db.execute(
+                """
+                INSERT INTO notification_events(
+                    source, fingerprint, event_type, filename, interval_start,
+                    valid_at, event_time, received_at, last_delivery_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                """,
+                (event.source, event.fingerprint, *content, received, received),
+            ).fetchone()
+            counts = {"new": 0, "reactivated": 0, "merged": 0}
+            deadline = _timestamp(received_at + policy.coalesce)
+            for scope in scopes:
+                kind, work_id, generation = _record_work(
+                    db, scope, event, received, deadline
+                )
+                counts[kind] += 1
+                db.execute(
+                    "INSERT INTO notification_event_work VALUES (?, ?, ?)",
+                    (event_id, work_id, generation),
+                )
+            return Receipt(
+                "new", counts["new"], counts["reactivated"], counts["merged"]
+            )
+
+    def claim_work(
+        self,
+        now: datetime,
+        policy: CollectionPolicy,
+        gate_policy: RefreshPolicy,
+        *,
+        oldest: bool,
+    ) -> ClaimResult:
+        """Atomically select the next group, claim the source gate and fence its rows."""
+        with self._connect(write=True) as db:
+            items = _pending_work(db, policy.max_pending_work)
+            group = choose(plan_groups(items, now, policy), oldest=oldest)
+            due = next_due(items, now)
+            if group is None:
+                return ClaimResult("idle", next_due=due)
+            source = group.items[0].source
+            gate = _claim_source(db, source, now, gate_policy)
+            if not gate.reserved:
+                return ClaimResult(gate.decision, gate=gate, next_due=due)
+            stamp = _timestamp(now)
+            db.executemany(
+                """
+                UPDATE notification_work SET claimed_at = ?,
+                    claimed_generation = generation, claim_expires = ?
+                WHERE id = ? AND state = 'pending'
+                """,
+                (
+                    (stamp, _timestamp(now + gate_policy.reservation_time), item.id)
+                    for item in group.items
+                ),
+            )
+            return ClaimResult(
+                "reserved", Claim(source, now, group, gate), gate, next_due=due
+            )
+
+    def finish_work(
+        self,
+        claim: Claim,
+        now: datetime,
+        policy: CollectionPolicy,
+        acquisition: TickAcquisition,
+        assessment: dict[datetime, str],
+    ) -> WorkOutcome:
+        """Commit observations, provenance, work outcome and gate release together."""
+        group = claim.group
+        try:
+            with self._connect(write=True) as db:
+                _release_source(
+                    db,
+                    claim.source,
+                    claim.attempted_at,
+                    RefreshCompletion(
+                        "stored", "ok", response_at=acquisition.retrieved_at
+                    ),
+                )
+                rows = _fence_work(db, claim)
+                chunk = HistoricalChunk(
+                    acquisition.dataset,
+                    acquisition.dataset_version,
+                    acquisition.station,
+                    group.first,
+                    group.last + policy.reporting_step,
+                    group.parameters,
+                )
+                if acquisition.station.station_id != group.station_id:
+                    raise ArchiveError("The response is outside the claimed work.")
+                _import_chunk(
+                    db,
+                    chunk,
+                    acquisition.observations,
+                    acquired_at=acquisition.retrieved_at,
+                    published_at=None,
+                    fingerprint=None,
+                    imported_at=now,
+                    metadata=None,
+                    refresh=True,
+                )
+                ticks = _settle_work(db, claim, rows, now, policy, assessment, "stored")
+                return _outcome(claim, "stored", ticks)
+        except _Superseded:
+            return _outcome(claim, "superseded", {})
+        except ArchiveError:
+            pass
+        try:
+            with self._connect(write=True) as db:
+                _release_source(
+                    db,
+                    claim.source,
+                    claim.attempted_at,
+                    RefreshCompletion(
+                        "archive-error", "ok", response_at=acquisition.retrieved_at
+                    ),
+                )
+                rows = _fence_work(db, claim)
+                failed = dict.fromkeys(assessment, "archive-error")
+                ticks = _settle_work(
+                    db, claim, rows, now, policy, failed, "archive-error"
+                )
+                return _outcome(claim, "archive-error", ticks)
+        except _Superseded:
+            return _outcome(claim, "superseded", {})
+
+    def fail_work(
+        self,
+        claim: Claim,
+        now: datetime,
+        policy: CollectionPolicy,
+        gate_policy: RefreshPolicy,
+        failure: AcquisitionFailure,
+    ) -> WorkOutcome:
+        """Record a provider failure: shared source backoff and bounded work retry."""
+        completion = (
+            source_failure(failure, claim.gate.gate.failures, now, gate_policy)
+            if failure.source_wide
+            else RefreshCompletion(failure.reason, "failed")
+        )
+        try:
+            with self._connect(write=True) as db:
+                _release_source(db, claim.source, claim.attempted_at, completion)
+                rows = _fence_work(db, claim)
+                failed = {item.valid_at: failure.reason for item in claim.group.items}
+                ticks = _settle_work(
+                    db, claim, rows, now, policy, failed, failure.reason
+                )
+                return _outcome(claim, failure.reason, ticks)
+        except _Superseded:
+            return _outcome(claim, "superseded", {})
+
+    def prune_notifications(self, now: datetime, policy: CollectionPolicy) -> int:
+        """Delete settled event identities and finished work beyond retention or bound.
+
+        Events with unsettled work and pending work are never pruned.
+        """
+        with self._connect(write=True) as db:
+            return _prune(db, now, policy)
+
+    def pending_work(self, limit: int) -> list[WorkItem]:
+        """Read pending work by due time without changing the archive."""
+        with self._connect() as db:
+            return _pending_work(db, limit)
+
+    def recent_work(self, limit: int) -> list[WorkItem]:
+        """Read the most recently finished work for status reports."""
+        with self._connect() as db:
+            rows = db.execute(
+                """
+                SELECT * FROM notification_work WHERE state <> 'pending'
+                ORDER BY finished_at DESC, id DESC LIMIT ?
+                """,
+                (limit,),
+            )
+            return [_work_item(row) for row in rows]
+
+    def collection_summary(
+        self, source: str, now: datetime, policy: CollectionPolicy
+    ) -> CollectionSummary:
+        """Count events and work offline in one read snapshot."""
+        stamp = _timestamp(now)
+        with self._connect() as db:
+            events = db.execute(
+                f"""
+                SELECT COUNT(*) AS events, COALESCE(SUM(deliveries), 0) AS deliveries,
+                       COALESCE(SUM(conflicts), 0) AS conflicts,
+                       COALESCE(SUM(NOT {_SETTLED}), 0) AS pending
+                FROM notification_events AS e
+                """
+            ).fetchone()
+            work = dict(
+                db.execute(
+                    """
+                    SELECT CASE
+                        WHEN state <> 'pending' THEN state
+                        WHEN claim_expires > :now THEN 'in-progress'
+                        WHEN valid_at > :now THEN 'future'
+                        WHEN due_at > :now THEN
+                            CASE WHEN attempts = 0 THEN 'coalescing' ELSE 'retry-wait' END
+                        WHEN claim_expires IS NOT NULL THEN 'interrupted'
+                        ELSE 'eligible' END AS condition, COUNT(*)
+                    FROM notification_work GROUP BY condition
+                    """,
+                    {"now": stamp},
+                ).fetchall()
+            )
+            due = next_due(_pending_work(db, policy.max_pending_work), now)
+            session = db.execute(
+                "SELECT * FROM notification_sessions WHERE source = ?", (source,)
+            ).fetchone()
+            return CollectionSummary(
+                events["events"],
+                events["pending"],
+                events["deliveries"],
+                events["conflicts"],
+                work,
+                due,
+                len(_prunable_events(db, now, policy, policy.max_retained_events)),
+                SessionInfo(
+                    datetime.fromisoformat(session["created_at"]),
+                    _optional_timestamp(session["connected_at"]),
+                    None
+                    if session["session_present"] is None
+                    else bool(session["session_present"]),
+                    _optional_timestamp(session["subscribed_at"]),
+                    session["rejected"],
+                )
+                if session is not None
+                else None,
+            )
+
+
+class _Superseded(ArchiveError):
+    """A later claim took over the reservation, so this attempt cannot publish."""
+
+
+# An event is settled when every work item it created has reached a terminal
+# outcome for the generation the event contributed.
+_SETTLED = """NOT EXISTS (
+    SELECT 1 FROM notification_event_work AS l
+    JOIN notification_work AS w ON w.id = l.work_id
+    WHERE l.event_id = e.id AND l.generation > w.settled_generation
+)"""
+
+
+def _record_work(
+    db: sqlite3.Connection,
+    scope: RefreshScope,
+    event: ProviderEvent,
+    received: str,
+    deadline: str,
+) -> tuple[str, int, int]:
+    key = (*_refresh_key(scope), _timestamp(event.valid_at))
+    row = db.execute(
+        """
+        SELECT id, state, generation, claim_expires FROM notification_work
+        WHERE source = ? AND station_id = ? AND parameters = ? AND valid_at = ?
+        """,
+        key,
+    ).fetchone()
+    if row is None:
+        (work_id,) = db.execute(
+            """
+            INSERT INTO notification_work(
+                source, station_id, parameters, valid_at, state, motivation,
+                generation, settled_generation, created_at, pending_since, due_at, attempts
+            ) VALUES (?, ?, ?, ?, 'pending', ?, 1, 0, ?, ?, ?, 0) RETURNING id
+            """,
+            (*key, event.motivation, received, received, deadline),
+        ).fetchone()
+        return "new", work_id, 1
+    if row["state"] == "pending":
+        # Keep the original coalescing deadline. An event during an active claim
+        # starts its own deadline after that acquisition instead.
+        claimed = row["claim_expires"] is not None and row["claim_expires"] > received
+        db.execute(
+            """
+            UPDATE notification_work SET generation = generation + 1,
+                motivation = CASE WHEN ? = 'publication' THEN ? ELSE motivation END,
+                due_at = CASE WHEN ? THEN ? ELSE MIN(due_at, ?) END,
+                attempts = CASE WHEN ? THEN attempts ELSE 0 END
+            WHERE id = ?
+            """,
+            (
+                event.motivation,
+                event.motivation,
+                claimed,
+                deadline,
+                deadline,
+                claimed,
+                row["id"],
+            ),
+        )
+        return "merged", row["id"], row["generation"] + 1
+    db.execute(
+        """
+        UPDATE notification_work SET state = 'pending', generation = generation + 1,
+            motivation = ?, pending_since = ?, due_at = ?, attempts = 0,
+            finished_at = NULL
+        WHERE id = ?
+        """,
+        (event.motivation, received, deadline, row["id"]),
+    )
+    return "reactivated", row["id"], row["generation"] + 1
+
+
+def _work_item(row: sqlite3.Row) -> WorkItem:
+    return WorkItem(
+        row["id"],
+        row["source"],
+        row["station_id"],
+        tuple(json.loads(row["parameters"])),
+        datetime.fromisoformat(row["valid_at"]),
+        row["state"],
+        row["motivation"],
+        row["generation"],
+        row["settled_generation"],
+        datetime.fromisoformat(row["pending_since"]),
+        datetime.fromisoformat(row["due_at"]),
+        row["attempts"],
+        row["result"],
+        _optional_timestamp(row["claim_expires"]),
+        _optional_timestamp(row["finished_at"]),
+    )
+
+
+def _pending_work(db: sqlite3.Connection, limit: int) -> list[WorkItem]:
+    rows = db.execute(
+        "SELECT * FROM notification_work WHERE state = 'pending' ORDER BY due_at LIMIT ?",
+        (limit,),
+    )
+    return [_work_item(row) for row in rows]
+
+
+def _fence_work(db: sqlite3.Connection, claim: Claim) -> dict[int, sqlite3.Row]:
+    stamp = _timestamp(claim.attempted_at)
+    rows = {}
+    for item in claim.group.items:
+        row = db.execute(
+            """
+            SELECT id, generation, claimed_generation, attempts FROM notification_work
+            WHERE id = ? AND state = 'pending' AND claimed_at = ?
+            """,
+            (item.id, stamp),
+        ).fetchone()
+        if row is None:
+            raise _Superseded("The work reservation was superseded.")
+        rows[item.id] = row
+    return rows
+
+
+def _settle_work(
+    db: sqlite3.Connection,
+    claim: Claim,
+    rows: dict[int, sqlite3.Row],
+    now: datetime,
+    policy: CollectionPolicy,
+    assessment: dict[datetime, str],
+    result: str,
+) -> dict[str, int]:
+    """Apply tick outcomes. A newer generation keeps its item pending."""
+    counts: dict[str, int] = {}
+    stamp = _timestamp(now)
+    for item in claim.group.items:
+        row = rows[item.id]
+        claimed = row["claimed_generation"]
+        advanced = row["generation"] != claimed
+        tick = assessment[item.valid_at]
+        processed = tick in ("complete", "partial")
+        attempts = 0 if advanced else row["attempts"] + (not processed)
+        if advanced:
+            state, label, due = "pending", "updated", None
+        elif processed:
+            state, label, due = "completed", tick, None
+        elif attempts >= policy.max_attempts:
+            state, label, due = "incomplete", "incomplete", None
+        else:
+            state, label = "pending", "retry"
+            due = _timestamp(now + policy.retry_delay(attempts))
+        settled = claimed if processed or state == "incomplete" else None
+        db.execute(
+            """
+            UPDATE notification_work SET state = ?, attempts = ?, result = ?,
+                due_at = COALESCE(?, due_at),
+                settled_generation = MAX(settled_generation, COALESCE(?, 0)),
+                finished_at = CASE WHEN ? = 'pending' THEN NULL ELSE ? END,
+                claimed_at = NULL, claimed_generation = NULL, claim_expires = NULL
+            WHERE id = ?
+            """,
+            (state, attempts, tick, due, settled, state, stamp, item.id),
+        )
+        counts[label] = counts.get(label, 0) + 1
+    return counts
+
+
+def _outcome(claim: Claim, result: str, ticks: dict[str, int]) -> WorkOutcome:
+    group = claim.group
+    return WorkOutcome(
+        group.station_id, group.first, group.last, group.priority, result, ticks
+    )
+
+
+def _prunable_events(
+    db: sqlite3.Connection, now: datetime, policy: CollectionPolicy, limit: int
+) -> list[int]:
+    cutoff = _timestamp(now - policy.retention)
+    expired = [
+        row[0]
+        for row in db.execute(
+            f"""
+            SELECT e.id FROM notification_events AS e
+            WHERE e.received_at < ? AND {_SETTLED}
+            ORDER BY e.received_at, e.id LIMIT ?
+            """,
+            (cutoff, limit),
+        )
+    ]
+    (total,) = db.execute("SELECT COUNT(*) FROM notification_events").fetchone()
+    excess = total - len(expired) - policy.max_retained_events
+    if excess > 0 and len(expired) < limit:
+        expired += [
+            row[0]
+            for row in db.execute(
+                f"""
+                SELECT e.id FROM notification_events AS e
+                WHERE e.received_at >= ? AND {_SETTLED}
+                ORDER BY e.received_at, e.id LIMIT ?
+                """,
+                (cutoff, min(excess, limit - len(expired))),
+            )
+        ]
+    return expired
+
+
+def _prune(db: sqlite3.Connection, now: datetime, policy: CollectionPolicy) -> int:
+    events = _prunable_events(db, now, policy, policy.prune_batch)
+    db.executemany(
+        "DELETE FROM notification_events WHERE id = ?", ((key,) for key in events)
+    )
+    work = db.execute(
+        """
+        DELETE FROM notification_work WHERE id IN (
+            SELECT id FROM notification_work AS w
+            WHERE state <> 'pending' AND finished_at < ?
+                AND NOT EXISTS (
+                    SELECT 1 FROM notification_event_work WHERE work_id = w.id
+                )
+            LIMIT ?
+        )
+        """,
+        (_timestamp(now - policy.retention), policy.prune_batch),
+    ).rowcount
+    return len(events) + work
+
 
 def _refresh_key(scope: RefreshScope) -> tuple[str, str, str]:
     return scope.source, scope.station.station_id, _json(scope.parameters)
@@ -1230,7 +1872,7 @@ def _release_source(
         ),
     )
     if update.rowcount != 1:
-        raise ArchiveError("The request reservation was superseded.")
+        raise _Superseded("The request reservation was superseded.")
 
 
 def _record_refresh_observations(

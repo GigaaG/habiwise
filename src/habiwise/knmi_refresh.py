@@ -1,10 +1,16 @@
-"""Refresh selection, acquisition and policy for the KNMI ten-minute collection."""
+"""Selection, acquisition and policy for the KNMI ten-minute collection.
+
+The regular refresh, event-driven work and managed historical imports share
+`SOURCE` as their request gate key and `POLICY` for source spacing, Retry-After,
+backoff and reservation timing.
+"""
 
 import os
 from collections.abc import Sequence
 from datetime import timedelta
 
 from habiwise import knmi_edr
+from habiwise.event_collection import Claim, CollectionPolicy, TickAcquisition
 from habiwise.provider_refresh import (
     Acquisition,
     AcquisitionFailure,
@@ -12,7 +18,11 @@ from habiwise.provider_refresh import (
     RefreshScope,
 )
 from habiwise.weather import WeatherVariable
-from habiwise.weather_observations import StationIdentity, WeatherStation
+from habiwise.weather_observations import (
+    ObservedVariable,
+    StationIdentity,
+    WeatherStation,
+)
 
 SOURCE = f"KNMI EDR v1/{knmi_edr.COLLECTION}/{knmi_edr.DATASET_VERSION}"
 PARAMETERS = {
@@ -32,6 +42,24 @@ POLICY = RefreshPolicy(
     initial_backoff=timedelta(minutes=10),
     maximum_backoff=timedelta(hours=1),
     reservation_time=timedelta(minutes=2),
+)
+# Engineering defaults for event-driven work. The 60-second coalescing window
+# follows the update observed about 30 seconds after creation. Retry delays are
+# not measured EDR publication latencies.
+EVENT_POLICY = CollectionPolicy(
+    coalesce=timedelta(seconds=60),
+    reporting_step=knmi_edr.HISTORY_STEP,
+    max_ticks=knmi_edr.HISTORY_WINDOW // knmi_edr.HISTORY_STEP,
+    request_budget=3,
+    initial_retry=timedelta(minutes=10),
+    maximum_retry=timedelta(hours=1),
+    max_attempts=5,
+    current_horizon=timedelta(hours=1),
+    recent_horizon=timedelta(hours=24),
+    retention=timedelta(days=8),
+    max_retained_events=10_000,
+    max_pending_work=5_000,
+    prune_batch=1_000,
 )
 
 
@@ -107,3 +135,28 @@ def acquire(scope: RefreshScope) -> Acquisition:
         else None
     )
     return Acquisition(result.retrieved_at, station, result.observations)
+
+
+def variables(parameters: Sequence[str]) -> tuple[ObservedVariable, ...]:
+    return tuple(PARAMETERS[name] for name in parameters)
+
+
+def acquire_ticks(claim: Claim) -> TickAcquisition:
+    """Request the claimed adjacent ticks for one station in one location query."""
+    group = claim.group
+    try:
+        result = knmi_edr.fetch_ticks(
+            group.station_id, group.first, group.last, parameters=group.parameters
+        )
+    except knmi_edr.KnmiProviderError as error:
+        raise provider_failure(error) from None
+    except knmi_edr.KnmiConfigurationError:
+        raise AcquisitionFailure("invalid-request") from None
+    return TickAcquisition(
+        result.station,
+        knmi_edr.COLLECTION,
+        knmi_edr.DATASET_VERSION,
+        result.retrieved_at,
+        result.observations,
+        frozenset(result.reported),
+    )
