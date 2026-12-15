@@ -34,6 +34,10 @@ from habiwise.weather_observations import (
 
 PROVIDER = "KNMI"
 COLLECTION = "10-minute-in-situ-meteorological-observations"
+DATASET_VERSION = "1.0"
+HISTORY_START = datetime(2012, 1, 1, tzinfo=UTC)
+HISTORY_STEP = timedelta(minutes=10)
+HISTORY_WINDOW = timedelta(hours=12)
 API_KEY_ENV = "HABIWISE_KNMI_EDR_API_KEY"
 DEFAULT_HOURS = 2
 MAX_HOURS = 24
@@ -96,6 +100,10 @@ SUPPORTED_PARAMETERS = tuple(_PARAMETER_VARIABLES)
 class KnmiProviderError(ValueError):
     """KNMI EDR could not return a usable response."""
 
+    def __init__(self, message: str, *, retry_notice: str = "") -> None:
+        super().__init__(message)
+        self.retry_notice = retry_notice
+
 
 class KnmiConfigurationError(ValueError):
     """A local KNMI EDR setting or argument is invalid."""
@@ -121,6 +129,7 @@ class StationObservations:
     retrieved_at: datetime
     observations: tuple[WeatherObservation, ...]
     unavailable_parameters: tuple[str, ...]
+    reported_times: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,17 +145,27 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def _request(path: str, accept: str) -> tuple[dict[str, object], datetime]:
+def configured_api_key() -> str:
     key = os.environ.get(API_KEY_ENV)
     if not key:
         raise KnmiConfigurationError(f"Set the {API_KEY_ENV} environment variable.")
     if any(not 33 <= ord(char) <= 126 for char in key):
         raise KnmiConfigurationError(f"{API_KEY_ENV} contains invalid characters.")
+    return key
+
+
+def _request(path: str, accept: str) -> tuple[dict[str, object], datetime]:
+    key = configured_api_key()
     request = Request(
         f"{_ENDPOINT}{path}", headers={"Accept": accept, "Authorization": key}
     )
     try:
         with _OPENER.open(request, timeout=_TIMEOUT) as response:
+            partial = getattr(response, "status", 200) == 206
+            headers = getattr(response, "headers", None)
+            length = headers.get("Content-Length") if headers is not None else None
+            if headers is not None and headers.get("Content-Range") is not None:
+                partial = True
             body = response.read(_MAX_BYTES + 1)
     except HTTPError as error:
         error.close()
@@ -167,8 +186,14 @@ def _request(path: str, accept: str) -> tuple[dict[str, object], datetime]:
         elif error.code == 400:
             message = "KNMI rejected the query. Check the station ID and parameters."
         else:
-            message = "KNMI EDR is unavailable."
-        raise KnmiProviderError(message.replace(key, "[redacted]")) from None
+            message = "KNMI EDR is unavailable." + (retry if error.code >= 500 else "")
+        notice = ""
+        if error.code in (403, 429) or 500 <= error.code < 600:
+            notice = retry or " Wait before retrying."
+        raise KnmiProviderError(
+            message.replace(key, "[redacted]"),
+            retry_notice=notice.replace(key, "[redacted]"),
+        ) from None
     except TimeoutError:
         raise KnmiProviderError("The KNMI EDR request timed out.") from None
     except URLError as error:
@@ -181,6 +206,8 @@ def _request(path: str, accept: str) -> tuple[dict[str, object], datetime]:
     try:
         if len(body) > _MAX_BYTES:
             raise KnmiProviderError("The KNMI response exceeded the size limit.")
+        if partial or (length is not None and int(length) != len(body)):
+            raise KnmiProviderError(_INVALID)
         return _object(json.loads(body)), retrieved_at
     except KnmiProviderError:
         raise
@@ -454,6 +481,8 @@ def _series(
     start: datetime,
     end: datetime,
     retrieved_at: datetime,
+    *,
+    historical: bool = False,
 ) -> StationObservations:
     domain = _object(coverage["domain"])
     if (
@@ -477,6 +506,8 @@ def _series(
         raise ValueError
     latest = max(times)
     if min(times) < start or latest > end:
+        raise ValueError
+    if historical and any((instant - start) % HISTORY_STEP for instant in times):
         raise ValueError
     _validate_retrieval_time(latest, retrieved_at)
     definitions = _object(coverage.get("parameters", document.get("parameters", {})))
@@ -516,7 +547,7 @@ def _series(
         for name, definition, values in series
     )
     return StationObservations(
-        station, coordinates, retrieved_at, observations, unavailable
+        station, coordinates, retrieved_at, observations, unavailable, len(times)
     )
 
 
@@ -527,6 +558,16 @@ def fetch_observations(
     parameters: Sequence[str] = DEFAULT_PARAMETERS,
 ) -> StationObservations:
     """Read a bounded UTC series for one explicitly selected EDR location ID."""
+    if type(hours) is not int or not 1 <= hours <= MAX_HOURS:
+        raise KnmiConfigurationError(f"Choose between 1 and {MAX_HOURS} hours.")
+    names = validate_selection(station_id, parameters)
+    end = _utc_now().replace(microsecond=0)
+    start = end - timedelta(hours=hours)
+    return _fetch_series(station_id, names, start, end)
+
+
+def validate_selection(station_id: str, parameters: Sequence[str]) -> tuple[str, ...]:
+    """Check request selection without reading credentials or using the network."""
     if (
         not isinstance(station_id, str)
         or not station_id.strip()
@@ -535,8 +576,6 @@ def fetch_observations(
         or not station_id.isprintable()
     ):
         raise KnmiConfigurationError("Provide one valid KNMI EDR location ID.")
-    if type(hours) is not int or not 1 <= hours <= MAX_HOURS:
-        raise KnmiConfigurationError(f"Choose between 1 and {MAX_HOURS} hours.")
     names = tuple(parameters)
     if (
         not names
@@ -544,12 +583,71 @@ def fetch_observations(
         or len(set(names)) != len(names)
     ):
         raise KnmiConfigurationError("Choose distinct supported KNMI parameter IDs.")
+    return names
 
-    end = _utc_now().replace(microsecond=0)
-    start = end - timedelta(hours=hours)
+
+def historical_period(start: datetime, end: datetime) -> tuple[datetime, datetime]:
+    """Normalize and validate a historical [start, end) scope."""
+    diagnostic = (
+        "Use a past KNMI range from 2012 onward with UTC bounds on ten-minute ticks."
+    )
+    if start.utcoffset() is None or end.utcoffset() is None:
+        raise KnmiConfigurationError(diagnostic)
+    try:
+        start, end = start.astimezone(UTC), end.astimezone(UTC)
+    except OverflowError:
+        raise KnmiConfigurationError(diagnostic) from None
+    if (
+        not HISTORY_START <= start < end <= _utc_now()
+        or (start - HISTORY_START) % HISTORY_STEP
+        or (end - HISTORY_START) % HISTORY_STEP
+    ):
+        raise KnmiConfigurationError(diagnostic)
+    return start, end
+
+
+def fetch_history(
+    station_id: str, start: datetime, end: datetime, *, parameters: Sequence[str]
+) -> StationObservations:
+    """Read one historical chunk of up to 12 hours on the reporting grid."""
+    names = validate_selection(station_id, parameters)
+    start, end = historical_period(start, end)
+    if end - start > HISTORY_WINDOW:
+        raise KnmiConfigurationError("Choose at most 12 hours per historical request.")
+    return _fetch_series(station_id, names, start, end - HISTORY_STEP, historical=True)
+
+
+def _check_historical_coverage(document: dict[str, object], count: int) -> None:
+    if any(
+        _object(link).get("rel") == "next" for link in _array(document.get("links", []))
+    ):
+        raise ValueError
+    for field in ("numberMatched", "numberReturned"):
+        if field in document and (
+            type(document[field]) is not int or document[field] != count
+        ):
+            raise ValueError
+    if (
+        document.get("partial", False) is not False
+        or document.get("truncated", False) is not False
+    ):
+        raise ValueError
+
+
+def _fetch_series(
+    station_id: str,
+    names: tuple[str, ...],
+    start: datetime,
+    end: datetime,
+    *,
+    historical: bool = False,
+) -> StationObservations:
+    requested_time = f"{_utc_string(start)}/{_utc_string(end)}"
+    if historical and start == end:
+        requested_time = _utc_string(start)
     query = urlencode(
         {
-            "datetime": f"{_utc_string(start)}/{_utc_string(end)}",
+            "datetime": requested_time,
             "parameter-name": ",".join(names),
         }
     )
@@ -564,16 +662,22 @@ def fetch_observations(
         ) not in (None, "PointSeries"):
             raise ValueError
         coverages = _array(document["coverages"])
+        if historical:
+            _check_historical_coverage(document, len(coverages))
         if coverages:
-            (coverage,) = coverages
+            (item,) = coverages
+            coverage = _object(item)
+            if historical:
+                _check_historical_coverage(coverage, 1)
             return _series(
                 document,
-                _object(coverage),
+                coverage,
                 station,
                 names,
                 start,
                 end,
                 retrieved_at,
+                historical=historical,
             )
     except (KeyError, ValueError, TypeError, OverflowError):
         raise KnmiProviderError(_INVALID) from None

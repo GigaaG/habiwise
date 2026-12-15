@@ -2,11 +2,12 @@
 
 import argparse
 import sys
+import time
 from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 
-from habiwise import knmi_edr, wow
+from habiwise import knmi_edr, wow, wow_history
 from habiwise._cli import SafeArgumentParser, iso_timestamp
 from habiwise._weather_cli import safe_label, utc_timestamp
 from habiwise.observation_archive import (
@@ -17,6 +18,7 @@ from habiwise.observation_archive import (
     ArchivedObservation,
     ArchiveError,
     ArchiveStats,
+    HistoricalChunk,
     IngestionStats,
     ObservationArchive,
     variable_id,
@@ -25,6 +27,11 @@ from habiwise.observation_archive import (
 from habiwise.weather_observations import StationIdentity
 
 _VARIABLES = variables_by_id()
+_DEFAULT_REQUEST_BUDGET = 25
+_MAX_REQUEST_BUDGET = 100
+_MAX_PLANNED_REQUESTS = 2_000
+_MAX_HISTORICAL_STATIONS = 16
+_REQUEST_DELAY = 4.0
 
 
 def _page_options(parser: argparse.ArgumentParser) -> None:
@@ -68,7 +75,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     query.add_argument("--variable", choices=_VARIABLES, help="filter by variable ID")
     query.add_argument(
-        "--as-of", type=iso_timestamp, help="inclusive ISO retrieval cutoff"
+        "--as-of", type=iso_timestamp, help="inclusive ISO archive availability cutoff"
     )
     query.add_argument(
         "--history", action="store_true", help="include earlier revisions"
@@ -90,6 +97,41 @@ def _parser() -> argparse.ArgumentParser:
         default=",".join(knmi_edr.DEFAULT_PARAMETERS),
         help=f"comma-separated IDs from {', '.join(knmi_edr.SUPPORTED_PARAMETERS)}",
     )
+    historical = commands.add_parser(
+        "import-knmi",
+        help="preview or explicitly import selected historical KNMI records",
+    )
+    historical.add_argument(
+        "--station",
+        action="append",
+        required=True,
+        help="exact location ID (repeatable)",
+    )
+    historical.add_argument(
+        "--parameters",
+        required=True,
+        help=f"comma-separated IDs from {', '.join(knmi_edr.SUPPORTED_PARAMETERS)}",
+    )
+    historical.add_argument(
+        "--start", required=True, type=iso_timestamp, help="inclusive ISO timestamp"
+    )
+    historical.add_argument(
+        "--end", required=True, type=iso_timestamp, help="exclusive ISO timestamp"
+    )
+    historical.add_argument(
+        "--execute",
+        action="store_true",
+        help="run the import (default previews offline)",
+    )
+    historical.add_argument(
+        "--refresh", action="store_true", help="request completed chunks again"
+    )
+    historical.add_argument(
+        "--max-requests",
+        type=int,
+        default=_DEFAULT_REQUEST_BUDGET,
+        help=f"network attempt budget (default {_DEFAULT_REQUEST_BUDGET}, maximum {_MAX_REQUEST_BUDGET})",
+    )
     wow_parser = commands.add_parser(
         "ingest-wow", help="fetch one WOW snapshot and archive selected stations"
     )
@@ -98,6 +140,54 @@ def _parser() -> argparse.ArgumentParser:
         action="append",
         required=True,
         help="exact WOW site ID (repeatable)",
+    )
+    inspect_wow = commands.add_parser(
+        "inspect-wow", help="inspect a local WOW gzip header or bounded station sample"
+    )
+    inspect_wow.add_argument(
+        "--file", type=Path, required=True, help="local monthly gzip file"
+    )
+    inspect_wow.add_argument(
+        "--sample-rows",
+        type=int,
+        default=0,
+        help=f"sample up to {wow_history.MAX_SAMPLE_ROWS} rows for station IDs",
+    )
+    historical_wow = commands.add_parser(
+        "import-wow", help="preview or import a local monthly WOW gzip artifact"
+    )
+    historical_wow.add_argument(
+        "--file", type=Path, required=True, help="local monthly gzip file"
+    )
+    historical_wow.add_argument(
+        "--month", required=True, help="artifact month in YYYY-MM form"
+    )
+    historical_wow.add_argument(
+        "--station",
+        action="append",
+        required=True,
+        help="WOW station UUID (repeatable)",
+    )
+    historical_wow.add_argument(
+        "--variables",
+        required=True,
+        help=f"comma-separated IDs from {', '.join(wow_history.SUPPORTED_VARIABLES)}",
+    )
+    historical_wow.add_argument(
+        "--version-doi", help="verified version-specific DOI, if known"
+    )
+    historical_wow.add_argument(
+        "--acquired-at",
+        type=iso_timestamp,
+        help="verified acquisition time of the file, if known",
+    )
+    historical_wow.add_argument(
+        "--published-at",
+        type=iso_timestamp,
+        help="verified source publication time, if known",
+    )
+    historical_wow.add_argument(
+        "--execute", action="store_true", help="fingerprint and import the file"
     )
     return parser
 
@@ -139,15 +229,170 @@ def _ingest_wow(archive: ObservationArchive, station_ids: list[str]) -> Ingestio
     )
 
 
+def _historical_plan(args: argparse.Namespace) -> list[HistoricalChunk]:
+    start, end = knmi_edr.historical_period(args.start, args.end)
+    parameters = tuple(part.strip() for part in args.parameters.split(","))
+    stations = sorted(set(args.station))
+    if len(stations) != len(args.station) or len(stations) > _MAX_HISTORICAL_STATIONS:
+        raise knmi_edr.KnmiConfigurationError(
+            f"Choose up to {_MAX_HISTORICAL_STATIONS} distinct stations."
+        )
+    if not 1 <= args.max_requests <= _MAX_REQUEST_BUDGET:
+        raise knmi_edr.KnmiConfigurationError(
+            f"Choose a request budget from 1 to {_MAX_REQUEST_BUDGET}."
+        )
+    for station in stations:
+        knmi_edr.validate_selection(station, parameters)
+    window = knmi_edr.HISTORY_WINDOW
+    blocks, remainder = divmod(end - start, window)
+    if (blocks + bool(remainder)) * len(stations) > _MAX_PLANNED_REQUESTS:
+        raise knmi_edr.KnmiConfigurationError(
+            f"Choose a scope of at most {_MAX_PLANNED_REQUESTS} chunks."
+        )
+    return [
+        HistoricalChunk(
+            knmi_edr.COLLECTION,
+            knmi_edr.DATASET_VERSION,
+            StationIdentity(knmi_edr.PROVIDER, station),
+            start + window * block,
+            min(start + window * (block + 1), end),
+            parameters,
+        )
+        for block in range(blocks + bool(remainder))
+        for station in stations
+    ]
+
+
+def _import_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
+    try:
+        plan = _historical_plan(args)
+    except knmi_edr.KnmiConfigurationError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    try:
+        completed = archive.completed_chunks(plan) if archive.path.exists() else set()
+    except OSError:
+        raise ArchiveError(
+            "Archive access failed. Check the file and permissions."
+        ) from None
+    pending = (
+        plan if args.refresh else [chunk for chunk in plan if chunk not in completed]
+    )
+    stations = sorted({chunk.station.station_id for chunk in plan})
+    print(
+        safe_label(
+            f"KNMI stations {', '.join(stations)}  Parameters {', '.join(plan[0].parameters)}"
+        )
+    )
+    print(
+        f"Inclusive start {utc_timestamp(plan[0].start)}  Exclusive end {utc_timestamp(plan[-1].end)}"
+    )
+    print(
+        f"Total chunks {len(plan)}  Previously processed {len(completed)}  Pending requests {len(pending)}  Budget {args.max_requests}",
+        flush=True,
+    )
+    if not args.execute or not pending:
+        return 0
+    if args.refresh and len(pending) > args.max_requests:
+        print(
+            "Use a smaller refresh scope or a larger request budget.", file=sys.stderr
+        )
+        return 2
+    knmi_edr.configured_api_key()
+    archive.initialize()
+    attempted = processed = skipped = inserted = revisions = receipts = 0
+    try:
+        for chunk in pending[: args.max_requests]:
+            if attempted:
+                time.sleep(_REQUEST_DELAY)
+            attempted += 1
+            print(
+                safe_label(
+                    f"Request {attempted}  {chunk.station.station_id}  {utc_timestamp(chunk.start)} to {utc_timestamp(chunk.end)} (exclusive)"
+                ),
+                flush=True,
+            )
+            try:
+                result = knmi_edr.fetch_history(
+                    chunk.station.station_id,
+                    chunk.start,
+                    chunk.end,
+                    parameters=chunk.parameters,
+                )
+            except knmi_edr.KnmiConfigurationError:
+                attempted -= 1
+                raise
+            stats = archive.import_chunk(
+                chunk,
+                result.observations,
+                acquired_at=result.retrieved_at,
+                refresh=args.refresh,
+            )
+            if stats is None:
+                skipped += 1
+                print("Another import already processed this chunk.")
+                continue
+            processed += 1
+            inserted += stats.observations_inserted
+            revisions += stats.revisions_added
+            receipts += stats.retrievals_added
+            ticks = (chunk.end - chunk.start) // knmi_edr.HISTORY_STEP
+            missing = sum(item.value is None for item in result.observations)
+            unavailable = ", ".join(result.unavailable_parameters) or "none"
+            print(
+                f"Processed {len(result.observations)} rows ({missing} explicit missing), {ticks - result.reported_times} unreported time slots. Omitted parameters {unavailable}."
+            )
+    finally:
+        print(
+            f"Attempts {attempted}  Processed {processed}  Skipped {skipped}  Remaining {len(pending) - processed - skipped}"
+        )
+        print(
+            f"New observations {inserted}  New revisions {revisions}  New receipts {receipts}"
+        )
+    return 0
+
+
 def _print_observation(row: ArchivedObservation) -> None:
     item = row.observation
     value = "missing" if item.value is None else str(item.value)
     details = [
         item.aggregation.value,
         f"quality {item.quality}",
-        f"first {utc_timestamp(row.first_retrieved_at)}",
-        f"last {utc_timestamp(row.last_retrieved_at)}",
+        f"first {utc_timestamp(row.first_available_at)}",
+        f"last {utc_timestamp(row.last_available_at)}",
     ]
+    if row.first_imported_at is not None or row.last_import is not None:
+        details.append("first and last reflect archive availability")
+    if row.last_import is not None:
+        source = row.last_import
+        acquired = (
+            utc_timestamp(source.acquired_at)
+            if source.acquired_at is not None
+            else "unknown"
+        )
+        published = (
+            utc_timestamp(source.published_at)
+            if source.published_at is not None
+            else "unknown"
+        )
+        details.extend(
+            (
+                f"source {source.chunk.source} {source.chunk.dataset_version}",
+                f"acquired {acquired}",
+                f"published {published}",
+            )
+        )
+    if row.source_record is not None:
+        record = row.source_record
+        details.extend(
+            (
+                f"source UUID {record.source_uuid}",
+                f"provider received {utc_timestamp(record.received_at)}",
+                f"provider updated {utc_timestamp(record.updated_at)}",
+            )
+        )
+        if row.last_import is not None and row.last_import.fingerprint is not None:
+            details.append(f"artifact SHA-256 {row.last_import.fingerprint}")
     if item.interval is not None:
         if item.interval.start is not None:
             details.append(f"interval start {utc_timestamp(item.interval.start)}")
@@ -168,7 +413,80 @@ def _print_counts(stats: ArchiveCounts | ArchiveStats | IngestionStats) -> None:
         print(f"{name.replace('_', ' ').capitalize()}  {value}")
 
 
+def _import_wow_history(args: argparse.Namespace, archive: ObservationArchive) -> int:
+    try:
+        chunks = wow_history.selection(
+            args.month, args.station, args.variables, args.version_doi
+        )
+    except wow_history.WowHistoryError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    info = wow_history.inspect(args.file, variables=chunks[0].parameters)
+    print(
+        f"WOW artifact month {args.month}  Stations {len(chunks)}  Variables {', '.join(chunks[0].parameters)}"
+    )
+    print(
+        f"Header columns {info.columns}  Compressed bytes {info.compressed_bytes}  Dataset version {chunks[0].dataset_version}"
+    )
+    if not args.execute:
+        print(
+            "Header preview only. Use --execute for fingerprinting and a full scan of pending selections."
+        )
+        return 0
+
+    def progress(counts: wow_history.ScanCounts) -> None:
+        print(
+            f"Scanned rows {counts.scanned_rows}  Selected rows {counts.selected_rows}  Expanded bytes {counts.expanded_bytes}",
+            flush=True,
+        )
+
+    print("Fingerprinting the local compressed artifact.", flush=True)
+    stats, counts, fingerprint, size = wow_history.import_file(
+        archive,
+        args.file,
+        chunks,
+        acquired_at=args.acquired_at,
+        published_at=args.published_at,
+        progress=progress,
+    )
+    print(f"Artifact SHA-256 {fingerprint}  Compressed bytes {size}")
+    if stats.chunks == 0:
+        print("Already processed. Zero rows rescanned and zero new receipts.")
+        return 0
+    progress(counts)
+    print(
+        f"Completed station scopes {stats.chunks}  New observations {stats.observations_inserted}  New revisions {stats.revisions_added}"
+    )
+    print(
+        f"New receipts {stats.receipts_added}  Duplicate receipts {stats.duplicate_receipts}  Selected missing values {counts.explicit_missing}"
+    )
+    return 0
+
+
 def _run(args: argparse.Namespace, archive: ObservationArchive) -> int:
+    if args.command == "import-knmi":
+        return _import_knmi(args, archive)
+    if args.command == "import-wow":
+        return _import_wow_history(args, archive)
+    if args.command == "inspect-wow":
+        if not 0 <= args.sample_rows <= wow_history.MAX_SAMPLE_ROWS:
+            print(
+                f"Choose a sample size from 0 to {wow_history.MAX_SAMPLE_ROWS} rows.",
+                file=sys.stderr,
+            )
+            return 2
+        info = wow_history.inspect(args.file, sample_rows=args.sample_rows)
+        print(
+            f"Header columns {info.columns}  Compressed bytes {info.compressed_bytes}"
+        )
+        print(f"Available variables {', '.join(info.available_variables) or 'none'}")
+        if args.sample_rows:
+            print(f"Sampled rows {info.sampled_rows}. Station IDs in this sample:")
+            for station_id in info.stations:
+                print(station_id)
+        else:
+            print("Header inspection only. Use --sample-rows to sample station IDs.")
+        return 0
     if args.command == "init":
         archive.initialize()
         print("Archive ready.")
@@ -179,13 +497,15 @@ def _run(args: argparse.Namespace, archive: ObservationArchive) -> int:
         else:
             _print_counts(archive.stats())
     elif args.command == "stations":
-        for station in archive.list_stations(limit=args.limit, offset=args.offset):
-            print(
-                safe_label(
-                    f"{station.identity.provider}:{station.identity.station_id}  "
-                    f"{station.display_name}  {station.classification}"
-                )
+        for identity, station in archive.list_station_entries(
+            limit=args.limit, offset=args.offset
+        ):
+            details = (
+                "metadata unknown"
+                if station is None
+                else f"{station.display_name}  {station.classification}"
             )
+            print(safe_label(f"{identity.provider}:{identity.station_id}  {details}"))
     elif args.command == "query":
         if not args.provider.strip() or not args.station.strip():
             print(
@@ -239,9 +559,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     except knmi_edr.KnmiConfigurationError:
         print("Check the KNMI EDR API key and station options.", file=sys.stderr)
         return 2
-    except knmi_edr.KnmiProviderError:
+    except knmi_edr.KnmiProviderError as error:
+        retry = error.retry_notice if args.command == "import-knmi" else ""
         print(
-            "KNMI EDR could not return usable data. Check provider availability.",
+            "KNMI EDR could not return usable data. Check provider availability."
+            + retry,
             file=sys.stderr,
         )
     except wow.WowProviderError:
@@ -251,6 +573,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     except ArchiveError as error:
         print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
+    except wow_history.WowHistoryError as error:
+        print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
+    except KeyboardInterrupt:
+        if args.command == "import-wow":
+            print(
+                "WOW import interrupted. Rerun the same scope to check completion.",
+                file=sys.stderr,
+            )
+            return 130
+        if args.command != "import-knmi":
+            raise
+        print(
+            "Import interrupted. Completed chunks remain in the archive.",
+            file=sys.stderr,
+        )
+        return 130
     return 1
 
 

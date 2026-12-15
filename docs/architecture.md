@@ -115,11 +115,11 @@ empty set of supported variables is different from an unknown set.
 
 `WeatherObservation` represents one variable at one station. The validity
 timestamp labels the measurement according to the source. Retrieval time
-records when the response was received. Both are normalized to UTC, as are
-known `MeasurementInterval` boundaries. Acquisition and archive ingestion
-require validity at or before retrieval. Archive reads preserve timestamps
-already stored in schema v1. The elapsed time between validity and retrieval
-has no freshness limit under this rule.
+records when the response or source was acquired, when known. Both are
+normalized to UTC, as are known `MeasurementInterval` boundaries. Live
+ingestion requires a retrieval time at or after validity. Historical import
+allows unknown acquisition time and requires validity at or before the
+known acquisition or local import time. Observation age has no limit.
 
 An interval can carry a start, an end or a duration, depending on the
 evidence. When both boundaries are known, the end must be after the start
@@ -194,15 +194,26 @@ IDs pass through the shared terminal formatter for redaction and escaping.
 `habiwise.observation_archive` is a SQLite persistence adapter for the shared
 `WeatherStation` and `WeatherObservation` contracts. It stores provider-scoped
 identities, versioned station metadata and measurement retrieval events in
-atomic batches. Observations retain their station metadata context and their
-validity and retrieval times. Historical queries derive revisions from
-changes in content across retrievals up to the requested cutoff.
+atomic batches. The same SQLite transaction records a completed historical
+chunk and its observations. Shared provenance includes source scope, version,
+acquisition, optional publication, optional artifact fingerprint and local
+import time. For archive queries, live receipts are available at retrieval and
+historical receipts at local import. Stable receipt ordering uses availability
+and a tie-breaker, and revisions group consecutive equal content among
+eligible receipts. Each receipt preserves its pinned station context, which
+can be unknown for an identity-only historical station. Raw WOW source UUIDs
+distinguish coavailable records. Their upstream receipt and update times and
+row-level locations remain part of source provenance.
 
 `habiwise.observation_archive_cli` composes the archive and the existing
-KNMI EDR and WOW adapters. Inspection runs offline. Provider access requires
-an explicit ingestion command and a station selection. The archive uses
-public station positions and normalized records and has no Home Profile
-dependency. [Observation archive guide](observation-archive.md)
+KNMI EDR and WOW adapters. Inspection and KNMI historical scope preview run
+offline. The historical import issues bounded, explicitly requested KNMI
+location queries. Archive data has no Home Profile dependency. The evolved
+pre-release schema remains v1 and rejects earlier layouts without changing
+their files. `habiwise.wow_history` streams local monthly gzip artifacts with
+bounded batches. SQLite stages receipt keys in the same transaction that
+publishes availability and completion after the artifact passes its final
+integrity checks. [Observation archive guide](observation-archive.md)
 
 ## Runtime and data
 

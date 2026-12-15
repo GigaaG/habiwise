@@ -15,6 +15,7 @@ from habiwise.observation_archive import (
     ArchivedObservation,
     ArchivedStationMetadata,
     ArchiveError,
+    HistoricalChunk,
     ObservationArchive,
 )
 from habiwise.weather import WeatherVariable
@@ -609,6 +610,162 @@ def test_invalid_or_unrelated_files_are_left_intact(tmp_path: Path) -> None:
         assert connection.execute("SELECT value FROM sample").fetchall() == [("keep",)]
     with pytest.raises(ArchiveError, match="permissions"):
         ObservationArchive(path.parent).initialize()
+
+
+def test_earlier_development_v1_is_rejected_without_writing(tmp_path: Path) -> None:
+    path = tmp_path / "private-earlier-archive.sqlite3"
+    with sqlite3.connect(path) as db:
+        db.execute(f"PRAGMA application_id = {observation_archive._APPLICATION_ID}")
+        db.execute("PRAGMA user_version = 1")
+        for definition in observation_archive._SCHEMA[:5]:
+            db.execute(definition)
+        db.execute("""
+            CREATE TABLE observation_retrievals (
+                observation_id INTEGER NOT NULL,
+                retrieved_at TEXT NOT NULL,
+                station_key INTEGER NOT NULL,
+                content_id INTEGER NOT NULL REFERENCES observation_content(id),
+                station_retrieved_at TEXT,
+                PRIMARY KEY (observation_id, retrieved_at),
+                FOREIGN KEY (station_key, observation_id) REFERENCES observations(station_key, id),
+                FOREIGN KEY (station_key, station_retrieved_at)
+                    REFERENCES station_retrievals(station_key, retrieved_at),
+                CHECK (station_retrieved_at <= retrieved_at)
+            ) WITHOUT ROWID
+        """)
+        db.execute(
+            "INSERT INTO stations(provider, station_id) VALUES ('fictional', 'preserve-me')"
+        )
+    original = path.read_bytes()
+    for action in (ObservationArchive(path).initialize, ObservationArchive(path).stats):
+        with pytest.raises(ArchiveError, match="earlier development schema") as error:
+            action()
+        assert "different path" in str(error.value)
+        assert path.name not in str(error.value)
+        assert path.read_bytes() == original
+
+
+def test_historical_chunk_receipts_and_availability(
+    archive: ObservationArchive,
+) -> None:
+    chunk = HistoricalChunk(
+        "fictional-dataset", "1.0", STATION.identity, VALID, FIRST, ("ta",)
+    )
+    archive.ingest([STATION], [READING], station_retrieved_at=FIRST)
+    historical = replace(READING, retrieved_at=None, value=1)
+    assert not archive.completed_chunks([chunk])
+    with pytest.raises(ArchiveError, match="scope"):
+        archive.import_chunk(
+            chunk, [historical, replace(historical, valid_at=FIRST)], imported_at=LATER
+        )
+    assert not archive.completed_chunks([chunk])
+    assert archive.stats().observation_retrievals == 1
+    assert archive.import_chunk(
+        chunk, [historical], imported_at=LATER, fingerprint="a" * 64
+    )
+    assert archive.completed_chunks([chunk]) == {chunk}
+    assert (
+        archive.import_chunk(
+            chunk, [historical], imported_at=LAST, fingerprint="a" * 64, refresh=True
+        )
+        is None
+    )
+    restored = replace(READING, retrieved_at=LATER)
+    archive.ingest([], [restored])
+    assert archive.import_chunk(
+        chunk,
+        [replace(historical, value=0)],
+        imported_at=LATER,
+        fingerprint="b" * 64,
+        refresh=True,
+    )
+    before = archive.query_observations(STATION.identity, as_of=FIRST, history=True)
+    assert [row.observation.value for row in before] == [0]
+    rows = archive.query_observations(STATION.identity, as_of=LATER, history=True)
+    assert [row.observation.value for row in rows] == [0, 1, 0]
+    assert rows[0].station_metadata == ArchivedStationMetadata(STATION, FIRST)
+    assert rows[0].last_available_at == LATER
+    assert rows[1].station_metadata is rows[2].station_metadata is None
+    assert rows[1].last_retrieved_at is None
+    assert rows[1].last_import is not None
+    assert rows[1].last_import.published_at is None
+    assert rows[1].last_available_at == rows[2].first_available_at == LATER
+    assert (
+        archive.query_observations(STATION.identity, history=True, limit=1, offset=1)
+        == rows[1:2]
+    )
+    assert archive.query_observations(STATION.identity) == rows[-1:]
+    assert archive.stats().observation_revisions == 3
+
+
+def test_successful_empty_chunk_and_identity_only_station(
+    archive: ObservationArchive,
+) -> None:
+    chunk = HistoricalChunk(
+        "fictional-dataset", "1.0", STATION.identity, VALID, FIRST, ("ta",)
+    )
+    assert archive.import_chunk(chunk, [], imported_at=FIRST, acquired_at=FIRST)
+    assert archive.completed_chunks([chunk]) == {chunk}
+    assert (
+        archive.import_chunk(chunk, [READING], imported_at=LAST, acquired_at=FIRST)
+        is None
+    )
+    assert archive.stats().observations == 0
+    assert archive.import_chunk(
+        chunk, [READING], imported_at=LAST, acquired_at=FIRST, refresh=True
+    )
+    assert archive.station_history(STATION.identity) == []
+    assert archive.query_observations(STATION.identity, as_of=LATER) == []
+    (row,) = archive.query_observations(STATION.identity, as_of=LAST)
+    assert row.station_metadata is None
+    assert row.last_retrieved_at == FIRST
+    assert row.last_available_at == LAST
+    assert archive.stats().stations == 1
+    assert archive.list_station_entries() == [(STATION.identity, None)]
+    with sqlite3.connect(archive.path) as db:
+        assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_unchanged_artifact_overlapping_scope_preserves_single_receipt_and_metadata(
+    archive: ObservationArchive,
+) -> None:
+    chunk = HistoricalChunk(
+        "fictional-dataset", "1.0", STATION.identity, VALID, FIRST, ("ta",)
+    )
+    extended = replace(chunk, end=LATER)
+    assert archive.import_chunk(
+        chunk,
+        [READING],
+        acquired_at=FIRST,
+        imported_at=LATER,
+        fingerprint="a" * 64,
+        metadata=ArchivedStationMetadata(STATION, FIRST),
+    )
+    result = archive.import_chunk(
+        extended,
+        [READING],
+        acquired_at=FIRST,
+        imported_at=LAST,
+        fingerprint="a" * 64,
+    )
+    assert result is not None and result.retrievals_added == 0
+    assert archive.completed_chunks([chunk, extended]) == {chunk, extended}
+    with pytest.raises(ArchiveError, match="same source artifact"):
+        archive.import_chunk(
+            replace(chunk, end=LAST),
+            [replace(READING, value=42)],
+            acquired_at=FIRST,
+            imported_at=LAST,
+            fingerprint="a" * 64,
+        )
+    archive.ingest(
+        [replace(STATION, display_name="Later name")], [], station_retrieved_at=LAST
+    )
+    (row,) = archive.query_observations(STATION.identity, history=True)
+    assert row.station_metadata == ArchivedStationMetadata(STATION, FIRST)
+    assert row.last_available_at == LATER
+    assert archive.stats().observation_retrievals == 1
 
 
 def test_ingest_rejects_retrieval_before_validity_and_rolls_back(

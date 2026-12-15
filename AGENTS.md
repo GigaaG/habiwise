@@ -20,6 +20,18 @@ Read the assigned issues and only the relevant files. These rules apply througho
 - Prefer batching, shared caching and event-driven notifications where supported. Avoid redundant historical downloads and use bounded backoff for recurring integrations.
 - Never commit, print or log credentials. Keep live API tests explicit and opt-in.
 
+## Pre-release contracts
+
+Follow [Evolve before release. Migrate after release.](docs/principles.md).
+Before a contract is explicitly stable, evolve the initial schema, configuration
+or internal contract directly and document any breaking changes. Recreate test
+fixtures and initialize fresh development databases at separate paths where
+needed. Reject incompatible files safely and leave existing data intact.
+Keep the initial version number as its design evolves. Compatibility layers,
+migrations and historical development format support need evidence of a concrete
+need and maintainer approval. For stable contracts, assess compatibility, version
+incompatible changes and test any required transition or migration.
+
 ## Documentation policy
 
 - Prefer authoritative, primary sources for domain rules, standards and external API contracts. Treat third-party examples as exploratory evidence, not normative specifications. Explicitly document assumptions and unverified behavior.

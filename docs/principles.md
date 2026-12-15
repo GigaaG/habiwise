@@ -18,7 +18,7 @@ These principles guide decisions rather than mandate speculative infrastructure.
 | Explainability | Provide reasons, assumptions and uncertainty for recommendations. |
 | Graceful degradation | Isolate adapter failures; handle stale and missing data explicitly. |
 | Simulation first | Test physical actions using fakes or simulators before controlled real-device tests. |
-| Compatibility | Version public contracts; prefer additive changes and tested migrations. |
+| Evolve before release. Migrate after release. | Evolve pre-release schemas, internal contracts and configuration directly. Once a contract is explicitly stable, evaluate compatibility and provide a tested transition for incompatible changes where necessary. |
 | Open science | Compare against baselines, preserve forecast issue times, avoid leakage and report reproducible results, including unfavorable ones. |
 | Native experience | Follow platform conventions, accessibility and consistent semantic design. |
 | Documentation matters | Update affected docs with behavior changes and verify them at release. |
@@ -27,3 +27,5 @@ These principles guide decisions rather than mandate speculative infrastructure.
 ## Resolving trade-offs
 
 Safety, privacy, correctness and agreed public contracts outrank convenience or token savings. Prefer the least complex solution that satisfies the acceptance criteria. Record consequential architectural decisions briefly when they arise. Do not introduce layers merely to satisfy terminology. If a principle cannot reasonably be met, explain the trade-off in the pull request rather than silently ignoring it.
+
+Document justified breaking development changes and preserve existing data until its owner chooses what to do with it. Evidence of valuable data or an existing external consumer can justify pre-release compatibility work with maintainer approval. See the [pre-release engineering guidance](../AGENTS.md#pre-release-contracts).

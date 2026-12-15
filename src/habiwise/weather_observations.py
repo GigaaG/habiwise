@@ -210,7 +210,7 @@ class WeatherObservation:
     variable: ObservedVariable
     value: int | float | None
     valid_at: datetime
-    retrieved_at: datetime
+    retrieved_at: datetime | None
     interval: MeasurementInterval | None = None
     aggregation: ObservationAggregation = ObservationAggregation.UNKNOWN
     quality: ObservationQuality = ObservationQuality.UNKNOWN
@@ -265,9 +265,10 @@ class WeatherObservation:
                 "Cumulative precipitation must retain its counter semantics."
             )
         object.__setattr__(self, "valid_at", _as_utc(self.valid_at, "valid_at"))
-        object.__setattr__(
-            self, "retrieved_at", _as_utc(self.retrieved_at, "retrieved_at")
-        )
+        if self.retrieved_at is not None:
+            object.__setattr__(
+                self, "retrieved_at", _as_utc(self.retrieved_at, "retrieved_at")
+            )
         if not isinstance(self.provider_quality_flags, tuple):
             raise ValueError(
                 "Provider quality flags must be a tuple of name and value pairs."

@@ -56,9 +56,7 @@ keeping the real opener and redirect handler in the request path.
 
 ## Versioning and backwards compatibility
 
-Use SemVer for documented public contracts. During the initial (0.x) series,
-prefer additive changes and document deprecations and planned breaking changes
-before release. Avoid silently changing the meaning of public fields or
-removing them. Test compatibility before release. When persisted data or
-configuration formats change, document and test migrations. Version schemas
-and models independently when useful.
+Follow the [pre-release contract guidance](AGENTS.md#pre-release-contracts) for
+development formats. Use SemVer for explicitly stable public contracts. Prefer
+additive stable changes, document deprecations and test supported migrations
+and transitions before release.

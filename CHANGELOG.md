@@ -2,13 +2,24 @@
 
 ## Unreleased
 
+- Add resumable historical KNMI EDR imports with offline scope preview and
+  record successful maintainer live validation on Windows. Stream selected
+  WOW historical observations from local monthly gzip files, retaining source
+  UUIDs, timestamps and reported locations. Earlier development archives are
+  preserved and require a fresh path for the evolved schema v1 (#43).
+  [Observation archive guide](docs/observation-archive.md)
+
+- Adopt “Evolve before release. Migrate after release.” for persisted formats
+  and internal contracts. [Engineering principles](docs/principles.md)
+
 - Fill uncovered compass sectors in an oversubscribed local station network
   by replacing redundant picks within the initial radius (#57).
   [Station discovery guide](docs/integrations/weather-stations.md)
 
 - Reject observation validity later than retrieval in WOW snapshots and new
-  archive ingestion. Preserve nominal WOW bucket ends and existing schema-v1
-  records (#53). [Observation archive guide](docs/observation-archive.md)
+  archive ingestion. Preserve nominal WOW bucket ends and timestamps already
+  recorded by the corresponding development layout (#53).
+  [Observation archive guide](docs/observation-archive.md)
 
 - Add `stats --lightweight` to report exact archive record counts without
   calculating observation revision runs (#55).

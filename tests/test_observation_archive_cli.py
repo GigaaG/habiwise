@@ -1,5 +1,6 @@
 """Offline inspection and explicitly selected provider ingestion."""
 
+import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -157,17 +158,18 @@ def test_query_normalizes_offsets_and_keeps_microsecond_boundaries(
     archive = ObservationArchive(path)
     archive.initialize()
     valid_at = NOW.replace(microsecond=123456)
+    received_at = valid_at + timedelta(minutes=10)
     first = WeatherObservation(
         STATION.identity,
         WeatherVariable.TEMPERATURE,
         42,
         valid_at,
-        valid_at + timedelta(minutes=10),
+        received_at,
     )
     later_revision = replace(
         first,
         value=43,
-        retrieved_at=first.retrieved_at + timedelta(microseconds=1),
+        retrieved_at=received_at + timedelta(microseconds=1),
     )
     next_measurement = replace(
         first,
@@ -209,17 +211,18 @@ def test_knmi_ingestion_only_requests_one_station_and_bounded_window(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     other = replace(STATION, identity=StationIdentity("KNMI", "elsewhere"))
+    received_at = NOW + timedelta(seconds=1)
     observation = WeatherObservation(
         STATION.identity,
         WeatherVariable.TEMPERATURE,
         0,
         NOW,
-        NOW + timedelta(seconds=1),
+        received_at,
     )
     catalogue = Mock(return_value=knmi_edr.StationCatalogue(NOW, (other, STATION)))
     fetch = Mock(
         return_value=knmi_edr.StationObservations(
-            STATION.identity, None, observation.retrieved_at, (observation,), ()
+            STATION.identity, None, received_at, (observation,), ()
         )
     )
     monkeypatch.setattr(knmi_edr, "fetch_station_catalogue", catalogue)
@@ -244,6 +247,104 @@ def test_knmi_ingestion_only_requests_one_station_and_bounded_window(
     assert row.observation == observation
     assert row.station_metadata is not None
     assert row.station_metadata.retrieved_at == NOW
+
+
+def test_historical_preview_budget_failure_resume_and_refresh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "private.sqlite3"
+    command = [
+        "--database",
+        str(path),
+        "import-knmi",
+        "--station",
+        "fictional",
+        "--parameters",
+        "ta",
+        "--start",
+        "2025-01-02T00:00:00Z",
+        "--end",
+        "2025-01-02T12:10:00Z",
+    ]
+    first = datetime(2025, 1, 2, tzinfo=UTC)
+    cut = first + timedelta(hours=12)
+    end = cut + timedelta(minutes=10)
+    monkeypatch.setattr(knmi_edr, "_utc_now", lambda: NOW)
+    sleep = Mock()
+    monkeypatch.setattr(time, "sleep", sleep)
+    reading = WeatherObservation(
+        STATION.identity, WeatherVariable.TEMPERATURE, 0, cut, NOW
+    )
+    empty = knmi_edr.StationObservations(STATION.identity, None, NOW, (), ("ta",))
+    fetched = knmi_edr.StationObservations(
+        STATION.identity, None, NOW, (reading,), (), 1
+    )
+    fetch = Mock(
+        side_effect=[
+            empty,
+            knmi_edr.KnmiProviderError(
+                "private payload", retry_notice=" Retry after 9 seconds."
+            ),
+            fetched,
+        ]
+    )
+    monkeypatch.setattr(knmi_edr, "fetch_history", fetch)
+    assert observation_archive_cli.main(command) == 0
+    assert not path.exists()
+    fetch.assert_not_called()
+    assert "Pending requests 2" in capsys.readouterr().out
+    assert (
+        observation_archive_cli.main([*command, "--max-requests", "101", "--execute"])
+        == 2
+    )
+    assert (
+        observation_archive_cli.main(
+            [*command, "--refresh", "--max-requests", "1", "--execute"]
+        )
+        == 2
+    )
+    fetch.assert_not_called()
+    assert not path.exists()
+    monkeypatch.setenv(knmi_edr.API_KEY_ENV, "fictional-key")
+    assert observation_archive_cli.main([*command, "--execute"]) == 1
+    sleep.assert_called_once_with(4.0)
+    output = capsys.readouterr()
+    assert "Retry after 9 seconds." in output.err
+    assert "private" not in output.out + output.err
+    assert "Attempts 2  Processed 1  Skipped 0  Remaining 1" in output.out
+    assert (
+        observation_archive_cli.main([*command, "--max-requests", "1", "--execute"])
+        == 0
+    )
+    assert [call.args[1:] for call in fetch.call_args_list] == [
+        (first, cut),
+        (cut, end),
+        (cut, end),
+    ]
+    assert "Attempts 1  Processed 1  Skipped 0  Remaining 0" in capsys.readouterr().out
+    assert observation_archive_cli.main([*command, "--execute"]) == 0
+    assert fetch.call_count == 3
+    assert "Pending requests 0" in capsys.readouterr().out
+    archive = ObservationArchive(path)
+    assert archive.stats().observation_retrievals == 1
+    assert archive.station_history(STATION.identity) == []
+    assert observation_archive_cli.main(["--database", str(path), "stations"]) == 0
+    assert "KNMI:fictional  metadata unknown" in capsys.readouterr().out
+
+    correction = replace(reading, value=1)
+    fetch.side_effect = [replace(fetched, observations=(correction,))]
+    refresh = [
+        *command[:-4],
+        "--start",
+        "2025-01-02T12:00:00Z",
+        *command[-2:],
+        "--refresh",
+        "--execute",
+    ]
+    assert observation_archive_cli.main(refresh) == 0
+    assert fetch.call_args.args[1:] == (cut, end)
+    rows = archive.query_observations(STATION.identity, history=True)
+    assert [row.observation.value for row in rows] == [0, 1]
 
 
 def test_wow_ingestion_uses_one_snapshot_and_archives_only_selected_ids(
