@@ -363,6 +363,11 @@ that do not carry over to a Raspberry Pi.
 - Sub-tolerance (under two minutes) steps are not detected.
 - Only the latest 200 events and the small status tables are examined, so an
   old inconsistency outside that window cannot be found.
+- Code that does not write the archive still reads the wall clock directly: the
+  Open-Meteo forecast retrieval time, PDOK validation time, the solar and
+  station-discovery command-line tools, waste collection dates and the month
+  bound check for historical WOW files. A wrong clock affects what those show,
+  not stored archive data.
 - No external time service is contacted, so the accuracy of a synchronized clock
   is the operating system's.
 
