@@ -1670,6 +1670,11 @@ class ObservationArchive:
                 for row in rows
             ]
 
+    def priority_streak(self, source: str) -> int:
+        """Consecutive priority claims since the longest-waiting work was last served."""
+        with self._connect() as db:
+            return _priority_streak(db, source)
+
     def pending_work(self, limit: int) -> list[WorkItem]:
         """Read pending work by due time without changing the archive."""
         with self._connect() as db:

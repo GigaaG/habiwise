@@ -20,6 +20,7 @@ from paho.mqtt.reasoncodes import ReasonCode
 
 from habiwise.event_collection import ProviderEvent, Receipt, ReceiptDeferred
 from habiwise.knmi_edr import HISTORY_START, HISTORY_STEP
+from habiwise.recovery import LOCAL, PERMANENT, TRANSIENT
 
 API_KEY_ENV = "HABIWISE_KNMI_NOTIFICATION_API_KEY"
 DATASET = "10-minute-in-situ-meteorological-observations"
@@ -37,6 +38,9 @@ PORT = 443
 WEBSOCKET_PATH = "/mqtt"
 _MAX_PAYLOAD = 8192
 _HANDSHAKE_SECONDS = 15
+# CONNACK reason codes for a busy or unavailable broker; others will not improve.
+_TRANSIENT_CONNACK = (128, 131, 136, 137, 151, 159)
+_SESSION_TAKEN_OVER = 142
 _FILE = re.compile(r"KMDS__OPER_P___10M_OBS_L2_([0-9]{11}0)\.nc")
 _UTC_TIME = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
@@ -45,11 +49,24 @@ _UTC_TIME = re.compile(
 
 
 class NotificationError(ValueError):
-    """A fixed diagnostic safe to report without provider response text."""
+    """A fixed diagnostic safe to report without provider response text.
+
+    The kind tells a supervisor whether reconnecting can help.
+    """
+
+    kind = PERMANENT
+
+
+class TransientError(NotificationError):
+    """A network or broker condition that may pass: reconnect with backoff."""
+
+    kind = TRANSIENT
 
 
 class ReceiptError(NotificationError):
     """Local persistence failed, so the delivery stays unacknowledged."""
+
+    kind = LOCAL
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,7 +284,7 @@ def _start(
         )
         != mqtt.MQTT_ERR_SUCCESS
     ):
-        raise NotificationError("KNMI MQTT connection could not be started.")
+        raise TransientError("KNMI MQTT connection could not be started.")
 
 
 def _close(client: mqtt.Client) -> None:
@@ -439,6 +456,7 @@ def collect(
     connections: list[bool] = []
     granted: list[int] = []
     deliveries: list[_Delivery] = []
+    disconnects: list[int] = []
     stored = 0
 
     def on_connect(
@@ -450,8 +468,22 @@ def collect(
     ) -> None:
         _check_connack(reason)
         if phase != "connection" or reason.value != 0 or connections:
-            raise NotificationError("KNMI MQTT connection was rejected or unexpected.")
+            failure = (
+                TransientError
+                if reason.value in _TRANSIENT_CONNACK
+                else NotificationError
+            )
+            raise failure("KNMI MQTT connection was rejected or unexpected.")
         connections.append(flags.session_present)
+
+    def on_disconnect(
+        connection: mqtt.Client,
+        _: object,
+        flags: mqtt.DisconnectFlags,
+        reason: ReasonCode,
+        properties: Properties | None,
+    ) -> None:
+        disconnects.append(reason.value)
 
     def on_subscribe(
         connection: mqtt.Client,
@@ -491,11 +523,12 @@ def collect(
         if delivery.qos == 0:
             return
         if client.ack(delivery.mid, delivery.qos) != mqtt.MQTT_ERR_SUCCESS:
-            raise NotificationError(
+            raise TransientError(
                 "KNMI MQTT acknowledgement could not be sent after durable receipt."
             )
 
     client.on_connect = on_connect
+    client.on_disconnect = on_disconnect
     client.on_subscribe = on_subscribe
     client.on_message = on_message
     try:
@@ -520,7 +553,7 @@ def collect(
                         [(topic, 1) for topic in TOPICS]
                     )
                     if code != mqtt.MQTT_ERR_SUCCESS:
-                        raise NotificationError(
+                        raise TransientError(
                             "KNMI MQTT subscription could not be sent."
                         )
                 else:
@@ -593,20 +626,30 @@ def collect(
                 stored += 1
             deliveries.clear()
             if result != mqtt.MQTT_ERR_SUCCESS:
-                raise NotificationError(f"KNMI MQTT transport ended during {phase}.")
+                if _SESSION_TAKEN_OVER in disconnects:
+                    raise NotificationError(
+                        "Another client is using this archive's MQTT client ID."
+                    )
+                raise TransientError(f"KNMI MQTT transport ended during {phase}.")
             if stored >= limits.messages:
                 emit({"status": "message_limit", "received": stored})
                 return
         if phase != "receiving":
-            raise NotificationError(f"KNMI MQTT {phase} timed out.")
+            raise TransientError(f"KNMI MQTT {phase} timed out.")
         emit({"status": "timed_out", "received": stored})
     except KeyboardInterrupt:
         emit({"status": "interrupted", "received": stored})
     except TimeoutError:
-        raise NotificationError(f"KNMI MQTT {phase} timed out.") from None
+        raise TransientError(f"KNMI MQTT {phase} timed out.") from None
     except NotificationError:
         raise
-    except (OSError, ValueError, RecursionError):
+    except ssl.SSLCertVerificationError:
+        raise NotificationError(
+            "The KNMI MQTT server certificate could not be verified."
+        ) from None
+    except OSError:
+        raise TransientError(f"KNMI MQTT transport failed during {phase}.") from None
+    except (ValueError, RecursionError):
         raise NotificationError(f"KNMI MQTT transport failed during {phase}.") from None
     finally:
         _close(client)

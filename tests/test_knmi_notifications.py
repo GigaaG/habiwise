@@ -725,3 +725,224 @@ def test_cli_live_receive_uses_the_archive_client_id_and_requests_nothing(
     monkeypatch.delenv(knmi.API_KEY_ENV)
     assert observation_archive_cli.main(command) == 1
     assert knmi.API_KEY_ENV in capsys.readouterr().err
+
+
+# Failure classification and reconnect across sessions
+
+
+def _fail_with(client: Mock, steps: list[Callable[[], object]], final: int) -> None:
+    def tick(timeout: float) -> int:
+        index = client.loop.call_count - 1
+        if index < len(steps):
+            steps[index]()
+            return mqtt.MQTT_ERR_SUCCESS
+        return final
+
+    client.loop.side_effect = tick
+
+
+@pytest.mark.parametrize(
+    ("reason", "kind"),
+    [
+        (134, "permanent"),
+        (135, "permanent"),
+        (140, "permanent"),
+        (137, "transient"),
+        (136, "transient"),
+        (133, "permanent"),
+    ],
+)
+def test_connection_refusals_are_classified_for_reconnect(
+    durable: tuple[Mock, ObservationArchive, list[str]], reason: int, kind: str
+) -> None:
+    client, archive, _ = durable
+    run_steps(client, [lambda: connack(client, reason)])
+    with pytest.raises(knmi.NotificationError) as failure:
+        knmi.collect(
+            knmi.SessionLimits(30, 1),
+            CLIENT_ID,
+            TEST_KEY,
+            receiver(archive),
+            lambda _: None,
+        )
+    assert failure.value.kind == kind
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (ssl.SSLCertVerificationError("secret certificate detail"), "permanent"),
+        (ConnectionResetError("secret host detail"), "transient"),
+        (TimeoutError(), "transient"),
+    ],
+)
+def test_transport_errors_are_classified_without_leaking_details(
+    durable: tuple[Mock, ObservationArchive, list[str]], error: Exception, kind: str
+) -> None:
+    client, archive, _ = durable
+    client.loop.side_effect = error
+    with pytest.raises(knmi.NotificationError) as failure:
+        knmi.collect(
+            knmi.SessionLimits(30, 1),
+            CLIENT_ID,
+            TEST_KEY,
+            receiver(archive),
+            lambda _: None,
+        )
+    assert failure.value.kind == kind and "secret" not in str(failure.value)
+
+
+def test_connection_loss_is_transient_but_a_taken_over_session_is_not(
+    durable: tuple[Mock, ObservationArchive, list[str]],
+) -> None:
+    client, archive, _ = durable
+    _fail_with(
+        client,
+        [lambda: connack(client), lambda: suback(client, 1, 1)],
+        mqtt.MQTT_ERR_CONN_LOST,
+    )
+    with pytest.raises(knmi.NotificationError) as lost:
+        knmi.collect(
+            knmi.SessionLimits(30, 1),
+            CLIENT_ID,
+            TEST_KEY,
+            receiver(archive),
+            lambda _: None,
+        )
+    assert lost.value.kind == "transient"
+    client.loop.reset_mock()
+    client.connect.reset_mock()
+
+    def take_over() -> None:
+        client.on_disconnect(client, None, Mock(), Mock(value=142), None)
+
+    _fail_with(
+        client,
+        [lambda: connack(client), lambda: suback(client, 1, 1), take_over],
+        mqtt.MQTT_ERR_CONN_LOST,
+    )
+    with pytest.raises(knmi.NotificationError) as taken:
+        knmi.collect(
+            knmi.SessionLimits(30, 1),
+            CLIENT_ID,
+            TEST_KEY,
+            receiver(archive),
+            lambda _: None,
+        )
+    assert taken.value.kind == "permanent" and "client ID" in str(taken.value)
+
+
+def test_archive_failures_are_local_and_not_reconnected(
+    durable: tuple[Mock, ObservationArchive, list[str]],
+) -> None:
+    client, archive, log = durable
+    with closing(sqlite3.connect(archive.path)) as db, db:
+        db.execute(
+            """CREATE TRIGGER reject_write BEFORE INSERT ON notification_events
+               BEGIN SELECT RAISE(ABORT, 'private disk failure'); END"""
+        )
+    run_steps(
+        client,
+        [
+            lambda: connack(client),
+            lambda: suback(client, 1, 1),
+            lambda: deliver(client, payload("created", "202612151500"), 2),
+        ],
+    )
+    with pytest.raises(knmi.NotificationError) as failure:
+        knmi.collect(
+            knmi.SessionLimits(30, 1),
+            CLIENT_ID,
+            TEST_KEY,
+            receiver(archive),
+            lambda _: None,
+        )
+    assert failure.value.kind == "local" and log == []
+    assert "private" not in str(failure.value)
+
+
+def test_a_reconnect_resumes_the_session_and_commits_before_acknowledging_again(
+    durable: tuple[Mock, ObservationArchive, list[str]],
+) -> None:
+    from habiwise.collection_session import SessionBudget, receive_with_reconnect
+
+    client, archive, log = durable
+    sink = receiver(archive)
+
+    def resume() -> None:
+        client.on_connect(client, None, mqtt.ConnectFlags(True), Mock(value=0), None)
+        deliver(client, payload("created", "202612151500"), 3)  # unacknowledged earlier
+        client.on_message(
+            client,
+            None,
+            Mock(
+                topic=knmi.TOPICS[0],
+                payload=json.dumps(
+                    event("created", "202612151510") | {"id": "second"}
+                ).encode(),
+                qos=1,
+                dup=False,
+                retain=False,
+                mid=4,
+            ),
+        )
+
+    _fail_with(
+        client,
+        [
+            lambda: connack(client),
+            lambda: suback(client, 1, 1),
+            lambda: deliver(client, payload("created", "202612151500"), 2),
+        ],
+        mqtt.MQTT_ERR_CONN_LOST,
+    )
+    attempts = [0]
+
+    def attempt(
+        limits: knmi.SessionLimits, emit: Callable[[dict[str, object]], None]
+    ) -> None:
+        attempts[0] += 1
+        if attempts[0] == 2:
+            client.loop.side_effect = _after_loss(client, resume)
+        knmi.collect(limits, CLIENT_ID, TEST_KEY, sink, emit)
+
+    records: list[dict[str, object]] = []
+    failures: list[tuple[str, int]] = []
+    result = receive_with_reconnect(
+        attempt,
+        SessionBudget(seconds=30, messages=3, connections=3),
+        knmi_refresh.RECONNECT_POLICY,
+        record_failure=lambda kind, count: failures.append((kind, count)),
+        emit=records.append,
+        rng=__import__("random").Random(1),
+        sleep=lambda seconds: None,
+    )
+    assert result.stop == "message_limit" and result.attempts == 2
+    assert result.resumed == [False, True] and failures == [("transient", 1)]
+    statuses = [record["status"] for record in records]
+    assert statuses.count("duplicate") == 1 and statuses.count("new") == 2
+    summary = archive.collection_summary(knmi.SOURCE, NOW, EVENT_POLICY)
+    assert (summary.events, summary.deliveries) == (2, 3)
+    assert log == [
+        "ack 2 after 1 events",
+        "ack 3 after 1 events",
+        "ack 4 after 2 events",
+    ]
+    client.subscribe.assert_called_once()
+    assert all(
+        call.kwargs["clean_start"] is False for call in client.connect.call_args_list
+    )
+    session = archive.collection_summary(knmi.SOURCE, NOW, EVENT_POLICY).session
+    assert session is not None and session.failures == 0
+
+
+def _after_loss(client: Mock, resume: Callable[[], object]) -> Callable[[float], int]:
+    calls = [0]
+
+    def tick(timeout: float) -> int:
+        calls[0] += 1
+        if calls[0] == 1:
+            resume()
+        return mqtt.MQTT_ERR_SUCCESS
+
+    return tick

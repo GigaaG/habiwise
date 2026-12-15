@@ -11,6 +11,7 @@ from pathlib import Path
 
 from habiwise import (
     _event_cli,
+    _recovery_cli,
     knmi_edr,
     knmi_notifications,
     knmi_refresh,
@@ -219,6 +220,7 @@ def _parser() -> argparse.ArgumentParser:
         "--execute", action="store_true", help="fingerprint and import the file"
     )
     _event_cli.add_commands(commands)
+    _recovery_cli.add_commands(commands)
     return parser
 
 
@@ -606,6 +608,8 @@ def _import_wow_history(args: argparse.Namespace, archive: ObservationArchive) -
 def _run(args: argparse.Namespace, archive: ObservationArchive) -> int:
     if args.command in _event_cli.COMMANDS:
         return _event_cli.run(args, archive)
+    if args.command in _recovery_cli.COMMANDS:
+        return _recovery_cli.run(args, archive)
     if args.command in ("refresh-knmi", "refresh-status"):
         return _refresh_knmi(args, archive)
     if args.command == "import-knmi":
@@ -733,6 +737,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     except knmi_notifications.NotificationError as error:
         print(str(error), file=sys.stderr)
     except KeyboardInterrupt:
+        if args.command == "collect-knmi":
+            print(
+                "Collection interrupted. Received notifications and admitted work "
+                "are durable. Claimed work becomes eligible again after its "
+                "reservation expires. Check event-status before retrying.",
+                file=sys.stderr,
+            )
+            return 130
         if args.command == "process-knmi":
             print(
                 "Processing interrupted. Claimed work becomes eligible again after "

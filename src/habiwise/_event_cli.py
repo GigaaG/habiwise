@@ -147,9 +147,30 @@ def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
         return 2
     archive.initialize()
     client_id, _ = archive.notification_session(notifications.SOURCE, _utc_now())
-    counts: dict[str, int] = {}
+    printer = ReceptionPrinter()
+    try:
+        notifications.collect(
+            limits,
+            client_id,
+            key,
+            ArchiveReceiver(
+                archive, notifications.SOURCE, selection, _POLICY, _utc_now
+            ),
+            printer,
+        )
+    finally:
+        printer.summary()
+    return 0
 
-    def emit(record: dict[str, object]) -> None:
+
+class ReceptionPrinter:
+    """Print reception records as they arrive and count them for a closing summary."""
+
+    def __init__(self) -> None:
+        self.counts: dict[str, int] = {}
+
+    def __call__(self, record: dict[str, object]) -> None:
+        counts = self.counts
         status = str(record["status"])
         counts[status] = counts.get(status, 0) + 1
         if status in ("new", "duplicate", "conflict", "rejected"):
@@ -188,23 +209,19 @@ def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
             )
         elif status == "rejected":
             print(f"Rejected delivery  {record['reason']}", flush=True)
+        elif status == "failed":
+            print(
+                _label(f"Connection failed ({record['kind']})  {record['reason']}"),
+                flush=True,
+            )
         else:
             reason = status.replace("_", " ")
             print(
                 f"Stopped  {reason}  deliveries {record.get('received', 0)}", flush=True
             )
 
-    try:
-        notifications.collect(
-            limits,
-            client_id,
-            key,
-            ArchiveReceiver(
-                archive, notifications.SOURCE, selection, _POLICY, _utc_now
-            ),
-            emit,
-        )
-    finally:
+    def summary(self) -> None:
+        counts = self.counts
         received = sum(
             counts.get(name, 0) for name in ("new", "duplicate", "conflict", "rejected")
         )
@@ -219,7 +236,6 @@ def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
             f"  Acknowledged {counts.get('acknowledged', 0)}  Provider requests 0"
             f"  QoS 0 deliveries {counts.get('qos0', 0)}"
         )
-    return 0
 
 
 def _iso(value: object) -> str:
@@ -321,12 +337,23 @@ def _preview(archive: ObservationArchive, budget: int) -> int:
         f"  Next request allowed {_time(gate.opens_at)}"
     )
     remaining = list(groups)
+    streak = archive.priority_streak(knmi_refresh.SOURCE)
     for slot in range(budget):
-        group = choose(remaining, oldest=budget > 1 and slot == budget - 1)
+        longest = choose(remaining, oldest=True)
+        by_streak = streak >= _POLICY.priority_streak
+        last_slot = budget > 1 and slot == budget - 1
+        group = longest if by_streak or last_slot else choose(remaining, oldest=False)
         if group is None:
             break
         remaining.remove(group)
-        reason = "fairness slot" if budget > 1 and slot == budget - 1 else "priority"
+        streak = 0 if group == longest else streak + 1
+        reason = (
+            "fairness slot"
+            if last_slot
+            else "fairness streak"
+            if by_streak
+            else "priority"
+        )
         print(_group_line(group, f"Planned request {slot + 1} ({reason})"))
     if not groups:
         print("No eligible work now.")
@@ -373,6 +400,14 @@ def _status(args: argparse.Namespace, archive: ObservationArchive) -> int:
             f"  broker session present {present}"
             f"  subscription recorded {_time(session.subscribed_at)}"
         )
+    if session is not None:
+        print(
+            f"Continuity  session gap awaiting reconciliation since {_time(session.gap_since)}"
+            f"  consecutive connection failures {session.failures}"
+            f" ({session.failure_kind or 'none'})  last failure {_time(session.failed_at)}"
+            f"  connections held until {_time(session.hold_until)}"
+        )
+    print_recovery_progress(archive)
     print(
         f"Events {summary.events}  Pending {summary.pending_events}"
         f"  Settled {summary.events - summary.pending_events}"
@@ -396,6 +431,35 @@ def _status(args: argparse.Namespace, archive: ObservationArchive) -> int:
     for item in archive.recent_work(args.limit):
         print(_item_line(item, now))
     return 0
+
+
+def print_recovery_progress(archive: ObservationArchive) -> None:
+    progress = archive.recovery_progress(knmi_refresh.SOURCE)
+    streak = archive.priority_streak(knmi_refresh.SOURCE)
+    print(
+        f"Recovery  scopes {len(progress)}"
+        f"  priority streak {streak} of {_POLICY.priority_streak}"
+    )
+    for scope in progress:
+        line = (
+            f"Recovery scope  {scope.station_id}  {','.join(scope.parameters)}"
+            f"  coverage since {_time(scope.coverage_start)}"
+            f"  next scan from {_time(scope.cursor)}"
+            f"  last scan {_time(scope.scanned_at)}"
+        )
+        if scope.sweep is not None:
+            line += (
+                f"  sweep pending {_time(scope.sweep[0])} to {_time(scope.sweep[1])}"
+            )
+        print(_label(line))
+        if scope.unresolved is not None:
+            print(
+                _label(
+                    f"Unresolved older range  {scope.station_id}  {','.join(scope.parameters)}"
+                    f"  {_time(scope.unresolved[0])} to {_time(scope.unresolved[1])}"
+                    "  outside automatic recovery: use a managed historical import"
+                )
+            )
 
 
 def _item_line(item: WorkItem, now: datetime) -> str:
