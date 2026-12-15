@@ -1,6 +1,7 @@
 """Inspect a local observation archive or explicitly retrieve selected stations."""
 
 import argparse
+import os
 import sys
 import time
 from collections.abc import Sequence
@@ -9,6 +10,9 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
+from habiwise import (
+    _credentials as credentials,
+)
 from habiwise import (
     _event_cli,
     _recovery_cli,
@@ -257,7 +261,7 @@ def _refresh_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
         args.station, tuple(part.strip() for part in args.parameters.split(","))
     )
     execute = args.command == "refresh-knmi" and args.execute
-    enabled = knmi_refresh.enabled(scopes if execute else ())
+    enabled = knmi_refresh.enabled()
     policy = knmi_refresh.POLICY
     if execute:
         rows = provider_refresh.run_cycle(
@@ -700,8 +704,24 @@ def _run(args: argparse.Namespace, archive: ObservationArchive) -> int:
     return 0
 
 
+def _argument_texts(args: argparse.Namespace) -> list[str]:
+    """Collect free-form option values; the command name is parser-defined."""
+    texts: list[str] = []
+    for name, value in vars(args).items():
+        if name == "command":
+            continue
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, (str, os.PathLike)):
+                texts.append(os.fspath(item))
+    return texts
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    # Before the archive is opened or any provider is selected.
+    if credentials.contains_secret(_argument_texts(args)):
+        print(credentials.EMBEDDED_KEY_DIAGNOSTIC, file=sys.stderr)
+        return 2
     try:
         return _run(args, ObservationArchive(args.database))
     except knmi_edr.KnmiCredentialError:
@@ -736,6 +756,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
     except knmi_notifications.NotificationError as error:
         print(str(error), file=sys.stderr)
+    except Exception as error:
+        # Last resort. Unclassified errors can carry provider or library text, so
+        # only the exception type is shown.
+        print(
+            f"Unexpected {type(error).__name__}. Details are withheld because they "
+            "may contain credentials.",
+            file=sys.stderr,
+        )
+        return 1
     except KeyboardInterrupt:
         if args.command == "collect-knmi":
             print(

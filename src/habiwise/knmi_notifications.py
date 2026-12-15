@@ -18,11 +18,12 @@ from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
 from paho.mqtt.reasoncodes import ReasonCode
 
+from habiwise import _credentials as credentials
 from habiwise.event_collection import ProviderEvent, Receipt, ReceiptDeferred
 from habiwise.knmi_edr import HISTORY_START, HISTORY_STEP
 from habiwise.recovery import LOCAL, PERMANENT, TRANSIENT
 
-API_KEY_ENV = "HABIWISE_KNMI_NOTIFICATION_API_KEY"
+API_KEY_ENV = credentials.NOTIFICATION_API_KEY_ENV
 DATASET = "10-minute-in-situ-meteorological-observations"
 VERSION = "1.0"
 _EVENT_TYPES = ("created", "updated")

@@ -504,10 +504,15 @@ def test_cli_preview_status_and_disabled_execution_do_not_acquire(
     caller_args = ["--database", str(archive.path)]
     selection = ["--station", "station-private-key-reflection", "--parameters", "ta"]
     for command in ("refresh-knmi", "refresh-status"):
-        assert observation_archive_cli.main(caller_args + [command] + selection) == 0
+        # A station containing the configured key is rejected in every mode.
+        assert observation_archive_cli.main(caller_args + [command] + selection) == 2
+        captured = capsys.readouterr()
+        assert captured.out == "" and "private-key-reflection" not in captured.err
+        legitimate = ["--station", "station-a", "--parameters", "ta"]
+        assert observation_archive_cli.main(caller_args + [command] + legitimate) == 0
         out = capsys.readouterr().out
         assert "Provider requests  0" in out and "decision eligible" in out
-        assert "[redacted]" in out and "private-key-reflection" not in out
+        assert "station-a" in out and "private-key-reflection" not in out
     assert (
         observation_archive_cli.main(
             caller_args

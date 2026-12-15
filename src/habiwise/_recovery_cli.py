@@ -48,13 +48,6 @@ def _time(instant: datetime | None) -> str:
     return utc_timestamp(instant) if instant is not None else "none"
 
 
-def _label(value: str) -> str:
-    key = os.environ.get(notifications.API_KEY_ENV)
-    if key:
-        value = value.replace(key, "[redacted]")
-    return safe_label(value)
-
-
 def _selection_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--station",
@@ -135,7 +128,7 @@ def _print_scope(scope: ScopeRecovery) -> None:
     parameters = ",".join(scope.parameters)
     kind = "established now" if scope.established else "resumed"
     print(
-        _label(
+        safe_label(
             f"Scope {scope.station_id}  {parameters}  {kind}"
             f"  coverage since {_time(scope.coverage_start)}"
             f"  examined {_time(scope.cursor_before)} to {_time(scope.cursor_after)}"
@@ -186,12 +179,6 @@ def _print_plan(plan: RecoveryPlan, *, admitted: bool) -> None:
 
 
 def _selection(args: argparse.Namespace) -> tuple[RefreshScope, ...]:
-    for name in (knmi_edr.API_KEY_ENV, notifications.API_KEY_ENV):
-        key = os.environ.get(name)
-        if key and any(key in station for station in args.station):
-            raise knmi_edr.KnmiConfigurationError(
-                "Provide station IDs separately from the API keys."
-            )
     return knmi_refresh.scopes(
         args.station, tuple(part.strip() for part in args.parameters.split(","))
     )
@@ -200,7 +187,7 @@ def _selection(args: argparse.Namespace) -> tuple[RefreshScope, ...]:
 def _print_policy(selection: Sequence[RefreshScope]) -> None:
     stations = ", ".join(scope.station.station_id for scope in selection)
     print(
-        _label(
+        safe_label(
             f"KNMI stations {stations}  Parameters {','.join(selection[0].parameters)}"
         )
     )

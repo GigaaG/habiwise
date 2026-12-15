@@ -95,13 +95,6 @@ def run(args: argparse.Namespace, archive: ObservationArchive) -> int:
     return _status(args, archive)
 
 
-def _label(value: str) -> str:
-    key = os.environ.get(notifications.API_KEY_ENV)
-    if key:
-        value = value.replace(key, "[redacted]")
-    return safe_label(value)
-
-
 def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
     try:
         limits = notifications.SessionLimits(args.seconds, args.max_messages)
@@ -113,7 +106,7 @@ def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
     )
     stations = ", ".join(scope.station.station_id for scope in selection)
     print(
-        _label(
+        safe_label(
             f"KNMI stations {stations}  Parameters {','.join(selection[0].parameters)}"
         )
     )
@@ -142,9 +135,6 @@ def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
         print("Preview only. Use --live to receive notifications into the archive.")
         return 0
     key = os.environ.get(notifications.API_KEY_ENV, "")
-    if key and any(key in scope.station.station_id for scope in selection):
-        print("Provide station IDs separately from the API key.", file=sys.stderr)
-        return 2
     archive.initialize()
     client_id, _ = archive.notification_session(notifications.SOURCE, _utc_now())
     printer = ReceptionPrinter()
@@ -211,7 +201,7 @@ class ReceptionPrinter:
             print(f"Rejected delivery  {record['reason']}", flush=True)
         elif status == "failed":
             print(
-                _label(f"Connection failed ({record['kind']})  {record['reason']}"),
+                safe_label(f"Connection failed ({record['kind']})  {record['reason']}"),
                 flush=True,
             )
         else:
@@ -249,7 +239,7 @@ def _group_line(group: WorkGroup, prefix: str) -> str:
         if ticks == 1
         else f"{_time(group.first)} to {_time(group.last)}"
     )
-    return _label(
+    return safe_label(
         f"{prefix}  {group.station_id}  {','.join(group.parameters)}  {span}"
         f"  ticks {ticks}  priority {PRIORITIES[group.priority]}"
         f"  waiting since {_time(group.waiting_since)}"
@@ -292,7 +282,7 @@ def _print_outcome(outcome: WorkOutcome) -> None:
     if outcome.last != outcome.first:
         span += f" to {_time(outcome.last)}"
     print(
-        _label(
+        safe_label(
             f"Request  {outcome.station_id}  {span}  priority {PRIORITIES[outcome.priority]}"
             f"  result {outcome.result}  ticks {ticks or 'none'}"
         )
@@ -451,10 +441,10 @@ def print_recovery_progress(archive: ObservationArchive) -> None:
             line += (
                 f"  sweep pending {_time(scope.sweep[0])} to {_time(scope.sweep[1])}"
             )
-        print(_label(line))
+        print(safe_label(line))
         if scope.unresolved is not None:
             print(
-                _label(
+                safe_label(
                     f"Unresolved older range  {scope.station_id}  {','.join(scope.parameters)}"
                     f"  {_time(scope.unresolved[0])} to {_time(scope.unresolved[1])}"
                     "  outside automatic recovery: use a managed historical import"
@@ -469,7 +459,7 @@ def _item_line(item: WorkItem, now: datetime) -> str:
         if item.state == "pending"
         else f"finished {_time(item.finished_at)}"
     )
-    return _label(
+    return safe_label(
         f"{condition:<11}  {item.station_id}  {','.join(item.parameters)}"
         f"  valid {_time(item.valid_at)}  {item.motivation}"
         f"  priority {PRIORITIES[item.priority(now, _POLICY)]}"
