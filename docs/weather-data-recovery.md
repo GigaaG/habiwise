@@ -39,10 +39,10 @@ Habiwise never relies on a single signal.
 - **The connection drops.** A bounded session reconnects after a short, growing
   pause. The first pause is about five seconds and later pauses grow to at most
   five minutes, each slightly randomized.
-- **The broker remembers us.** When the same client reconnects within 24 hours,
-  KNMI usually keeps the subscription and the notifications that were not
-  confirmed. Habiwise resumes and receives them again. Seeing a notification
-  twice is harmless.
+- **The broker remembers us.** When the same client reconnects, the broker
+  may still have the session and queued deliveries. Habiwise accepts queued
+  deliveries and deduplicates messages it already committed. A resumed
+  session alone does not establish that the broker redelivered anything.
 - **The broker forgot us.** After a longer outage the session has expired.
   Habiwise subscribes again and notes that notifications may have been missed.
   That schedules a recent check, described below.
@@ -54,8 +54,8 @@ Habiwise never relies on a single signal.
 
 For each selected station and parameter set, Habiwise remembers where its
 checking stopped. On the next run it looks at the ticks since then that are
-already due, meaning ten minutes of reporting time plus a five-minute allowance
-for publication have passed. A tick is present when the archive holds a value
+already due, meaning at least five minutes have passed since the tick's
+validity time. A tick is present when the archive holds a value
 for it, including an explicit missing value, or recorded that KNMI answered for
 that tick. Everything else is missing and becomes a fetch task marked as
 `recovery`. No provider notification is invented for it.
@@ -73,16 +73,18 @@ fetched again immediately, because some stations never supply some parameters.
 Habiwise revisits a partial tick at most three times, at least 24 hours apart
 and only while KNMI may still correct the file. A tick for which KNMI never
 answered, after five recorded attempts, is revisited at most three times, at
-least six hours apart. A genuine update notification always works at any time.
+least six hours apart. A sweep uses the same cooldowns and revisit counts.
+Genuine updates follow the normal event rules. A permanently invalid work
+item remains invalid.
 
 ### How historical corrections are revisited
 
 KNMI may update a file for up to seven days. When Habiwise knows that it could
-have missed notifications because the broker session expired, it re-requests
-the completed ticks of the last 24 hours before the interruption and everything
-since. An operator can also request a sweep of the last hours with
-`--sweep-hours`. An unchanged answer adds a receipt but no new revision. A
-changed answer adds a revision and keeps the old one.
+have missed notifications because the broker lost the session, it schedules a
+sweep for every established selection. The sweep starts up to 24 hours before
+the interruption and runs through the due ticks, within the seven-day horizon.
+An operator can request a sweep with `--sweep-hours`. A changed answer adds a
+revision and keeps the old one. An unchanged answer adds a receipt.
 
 ### How Habiwise decides what to fetch first
 
@@ -119,7 +121,7 @@ came from a recovery request.
 ```mermaid
 timeline
     title Missing measurements restored without backdating availability
-    12:00 : Measurement tick 12:00 is due
+    12:05 : Measurement tick 12:00 is due after the publication allowance
     12:10 : Connection lost, tick 12:10 never announced
     12:30 : Connection restored, later ticks arrive
     13:05 : Recovery scan finds tick 12:10 missing
@@ -170,24 +172,27 @@ flowchart TD
 ```mermaid
 flowchart TD
     start(["collect-knmi --live"]) --> hold{"Connections held by an earlier failure?"}
-    hold -->|"yes, no --ignore-hold"| skip["Skip reception, still plan and acquire"]
-    hold -->|"no"| connect["Connect, clean start off"]
+    hold -->|"yes, no --ignore-hold"| plan["Plan recovery, acquire if authorized"]
+    hold -->|"no or override"| connect["Connect, clean start off"]
     connect --> ok{"Connected?"}
     ok -->|"yes"| session{"Broker session present?"}
-    session -->|"yes"| resume["Resume the subscription"]
+    session -->|"yes"| local{"Local subscription recorded?"}
+    local -->|"yes"| resume["Resume the subscription"]
+    local -->|"no"| subscribe
     session -->|"no"| subscribe["Subscribe, note the continuity gap"]
     resume --> receive["Save, then acknowledge each delivery"]
     subscribe --> receive
     receive --> over{"Limit reached or connection lost?"}
-    over -->|"limit or time"| plan["Plan recovery, acquire"]
+    over -->|"limit or time"| plan
     over -->|"connection lost"| classify
     ok -->|"no"| classify{"Failure kind"}
     classify -->|"transient"| budget{"Attempts and runtime left?"}
     budget -->|"yes"| wait["Wait with backoff and jitter"]
     wait --> connect
-    budget -->|"no"| stop["Stop, store hold, report"]
+    budget -->|"no"| stop["End reception, store hold, report"]
     classify -->|"permanent: authentication, certificate, client ID taken"| stop
     classify -->|"local: archive busy, full or failing"| stop
+    stop --> plan
 ```
 
 ### Resumed versus expired session
@@ -197,22 +202,34 @@ sequenceDiagram
     participant H as Habiwise
     participant B as KNMI broker
     participant A as Archive
-    Note over H,B: Brief interruption within 24 hours
+    Note over H,B: Reconnect while the broker still retains the session
     H->>B: CONNECT, same client ID, clean start off
     B-->>H: CONNACK, session present yes
-    B-->>H: unacknowledged notifications again
-    H->>A: save, then acknowledge (duplicates are counted)
-    Note over H,B: Interruption longer than the session expiry
+    opt Broker delivers queued messages
+        B-->>H: PUBLISH
+        H->>A: save or deduplicate
+        H->>B: PUBACK for QoS 1
+    end
+    opt Local subscription marker is missing
+        H->>B: SUBSCRIBE both topics, QoS 1
+    end
+    Note over H,B: Reconnect after the broker loses the session
     H->>B: CONNECT, same client ID, clean start off
     B-->>H: CONNACK, session present no
     H->>A: record gap_since, clear the subscription mark
     H->>B: SUBSCRIBE both topics, QoS 1
-    H->>A: plan recovery: gap scan and a recent sweep
+    H->>A: persist sweeps for established scopes and plan selected work
 ```
 
 `connected(session_present)` records the broker answer. A missing session
 after an earlier connection stores `gap_since`, the earlier connection time. The
-planner consumes it in the same transaction that stores the sweep range.
+planner consumes it in the same transaction that stores sweep ranges for all
+established station and parameter scopes of the collection source. Only
+selected scopes admit work in that call. Other scopes retain their ranges until
+selected again, with each pass applying the current seven-day horizon. A new
+station or parameter combination gets its own coverage start and inherits no
+prior sweep. Use `--since` to extend coverage before requesting a historical
+sweep within that horizon.
 
 ### Failure classification
 
@@ -224,9 +241,16 @@ planner consumes it in the same transaction that stores the sweep range.
 
 Provider text and local detail never appear in these diagnostics. Delays are
 `min(300 s, 5 s × 2^(failures−1))` with ±20 % jitter from an injectable
-generator. The count resets after a successful connection. A held session
-reports it and still plans and acquires. The hold is stored in
-`notification_sessions` (`failures`, `failure_kind`, `failed_at`, `hold_until`).
+generator. A CONNACK by itself leaves the streak intact. A new or duplicate
+notification processed durably, or 60 monotonic seconds connected, resets
+escalation. One minute exceeds the 15-second handshake window and separates
+brief connection flaps from sustained reception without requiring a message.
+A held session skips reception, then plans and acquires if authorized. The
+hold is stored in `notification_sessions` (`failures`, `failure_kind`,
+`failed_at`, `hold_until`).
+The collector carries the transient failure streak into later invocations.
+`--ignore-hold` allows an attempt without clearing that streak or changing
+the EDR request gate.
 
 ### Recovery scope and coverage
 
@@ -236,14 +260,15 @@ changed selection is a new scope with its own start:
 | Column | Meaning |
 | --- | --- |
 | `coverage_start` | First tick Habiwise claims to be collecting for this scope |
-| `scan_cursor` | Next tick to examine. Advances only after its work is durably admitted |
+| `scan_cursor` | Next tick to examine. Advances past present ticks, ticks already represented by work, or newly admitted work, with older skipped ranges recorded separately |
 | `unresolved_from`, `unresolved_to` | Ticks older than the horizon that were never examined |
 | `sweep_cursor`, `sweep_end` | A pending reconciliation range, consumed in batches |
-| `scanned_at` | Last write. Idle calls write nothing |
+| `scanned_at` | Last change by a selected-scope planning pass |
 
 The first scan sets the start to the first not-yet-due tick, or to `--since`
 when given (at most seven days back). The cursor never moves backwards except
-when `--since` lowers the start.
+when `--since` lowers the start. A planner with an older timestamp leaves
+progress in place if its due window ends at or before the cursor.
 
 ### Gap detection and admission
 
@@ -258,11 +283,11 @@ flowchart TD
     covered --> each{"For each missing tick"}
     each -->|"no work row"| room{"Admission room?"}
     room -->|"yes"| insert["Insert work, motivation recovery"]
-    room -->|"no"| defer["Stop. Cursor stays at this tick"]
+    room -->|"no"| defer["End gap pass. Cursor stays at first unadmitted tick"]
     each -->|"pending, finished, incomplete, invalid"| skip["Count it. Never touch it"]
     insert --> sweep["Sweep and revisit passes share the room"]
     skip --> sweep
-    defer --> save
+    defer --> sweep
     sweep --> save["Write cursor and sweep range, commit"]
 ```
 
@@ -270,11 +295,15 @@ A tick is **covered** when an `observations` row exists for any requested
 variable at that time, or a recovery or event snapshot of the same parameter
 set lists it among its reported ticks. An explicit null value is an observation
 row. A response that listed the tick but omitted every parameter is covered by
-its reported ticks. Historical import checkpoints are ignored, so a completed
-import cannot hide a recent gap, and recovery never writes one.
+its reported ticks. A historical observation can establish presence for a tick
+without showing that every requested parameter is complete. A partial response
+from an exact-scope acquisition has its own work outcome and revisit schedule.
+Historical import checkpoints establish no tick presence, and recovery writes
+no historical checkpoint.
 
-Preview runs the identical planning inside a transaction that it rolls back, so
-what a preview reports is what `--admit` does.
+Preview uses the same planning logic inside a rolled-back `BEGIN IMMEDIATE`
+transaction on an existing archive. It can contend with writers. A later
+admission recomputes the plan against the then-current archive and time.
 
 ### Sharing one acquisition planner
 
@@ -282,7 +311,7 @@ what a preview reports is what `--admit` does.
 flowchart LR
     event["Provider event: publication or correction"] --> work[("notification_work")]
     gap["Gap scan: recovery"] --> work
-    sweep["Sweep and revisits: reconciliation"] --> work
+    sweep["Sweep or cooldown revisit"] --> work
     work --> groups["plan_groups: adjacent ticks of one origin, up to 72"]
     groups --> choose["claim_work: priority, or longest-waiting after 4 priority claims"]
     choose --> gate{"Shared source gate"}
@@ -293,7 +322,7 @@ flowchart LR
 | Work property | Event work | Recovery work |
 | --- | --- | --- |
 | Motivation | `publication` or `correction` | `recovery` or `reconciliation` |
-| Link to a provider event | `notification_event_work` | None |
+| Link to a provider event | `notification_event_work` | Local admission creates none. Later genuine events can link to the same work |
 | Snapshot `acquisition_kind` | `event` | `recovery` |
 | Priority | `current` only for publications within one hour | `recent` within 24 hours, else `older` |
 
@@ -308,15 +337,19 @@ when its own generation is acquired.
 | --- | --- | --- | --- |
 | None | Insert `recovery` | Insert `reconciliation` if the tick is archived | n/a |
 | Pending or claimed | Count, never touch | Skip | n/a |
-| Completed | Count | Reactivate until the revisit limit | Partial ticks after 24 h |
-| Incomplete | Count | Skip | After 6 h |
+| Completed | Count | Same persisted cap, and 24 h cooldown for partial ticks | Partial ticks after 24 h |
+| Incomplete | Count | After 6 h, with the same persisted cap | After 6 h |
 | Invalid | Count | Skip | Never |
 
 Reactivation increments `generation` and `recovery_count`. Because only an
 existing finished row is reactivated and only inside one transaction with the
 claim logic, a concurrent receipt keeps its own newer generation, and a claim
 in flight remains fenced. Work rows live eight days, longer than the seven-day
-horizon, so a finished row exists for every tick the horizon can examine.
+horizon. Restoring a saved sweep reapplies the horizon and clears an expired
+range before it can recreate pruned terminal work. Explicit sweep lower bounds
+round up to the reporting grid. If the admission limit is reached, the sweep
+resumes at the first unadmitted eligible tick. Ticks still cooling are left to
+the ordinary revisit pass.
 
 ### Work and progress state transitions
 
@@ -327,16 +360,19 @@ stateDiagram-v2
     pending --> incomplete: five recorded omissions
     pending --> invalid: permanent scope error
     pending --> pending: provider failure, retry
-    completed --> pending: event, sweep, or partial revisit (max 3)
-    incomplete --> pending: event, or revisit after 6 h (max 3)
-    invalid --> pending: event only
+    completed --> pending: genuine event
+    completed --> pending: sweep or revisit, cap 3, partial cooldown 24 h
+    incomplete --> pending: genuine event
+    incomplete --> pending: sweep or revisit, cap 3, cooldown 6 h
     completed --> [*]: pruned after 8 days
     incomplete --> [*]: pruned after 8 days
     invalid --> [*]: pruned after 8 days
 ```
 
-Scope progress moves independently: `coverage_start` is fixed, `scan_cursor`
-advances in batches, and a sweep range appears, shrinks and disappears.
+Scope progress moves independently. `--since` can extend coverage,
+`scan_cursor` advances in batches, and a sweep range appears, shrinks and
+disappears. A scanned tick, admitted work item, processed response and complete
+measurement are separate states. A processed response may still be partial.
 
 ### Persistent fairness
 
@@ -357,14 +393,15 @@ existing last-slot rule of a multi-request cycle also stays.
 
 | Trigger | Window | Cost per station |
 | --- | --- | --- |
-| Lost broker session | 24 h before the interruption until now | 2 to 3 requests plus the missing outage window |
+| Lost broker session | 24 h before the interruption through due ticks, clipped to seven days | About 2 to 3 requests for the lookback if contiguous, plus work since the interruption |
 | `--sweep-hours N` | The last N hours, at most 168 | Ticks ÷ 72, rounded up |
 | Partial tick | Revisit after 24 h, at most 3 times | Worst case about 6 requests per day for a station that never reports a requested parameter |
 | Incomplete tick | Revisit after 6 h, at most 3 times | Only for ticks KNMI never answered |
 | Outage of H hours | Missing ticks | ⌈6 × H ÷ 72⌉ requests, for example 1 for 12 h and 14 for seven days |
 
-An unchanged response adds a receipt and no revision. Normal uninterrupted
-operation adds no requests.
+An unchanged response adds a receipt and no revision. These request estimates
+assume contiguous eligible work. Gaps, cooldowns and other work can split
+groups. There is no periodic automatic sweep.
 
 ### Transaction boundaries
 
@@ -392,15 +429,25 @@ publication time from recovery time.
 
 | Item | Bound |
 | --- | --- |
-| Recovery scopes | One row per scope, at most four stations and one parameter set per command |
+| Recovery scopes | One persistent row per distinct scope, at most four stations and one parameter set selected per command |
 | Work per planning call | 500, and never above `5,000 − 1,000 − pending` |
-| Ticks examined per scope and call | 1,008 (seven days) |
+| Ticks examined per scan window | 1,008 per scope for the forward pass and up to 1,008 for the sweep pass |
 | Reported missing ranges | 20 |
 | Reception | 1–3,600 s, 1–1,000 deliveries, 1–10 connection attempts, each attempt at most 1,800 s |
 | Acquisition | 1–10 provider requests and at most 600 s idle wait |
 | Added storage | About 1.8 MB for 4,000 recovery work rows (desktop measurement) |
 | Retention | Recovery rows follow the eight-day work retention. Scope rows persist |
-| Blocking | One EDR request cannot be interrupted before its 10 s timeout, so a session may overrun its runtime by about one request |
+| Blocking | EDR uses a 10 s socket timeout. Connection setup, network I/O and SQLite locking can add time |
+
+`--seconds` budgets the reception phase using a monotonic clock. Planning
+and authorized acquisition can follow even if reception used its budget or
+stopped with a terminal failure. Acquisition has its own request count and
+cumulative idle-wait allowance, plus source-spacing waits. It stops when no
+work is eligible or the next due time cannot be reached within the allowance.
+An already-due idle result ends the invocation instead of polling. The command
+has no hard end-to-end deadline. Cancellation rolls back in-flight archive
+transactions. A committed claim that was interrupted can become eligible again
+after its reservation expires.
 
 ## Design decisions
 
@@ -424,14 +471,18 @@ publication time from recovery time.
 
 - Habiwise cannot replay arbitrary history through MQTT. Broker retention is
   at most 24 hours.
-- A correction to a complete tick that arrives while no session is lost and no
-  event is received is not found. Only genuine events and sweeps find it.
+- Successful session resumption can leave an undelivered correction to a complete
+  tick undiscovered. Genuine events and sweeps can find it. Periodic automatic
+  reconciliation is deferred pending operational evidence.
 - Coverage is judged from the archive. A tick that KNMI never publishes
   becomes `incomplete` and is revisited at most three times.
 - Automatic recovery reaches back seven days. Older ranges need a managed
   historical import and an explicit `--clear-unresolved`.
 - Coordination covers one archive file only, not other archives or other
   applications using the same key.
+- Distinct station and parameter selections can accumulate persistent scope
+  records. There is no automatic deletion. Deleting a record would discard its
+  continuity, sweep and unresolved-range information.
 - No scheduler exists. Recovery runs only while `collect-knmi`, or
   `recover-knmi --admit` followed by `process-knmi --execute`, runs.
 - Desktop benchmarks are not Raspberry Pi results (issue #50). Broker
@@ -511,9 +562,9 @@ uv @cli process-knmi --execute --max-requests 1
 
 ### Recover after an interruption, provider backoff, a full queue or an extended outage
 
-- **Interrupted command.** Rerun it. Received notifications and admitted work
-  are durable. Claimed work becomes eligible again after its two-minute
-  reservation expires.
+- **Interrupted command.** Rerun it. Committed notifications and work are
+  durable, and an unfinished planning transaction rolls back. Claimed work
+  becomes eligible again after its two-minute reservation expires.
 - **Provider backoff.** The processor reports
   `Deferred by the shared KNMI request gate (backoff)` and the next allowed
   time. Wait. Do not use `--ignore-hold`, which only concerns MQTT.
@@ -545,10 +596,10 @@ admitted 0`.
 | | Situation | What Habiwise does |
 | --- | --- | --- |
 | A | Normal uninterrupted collection | Notifications arrive, work coalesces and one request per publication fetches it. Recovery finds nothing and writes nothing |
-| B | Brief interruption, broker session resumes | Reconnect after about five seconds. KNMI redelivers unconfirmed notifications, duplicates are counted, the gap scan finds nothing missing |
-| C | Expired broker session with missed observations | Session present no: resubscribe, store `gap_since`. The gap scan admits the missing ticks as `recovery` work. A sweep re-requests the 24 h before the interruption |
+| B | Brief interruption, broker session resumes | Reconnect after about five seconds. Process queued deliveries if the broker sends them and scan the archive for missing ticks |
+| C | Expired broker session with missed observations | Resubscribe and store `gap_since`. Persist sweep obligations across established scopes and scan the selected scopes for missing ticks |
 | D | Missing observation despite successful reception | The gap scan sees no row for the tick and admits `recovery` work. Fetching it records the response |
-| E | Partial response that may be corrected | The tick is processed and left. After 24 h, then up to twice more, it is requested again. A genuine update works any time |
+| E | Partial response that may be corrected | Revisit after 24 h, up to three times, even when a sweep encounters it. Genuine events follow normal event rules |
 | F | Long provider outage | Failures before a recorded response are not measurement omissions, so the five-attempt budget stays unused. The shared gate defers requests with backoff until KNMI recovers |
 | G | Large backlog with new observations | Current publications go first. Every fifth reservation serves the longest-waiting work. Recovery leaves 1,000 pending slots free |
 | H | Recovery interrupted halfway | The cursor and admitted work were committed together. The next run resumes at the first unadmitted tick |
@@ -559,10 +610,10 @@ admitted 0`.
 ## Windows maintainer validation
 
 Run in PowerShell from the Task 023C checkout with both existing keys set
-privately. The procedure uses a fresh archive, Berkhout and `ta,ff`. It makes
-two MQTT connections and at most three EDR requests. Do not provoke outages,
-rate limiting or broker overload. The offline tests cover those cases. Stop at
-the first failed check and keep the archive.
+privately. Use a fresh archive, Berkhout and `ta,ff`. The complete procedure
+authorizes **at most two MQTT connection attempts and three EDR requests**.
+Run one numbered stage at a time and check the output before proceeding.
+Stop at the first failed precondition or command and keep the archive.
 
 ```powershell
 git rev-parse HEAD
@@ -570,7 +621,8 @@ uv sync --locked
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked python -m mypy
-uv run --locked python -m pytest --durations=20 --basetemp "$env:TEMP\habiwise-023c"
+$testBase = Join-Path $env:TEMP ("habiwise-023c-{0}" -f [guid]::NewGuid())
+uv run --locked python -m pytest --durations=20 --basetemp $testBase
 git diff --check
 
 foreach ($name in "HABIWISE_KNMI_NOTIFICATION_API_KEY", "HABIWISE_KNMI_EDR_API_KEY") {
@@ -582,44 +634,67 @@ $db = Join-Path $env:LOCALAPPDATA ("Habiwise\recovery-validation-{0}.sqlite3" -f
 $cli = @("run", "--locked", "python", "-m", "habiwise.observation_archive_cli", "--database", $db)
 $selection = @("--station", "0-20000-0-06249", "--parameters", "ta,ff")
 
+function Invoke-Archive {
+    & uv @cli @args
+    if ($LASTEXITCODE -ne 0) { throw "Archive command failed. Stop validation." }
+}
+
+function Invoke-ValidationRequest {
+    $preview = Invoke-Archive process-knmi --max-requests 1
+    if (-not ($preview -match '^Shared KNMI request gate eligible\b') -or
+        -not ($preview -match '^Planned request 1 \(')) {
+        throw "The shared gate or work is ineligible. Stop this validation step."
+    }
+    & uv @cli process-knmi --execute --max-requests 1 | Tee-Object -Variable result
+    if ($LASTEXITCODE -ne 0) { throw "EDR acquisition failed. Stop validation." }
+    if (-not ($result -match '^Provider requests 1$')) {
+        throw "Expected one EDR request. This validation step is incomplete."
+    }
+}
+
 # 1. Offline recovery and session previews: no file, no connection.
-uv @cli recover-knmi @selection
-uv @cli collect-knmi @selection
-Test-Path $db
+Invoke-Archive recover-knmi @selection
+Invoke-Archive collect-knmi @selection
+if (Test-Path -LiteralPath $db) { throw "Preview created a file." }
 
 # 2. First MQTT connection: bounded reception, durable receipt, zero EDR requests.
-uv @cli init
-uv @cli receive-knmi @selection --live --seconds 1800 --max-messages 3
-uv @cli event-status
+Invoke-Archive init
+Invoke-Archive receive-knmi @selection --live --seconds 1800 --max-messages 1
+Invoke-Archive event-status
 
 # 3. One EDR request for the received event work.
-uv @cli process-knmi
-uv @cli process-knmi --execute --max-requests 1
+Invoke-Archive process-knmi --max-requests 1
+# After confirming the intended group and gate, run: Invoke-ValidationRequest
 
 # 4. A naturally incomplete selection: the fresh archive lacks the ticks before
 #    reception. Declare coverage from three hours ago and identify the gap locally.
 $since = [DateTime]::UtcNow.AddHours(-3).ToString("o")
-uv @cli recover-knmi @selection --since "$since"
-uv @cli recover-knmi @selection --since "$since" --admit
+$before = Invoke-Archive event-status | Select-String '^Events \d+' | ForEach-Object { $_.Matches[0].Value }
+Invoke-Archive recover-knmi @selection --since "$since"
+Invoke-Archive recover-knmi @selection --since "$since" --admit
+$after = Invoke-Archive event-status | Select-String '^Events \d+' | ForEach-Object { $_.Matches[0].Value }
+if (-not $before -or $before -ne $after) { throw "Provider event count changed during offline admission." }
 
 # 5. Persistence across independent processes, then idempotent preview.
-uv @cli event-status
-uv @cli recover-knmi @selection
+Invoke-Archive event-status
+Invoke-Archive recover-knmi @selection
 
 # 6. Recovery through the shared gate: one request for the missing window.
-uv @cli process-knmi
-uv @cli process-knmi --execute --max-requests 1
+Invoke-Archive process-knmi --max-requests 1
+# After confirming the intended recovery group and gate, run: Invoke-ValidationRequest
 
 # 7. Recovered validity and provenance.
-$start = [DateTime]::UtcNow.AddHours(-3.5).ToString("o")
+$start = $since
 $end = [DateTime]::UtcNow.AddMinutes(1).ToString("o")
-uv @cli query --provider KNMI --station 0-20000-0-06249 --start "$start" --end "$end" --limit 40
+Invoke-Archive query --provider KNMI --station 0-20000-0-06249 --start "$start" --end "$end" --limit 40
 
-# 8. Second MQTT connection with the same archive identity: expect session present yes
-#    within 24 hours, at most one EDR request, and a clean recovery preview.
-uv @cli collect-knmi @selection --live --execute --seconds 300 --max-messages 1 --max-requests 1
-uv @cli recover-knmi @selection
-uv @cli event-status
+# 8. Second MQTT attempt with the same archive identity. Receive and plan first.
+Invoke-Archive collect-knmi @selection --live --seconds 300 --max-messages 1 --max-connections 1 --max-requests 1
+Invoke-Archive recover-knmi @selection
+Invoke-Archive event-status
+# Optional third EDR request, only if the preview identifies an intended group.
+Invoke-Archive process-knmi --max-requests 1
+# If there is an intended eligible group, run: Invoke-ValidationRequest
 
 # 9. SQLite integrity, foreign keys, provenance and stored columns.
 @'
@@ -644,33 +719,49 @@ with closing(sqlite3.connect(uri, uri=True)) as db:
         " AND EXISTS (SELECT 1 FROM notification_event_work WHERE work_id = w.id)"
     ).fetchone()[0]
     print("recovery work", recovery, "linked to provider events", linked)
-    print("recovery snapshots", db.execute(
-        "SELECT COUNT(*) FROM historical_imports WHERE acquisition_kind = 'recovery'").fetchone()[0])
+    snapshots = db.execute(
+        "SELECT COUNT(*) FROM historical_imports WHERE acquisition_kind = 'recovery'"
+    ).fetchone()[0]
+    assert snapshots >= 1, "No recovery snapshot was recorded"
+    print("recovery snapshots", snapshots)
     for row in db.execute("SELECT station_id, coverage_start, scan_cursor FROM recovery_scopes"):
         print("scope", *row)
 print("Schema 1, SQLite integrity, foreign keys and recovery provenance verified.")
 '@ | uv run --locked python - "$db"
+if ($LASTEXITCODE -ne 0) { throw "Archive verification failed." }
 ```
 
 What to check:
 
-- Step 1 prints `Provider requests 0  MQTT connections 0` twice and
-  `Test-Path` prints `False`.
-- Step 2 shows `Subscribed` with QoS 1, `durable yes` and zero provider requests.
+- Step 1 prints `Provider requests 0  MQTT connections 0` twice and leaves no file.
+- Step 2 shows `Subscribed` with QoS 1, `durable yes` and zero provider
+  requests. Verify one genuine event was durably recorded. A session with
+  no usable delivery leaves the event acquisition step incomplete.
+- Before each EDR execution, verify `Shared KNMI request gate eligible`
+  and match `Planned request 1` to the intended station, parameters, and
+  validity range in `event-status`. For step 3 use the announced tick.
+  For step 6 use the missing recovery window. Wait locally until coalescing
+  and normal source spacing have elapsed, then run the offline preview again.
+  A missing group, unexpected group, or source failure is a failed
+  precondition. A zero-request deferral leaves the validation step incomplete.
 - Step 4's preview names the missing ranges and the planned requests. The
   admission reports the same count and no provider event is created. Its
   repeat reports `Already pending` and no new work.
-- Step 5 shows the recovery scope in a new process. A second preview admits
-  zero.
+- Step 5 shows the recovery scope in a new process. Previously admitted ticks
+  stay pending. If a new tick became due between commands, identify it
+  separately from the already admitted range.
 - Step 6 sends one request through the gate. Step 7 shows
   `acquisition recovery` rows with measurement times on the ten-minute grid and
   a later retrieval time. Ticks KNMI has not yet published stay pending and
   count as unavailable attempts. Do not repeat the request earlier than
   `Next work due`.
-- Step 8 reports `broker session present yes` if the broker kept the session.
-  If it reports `no`, record that result and the sweep it schedules. Do not
-  promise redelivery. Report what was observed.
-- Step 9 reports zero linked recovery work and no `historical` snapshot.
+- Step 8 permits one MQTT attempt and spends no EDR request during reception
+  and planning. Record the observed session-present flag and any sweep it
+  schedules. Record redelivery only if it was observed. The optional third
+  EDR request requires its own eligible group preview.
+- Step 9 requires at least one recovery snapshot and no historical import
+  checkpoint. It reports links for inspection. Genuine notifications may
+  link to previously acquired work.
 
 **Stopping conditions.** Stop when any step fails, when a request returns an
 authorization or rate-limit failure, or when three EDR requests have been sent.
@@ -678,22 +769,32 @@ Do not wait 24 hours to force session expiry.
 
 ## Measurements
 
-`scripts/benchmark_recovery.py` measures offline, synthetic and fictional
-workloads. Desktop figures are not Raspberry Pi results.
+`scripts/benchmark_recovery.py` uses temporary SQLite archives, fictional
+stations, fake acquisitions, and an injected clock. The Task 023C.2 run used
+Windows 11 build 26300, Python 3.12.3, and SQLite 3.45.1. The scan timings are
+medians of five previews before establishing the cursor and five idle
+admissions after establishing it. The archive-size comparison holds station
+count, parameters, and the 1,007 due ticks examined constant. The admission
+samples include SQL tracing and Python allocation measurement. These desktop
+samples do not establish Raspberry Pi performance or represent live provider
+latency.
 
 | Workload | Result |
 | --- | --- |
-| One day missing, one station | 144 work rows in 2 calls, 2 planned requests (72 ticks each), 16 ms for the first call, +68 kB, 0.13 MB peak Python allocation |
-| Seven days missing, four stations | 4,000 admitted over 9 calls, 28 ticks deferred by the pending ceiling, 56 planned requests (71.4 ticks per request), 49 ms for the first call, 0.35 s in total, +1.8 MB, 0.39 MB peak Python allocation |
-| Repeat of the same admission | 5.5 ms for four stations: every tick is already pending, nothing is written |
-| Rescan of a complete seven-day horizon, four stations | About 9 ms |
-| Idle planning call | About 10 ms and the file is byte-identical |
-| 28-day archive, one station, seven-day scope | Rescan 2.3 ms against 8.6 ms for the 7-day, four-station archive: cost follows the recovery scope, not the archive size |
+| One day missing, one station | 144 work rows in 2 calls, 2 planned groups (72 ticks each), 16.4 ms for the first call, +69,632 bytes, 119 kB peak traced Python allocation |
+| Seven days missing, four stations | 4,000 admitted over 9 calls, 28 ticks deferred by the pending ceiling, 56 planned groups (71.4 ticks per group), 49.0 ms for the first call, 364 ms in total, +1,880,064 bytes, 390 kB peak traced Python allocation |
+| Repeat admission at the pending ceiling | 5.17 ms for four stations. The 28 deferred ticks are still outside available admission capacity |
+| Seven-day archive, four stations | 26.35 ms coverage scan (4,028 ticks), 8.66 ms established-scope idle planning |
+| Seven-day archive, one station | 7.06 ms coverage scan, 2.18 ms idle planning |
+| 28-day archive, one station | 7.27 ms coverage scan, 2.36 ms idle planning |
 | Small gap after an idle period | 12 ticks (3 per station) admitted in one transaction |
-| One claim per invocation, a backlog and one new event per round | Recovery served 17.5 % of 40 claims, close to the guaranteed 1 in 5 |
-| Existing event benchmark, before and after | Receipt median 9.4 ms against 9.4 ms, duplicates 8.5 against 9.1 ms, processing 0.26 against 0.27 s, backlog planning 38.6 against 41.8 ms. A single `claim_work` sample rose from 48 to 58 ms, since it now also reads and updates the streak |
+| One claim per invocation, a backlog and one new event per round | Recovery served 7 of 40 reservations and exhausted its queue. The scheduler guarantee applies to the longest-waiting eligible group |
+| Existing event benchmark, initial Task 023C comparison | Receipt median 9.4 ms against 9.4 ms, duplicates 8.5 against 9.1 ms, processing 0.26 against 0.27 s, backlog planning 38.6 against 41.8 ms. A single `claim_work` sample rose from 48 to 58 ms |
 
-Plans use `observations` through its unique index, the snapshot lookup through
-`historical_import_snapshots (station_key, end_at)` and `notification_work`
-through its unique key. Existing event collection and query paths are
-unchanged: the full previous suite passes without modification.
+Admission and fairness counts match the original run. The old coverage timing
+measured a scope with an already advanced cursor, which explains the larger
+times for actual coverage scans. Query plans use the observation and work
+indexes and `historical_import_snapshots (station_key, end_at)`. Hashes of the
+main SQLite file matched before and after each idle sample. That establishes
+byte equality at the sampling points. It gives no evidence about transient
+journal or filesystem activity or write-lock contention.

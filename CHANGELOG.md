@@ -7,8 +7,12 @@
   bounded reconnect backoff with jitter and persisted holds. `recover-knmi`
   previews or admits bounded recovery work for missing ten-minute ticks within
   the seven-day horizon, revisits partial and incomplete data with cooldowns and
-  reconciles recent corrections. Recovery reuses the acquisition work model and
-  shared request gate, never fabricates events and never contacts the provider
+  schedules recent reconciliation for all established scopes after a lost
+  broker session. Sweeps align to the reporting grid, retain their place across
+  restarts, and respect the recovery horizon and revisit cooldowns. Both
+  commands reject configured credentials entered as station IDs. Immediate
+  MQTT disconnects retain reconnect escalation. Recovery reuses the work
+  model and shared request gate, never fabricates events or contacts the provider
   while planning. Persistent fairness alternates priority and longest-waiting
   work. Schema v1 evolves again (new `recovery_scopes` and `collection_state`
   tables, acquisition kind `recovery`): earlier development archives, including

@@ -1049,16 +1049,16 @@ Everything else is a Habiwise engineering default, not a measurement.
 | Priority streak | 4 consecutive priority claims, then the longest-waiting group | Persistent fairness; ratio of at least 1 in 5 when the gate admits requests |
 | Recovery horizon | 7 days; older ranges stay unresolved | Matches the documented correction window |
 | Publication allowance | 5 min after the tick | Tick is due at validity plus 5 min; reuses the refresh allowance |
-| Gap scan batch | 1,008 ticks per scope and call, 500 admissions, 20 reported ranges | Bounded work per transaction |
+| Gap and sweep batches | 1,008 ticks per window per scope, 500 total admissions, 20 reported missing ranges | Forward and sweep windows share the admission budget |
 | Recovery pending headroom | 1,000 slots kept free for notifications | Recovery admits only below 4,000 pending items |
 | Incomplete revisit | After 6 h, at most 3 times | Cooldown for ticks KNMI never answered |
 | Partial revisit | After 24 h, at most 3 times, within the horizon | Cooldown for stations that omit a parameter |
-| Lost-session sweep | 24 h before the interruption until now | About 2 to 3 requests per station |
+| Lost-session sweep | From 24 h before the interruption through due ticks, within seven days | Persisted for all established scopes before the loss marker is cleared |
 | Explicit sweep | `--sweep-hours` 1–168 | Operator-initiated reconciliation |
 | Recovery start | First scan time, or `--since` within the horizon | A new installation never reaches back to 2012 |
-| Reconnect | Initial 5 s, doubling to 5 min, ±20 % jitter, 5 attempts | Provisional engineering defaults, not provider requirements |
+| Reconnect | Initial 5 s, doubling to 5 min, ±20 % jitter, 5 attempts by default | Resets after useful durable reception or 60 s connected |
 | Failure holds | Permanent 1 h, local 5 min, transient by backoff | A restarted command does not hammer a broken endpoint |
-| Collection session | Reception 1–3,600 s (default 600), 1–1,000 deliveries (100), 1–10 connections (5), 1–10 requests (3), idle wait 0–600 s (120) | Explicit bounds for one invocation |
+| Collection session | Reception 1–3,600 s (default 600), 1–1,000 deliveries (100), 1–10 connections (5). Acquisition 1–10 requests (3), idle wait 0–600 s (120) | Separate phases and budgets, with no hard end-to-end deadline |
 
 ## Measurements
 

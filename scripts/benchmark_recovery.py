@@ -254,16 +254,7 @@ def complete_archive(
     requests = populate(archive, days, stations)
     base = size(path)
     since = max(LAST_DUE - STEP * (days * 144 - 1), horizon_start(NOW, RECOVERY))
-    plan = archive.plan_recovery(
-        scopes(stations),
-        NOW,
-        RECOVERY,
-        EVENTS,
-        session=knmi_notifications.SOURCE,
-        since=since,
-        admit=True,
-    )
-    first_scan = [
+    coverage_scans = [
         timed(
             lambda: archive.plan_recovery(
                 scopes(stations),
@@ -277,6 +268,15 @@ def complete_archive(
         )
         for _ in range(repeats)
     ]
+    plan = archive.plan_recovery(
+        scopes(stations),
+        NOW,
+        RECOVERY,
+        EVENTS,
+        session=knmi_notifications.SOURCE,
+        since=since,
+        admit=True,
+    )
     plans = archive.plan
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     steady = [
@@ -309,8 +309,9 @@ def complete_archive(
         "stations": stations,
         "archive_bytes": base,
         "acquisition_requests_to_fill": requests,
-        "established_scan_missing": sum(scope.missing for scope in plan.scopes),
-        "rescan_of_complete_horizon_ms": median(first_scan),
+        "coverage_ticks_examined": sum(scope.examined for scope in plan.scopes),
+        "coverage_ticks_missing": sum(scope.missing for scope in plan.scopes),
+        "coverage_scan_preview_ms": median(coverage_scans),
         "steady_state_idle_ms": median(steady),
         "idle_calls_leave_file_unchanged": idle_unchanged,
         "small_gap_after_idle": gap.total,
@@ -392,7 +393,9 @@ def main() -> None:
         directory = Path(temporary)
         for days, stations in ((1, 1), (7, 4)):
             print(json.dumps(missing_window(directory, days, stations)), flush=True)
-        for days, stations in ((args.archive_days, 4), (args.large_days, 1)):
+        for days, stations in dict.fromkeys(
+            ((args.archive_days, 4), (args.archive_days, 1), (args.large_days, 1))
+        ):
             print(
                 json.dumps(complete_archive(directory, days, stations, args.repeats)),
                 flush=True,
