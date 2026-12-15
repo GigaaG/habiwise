@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add event-driven KNMI observation collection with explicit, bounded
+  `receive-knmi`, `process-knmi` and `event-status` archive commands. Events
+  are committed before manual QoS 1 acknowledgement and deduplicated by
+  CloudEvents source and ID. Work for the selected stations and parameters is
+  coalesced into closed-tick EDR requests, prioritized, retried within bounds
+  and revisited for corrections. Retention is bounded. Refresh, event
+  processing and `import-knmi` now share one KNMI request gate per archive;
+  historical imports therefore space requests by ten seconds instead of four
+  and defer across processes. Schema v1 evolves again: archives from before
+  this change, including refresh archives, are rejected unchanged and need a
+  fresh path. Automated coverage is offline; maintainer live validation is
+  pending (#44). [Weather data collection](docs/weather-data-collection.md)
+
 - Add a bounded MQTT diagnostic for KNMI ten-minute observation file events
   with an offline subscription preview and an explicit live session. Automated
   coverage is offline. The maintainer verified both event types on Windows.

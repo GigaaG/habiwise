@@ -47,8 +47,13 @@ privacy-focused home intelligence.
   Preview the KNMI MQTT subscription offline or explicitly listen for a small
   sample of file events. The maintainer received both event types on Windows
   and verified the filename validity against the source file and EDR.
-  Automatic collection and gap recovery are planned.
   [KNMI notification guide](docs/integrations/knmi-notifications.md)
+  Receive KNMI file events into the archive in an explicit, bounded session,
+  then fetch only the announced windows for selected stations. Updates are
+  combined, corrections are revisited and all KNMI requests from one archive
+  share one request gate. Tested offline; maintainer live validation is
+  pending. Background operation, reconnection and gap recovery are planned.
+  [How weather data collection works](docs/weather-data-collection.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)

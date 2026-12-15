@@ -230,19 +230,32 @@ before the request. Provider I/O runs outside the transaction. A second
 transaction commits normalized observation receipts and successful persistence
 together. Source gates and attempt records survive restarts. A timed reservation
 lets another process recover after interruption and prevents a superseded
-attempt from committing. Coordination covers refresh calls sharing the same
-archive file. [KNMI refresh guide](integrations/knmi-edr.md#refresh-selected-observations)
+attempt from committing. The source gate is shared by refresh, event-driven
+work and managed historical imports on the same archive file. Other archives
+and applications are not coordinated.
+[KNMI refresh guide](integrations/knmi-edr.md#refresh-selected-observations)
 
-### KNMI notification diagnostics
+### KNMI notifications and event-driven collection
 
-The KNMI MQTT adapter owns broker authentication, the scoped subscription and
-the translation of file events to structured diagnostics. For the supported
-KNMI ten-minute dataset v1.0, the file timestamp is the reporting interval
-end and EDR validity. The CLI starts one
-bounded session on explicit request. This path is independent of the EDR
-acquisition and SQLite archive. Durable receipt, EDR scheduling and gap
-reconciliation are future work.
-[KNMI notification guide](integrations/knmi-notifications.md)
+The KNMI MQTT adapter owns broker authentication, the scoped subscription,
+session settings, payload validation, event fingerprints and manual
+acknowledgement. For the supported KNMI ten-minute dataset v1.0, the file
+timestamp is the reporting interval end and EDR validity. The diagnostic CLI
+prints events without archive access.
+
+`habiwise.event_collection` holds the provider-neutral application logic:
+events, work items, coalescing, priority, fairness, tick assessment and a
+bounded processing cycle behind storage and acquisition ports.
+`habiwise.knmi_refresh` composes it with the EDR adapter and the shared source
+gate. The archive adapter commits each event and its work before the MQTT
+adapter acknowledges it. Event identity (CloudEvents source and ID) is
+separate from work identity (source, station, parameters and validity).
+Network I/O runs outside SQLite write transactions. Observations, provenance,
+the work outcome and the gate release commit together. Generation counters
+keep updates that arrive during a request. Commands run explicitly and
+boundedly; there is no service, reconnect loop or gap reconciliation yet.
+[Weather data collection](weather-data-collection.md)
+· [KNMI notification guide](integrations/knmi-notifications.md)
 
 ## Runtime and data
 

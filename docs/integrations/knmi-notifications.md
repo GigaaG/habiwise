@@ -1,11 +1,21 @@
-# KNMI file notification diagnostics
+# KNMI file notifications
 
-Task 023A can preview or explicitly listen for file events for KNMI's
-ten-minute in-situ meteorological observations, version 1.0. The receiver
-reports what arrives on MQTT. Automatic EDR collection, corrections and gap
-recovery are tracked in [issue #44](https://github.com/GigaaG/habiwise/issues/44).
-The maintainer validated MQTT on Windows and compared one source file
-with EDR. See the [live evidence](#windows-live-evidence).
+Habiwise listens for file events for KNMI's ten-minute in-situ
+meteorological observations, version 1.0, in two ways:
+
+- The **diagnostic** (`habiwise.knmi_notification_cli`, Task 023A) prints
+  what arrives on MQTT and stores nothing. The maintainer validated it on
+  Windows and compared one source file with EDR. See the
+  [live evidence](#windows-live-evidence).
+- The **archive receiver** (`receive-knmi`, Task 023B) stores each event
+  durably before acknowledging it and turns it into acquisition work.
+  [Weather data collection](../weather-data-collection.md) explains the
+  receipt, processing and runbook. It is tested offline and awaits maintainer
+  live validation.
+
+This page documents the provider contract both rely on. Reconnection and
+recovery after an expired session are tracked in
+[issue #44](https://github.com/GigaaG/habiwise/issues/44).
 
 ## Provider contract
 
@@ -13,11 +23,11 @@ with EDR. See the [live evidence](#windows-live-evidence).
 | --- | --- |
 | Broker | KNMI specifies `mqtt.dataplatform.knmi.nl:443` over WebSockets and recommends MQTT 5.0. It also supports MQTT 3.1.1. The published Paho example uses Paho's default `/mqtt` path implicitly. Habiwise configures it explicitly and uses the system trust store, hostname verification, and TLS 1.2 or newer. The maintainer verified this endpoint on Windows. The full range of TLS versions offered by the broker remains unverified. |
 | Authentication | KNMI authenticates using the Notification API key as the MQTT password. The username is unused, and the diagnostic sends the example's `token` placeholder. Set `HABIWISE_KNMI_NOTIFICATION_API_KEY` privately. EDR uses its own key. |
-| Client identity | KNMI calls for a stable, unique, self-generated ID per client. The diagnostic takes a locally generated UUID4 to reuse across runs. Reuse it for sequential diagnostics only. A second connection with the same ID displaces the first. Keep diagnostic and future production IDs distinct. |
+| Client identity | KNMI calls for a stable, unique, self-generated ID per client. The diagnostic takes a locally generated UUID4 to reuse across runs. Reuse it for sequential diagnostics only. A second connection with the same ID displaces the first. The archive receiver creates and stores its own UUID4 per archive, distinct from the diagnostic ID. |
 | Topics | KNMI documents a scoped wildcard ending in `/1.0/#`. The diagnostic subscribes to the two exact documented topics below in one request. |
 | Delivery | KNMI supports QoS 0 and QoS 1. The AsyncAPI binding describes file events as QoS 1 and non-retained. The diagnostic requests QoS 1 and reports both granted and actual delivery QoS, along with duplicate and retain flags. Delivery may be duplicated and can arrive out of order. |
-| Sessions and replay | MQTT 5 clean start discards prior state for the ID. A session configured with clean start off and positive expiry can resume with the same ID and recover eligible queued QoS 1 deliveries. KNMI increased the maximum storage time for sessions and undelivered messages from one hour to 24 hours on 2026-04-30. Its example requests 86,400 seconds. The diagnostic uses clean start and expiry zero and connects once. It leaves no subscription queue for a later run. KNMI documents no arbitrary historical replay. |
-| Limits and fair use | KNMI calls for one stable ID per client, few parallel connections, backoff on reconnect, and a recognizable client. This diagnostic identifies itself as Habiwise, uses one connection and has no automatic reconnect. The references give no numeric session-count, connection-rate, broker packet-size or offline queue-depth limits. The EDR request quota is a separate policy. |
+| Sessions and replay | MQTT 5 clean start discards prior state for the ID. A session configured with clean start off and positive expiry can resume with the same ID and recover eligible queued QoS 1 deliveries. KNMI increased the maximum storage time for sessions and undelivered messages from one hour to 24 hours on 2026-04-30. Its example requests 86,400 seconds. The diagnostic uses clean start and expiry zero and connects once. It leaves no subscription queue for a later run. The archive receiver uses clean start off and 86,400 seconds and reports whether the broker kept a session. KNMI documents no arbitrary historical replay. |
+| Limits and fair use | KNMI calls for one stable ID per client, few parallel connections, backoff on reconnect, and a recognizable client. Both receivers identify themselves as Habiwise, use one connection and have no automatic reconnect. The references give no numeric session-count, connection-rate, broker packet-size or offline queue-depth limits. The EDR request quota is a separate policy. |
 
 ```text
 dataplatform/file/v1/10-minute-in-situ-meteorological-observations/1.0/created
@@ -54,8 +64,8 @@ The schema has no separate file revision, checksum, per-file modification
 timestamp or EDR publication timestamp. `datasetVersion` is the dataset's
 version. The documented `time`, when supplied, is the occurrence time of
 the event. The diagnostic accepts UTC `Z` and `+00:00` and emits UTC.
-`received_at` is the local UTC callback time. Future processing should track
-its own completion time independently.
+`received_at` is the local UTC callback time. The archive receiver records
+its own receipt time at commit and the work completion time separately.
 
 KNMI's dataset guide shows the filename timestamp as the interval start and
 the NetCDF and EDR timestamps as its end. The maintainer's direct source check
@@ -132,8 +142,9 @@ TLS support. The same wheel is expected to work on a Raspberry Pi with a
 supported Python and trust store. Native Pi execution remains unverified.
 The permissive BSD-3-Clause option is compatible with Habiwise's licence
 when Paho's distribution notices are preserved. Paho provides MQTT 5,
-WebSockets, callback API v2 and optional manual acknowledgement. Here it
-acknowledges QoS 1 automatically after the callback returns.
+WebSockets, callback API v2 and optional manual acknowledgement. The
+diagnostic acknowledges QoS 1 automatically after the callback returns. The
+archive receiver uses manual acknowledgement after the archive commit.
 [PyPI release and licensing](https://pypi.org/project/paho-mqtt/2.2.0/)
 · [Paho client documentation](https://eclipse.dev/paho/files/paho.mqtt.python/html/client.html)
 · [Paho release notes](https://eclipse.dev/paho/files/paho.mqtt.python/html/changelog.html)
@@ -269,48 +280,20 @@ prior snapshot for comparison.
 [KNMI EDR API](https://developer.dataplatform.knmi.nl/edr-api)
 · [Existing archive refresh policy](knmi-edr.md#refresh-selected-observations)
 
-## Decisions for Tasks 023B and 023C
+## Decisions after Task 023A
 
-- **Durable receipt and session.** Use a short SQLite transaction in the
-  same archive to persist the normalized event and receipt time. Use one
-  stable per-installation production ID, clean start off, and a bounded
-  expiry of at most 24 hours. Confirm `session_present` and subscribe when
-  session state is absent. Use Paho manual acknowledgement for QoS 1 after
-  durable receipt, including when a duplicate already exists. Keep callback
-  work short and verify broker behavior on process interruption before
-  relying on resume. Reconnect with bounded backoff and jitter.
-- **Event identity and corrections.** Start with a unique source and ID
-  constraint once live evidence confirms their suitability. Keep filename
-  and validity for routing. Different IDs for one filename may represent
-  separate updates. QoS flags and packet IDs cannot establish uniqueness.
-  Treat an update as a targeted revisit of the affected window for selected
-  stations, eligible even when ordinary freshness would suppress a fetch.
-  The resulting fetch still observes provider gates.
-- **Request coordination and coalescing.** Share the existing archive
-  source reservation and gate across refresh, notification work and KNMI
-  historical imports. Reuse the ten-minute grid and group adjacent eligible
-  ticks per station and selected parameter set into bounded EDR queries.
-  Give current windows first claim when the gate opens. Keep deferred station
-  and correction work eligible for later runs, since today's refresh cycle
-  returns immediately when the gate defers a station. Bound the total work
-  and reserve a small budget for older work when current requests allow it.
-- **Publication lag and completion.** Treat a notification as a signal to
-  check EDR. An empty or sparse response may still be missing late data.
-  Give these windows bounded retry eligibility using observed timing and the
-  existing backoff and provider policy. Historical import completion records
-  a successful processing attempt and should remain eligible for targeted
-  revisits. Perform network I/O outside the write transaction, then atomically
-  commit normalized observations, receipts, and event result using the
-  existing attempt fencing pattern.
-- **Recovery and retention.** Resume eligible broker deliveries when possible.
-  Reconcile a bounded recent range through EDR if the MQTT session is lost
-  or expired, using separate limits for gaps and corrections. Retain
-  completed event identities across at least the broker replay horizon and
-  the agreed correction window. KNMI's documented seven-day period for late
-  readings informs that window. Prune terminal event records under explicit
-  age and size limits and preserve actionable pending work.
+Task 023B implemented durable receipt in the archive, a per-archive
+production client ID with clean start off and 24-hour expiry, manual
+acknowledgement after commit, CloudEvents source and ID deduplication,
+coalesced and prioritized EDR work, correction revisits, bounded retries,
+a request gate shared with refresh and historical imports, and bounded
+retention. [Weather data collection](../weather-data-collection.md) describes
+the implementation, its defaults and its limitations.
 
-The Windows sample confirms the envelope and QoS for both event types.
-Use further evidence on redelivery and EDR timing when choosing retry and
-retention values. Task
-023A leaves the archive schema at version 1.
+Still planned for Task 023C:
+
+- Reconnection with bounded backoff and jitter, and long-running operation.
+- Detection of a lost or expired broker session and bounded reconciliation of
+  recent windows through EDR, with separate limits for gaps and corrections.
+- Verification of broker redelivery after interruption and of event ID
+  stability across redeliveries.

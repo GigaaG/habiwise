@@ -3,8 +3,8 @@
 The archive stores normalized weather station metadata and observations in a
 local SQLite file. The Python interface accepts records from any provider.
 The CLI supports recent ingestion from KNMI EDR and WOW, bounded KNMI refresh,
-resumable historical KNMI imports, local historical WOW imports and offline
-inspection. It uses Python's
+event-driven KNMI collection, resumable historical KNMI imports, local
+historical WOW imports and offline inspection. It uses Python's
 standard-library `sqlite3`.
 
 ## Initialize and inspect
@@ -96,11 +96,22 @@ Per-parameter freshness uses measurement validity and the active revision at
 the availability cutoff. Missing or invalid values stay in the archive and
 do not establish freshness.
 
-The current development schema v1 adds two tables for source and scope
+The current development schema v1 has two tables for source and scope
 attempt state and a station/variable/validity index for freshness lookups.
 Observations and their retrieval and import provenance stay in the existing
 tables. Earlier v1 files are rejected and preserved. Initialize a separate
 fresh path. The earlier checkout can still read its own layout.
+
+## Collect KNMI observations from file events
+
+`receive-knmi`, `process-knmi` and `event-status` store KNMI file events and
+fetch the announced windows for selected stations. Schema v1 adds four tables
+for the receiver session, event identities, acquisition work and their links.
+Archives from before Task 023B, including Task 022 refresh archives, are
+rejected unchanged and need a fresh path. Observations from event work are
+stored through the historical import path with chunk provenance.
+[Weather data collection](weather-data-collection.md) describes the workflow,
+storage, retention and runbook.
 
 ## Import historical KNMI records
 
@@ -123,8 +134,12 @@ EDR key. Each request covers one station, the selected parameters and up to
 12 hours. Adjacent requests use distinct reporting ticks. The plan cap is
 2,000 chunks. Each run attempts at most 25 requests by default. Use
 `--max-requests` with a value from 1 to 100 to change that budget. The importer
-sends requests serially and waits at least four seconds between them within an
-invocation. The API quota is shared by all uses of the key. A failure stops the
+sends requests serially through the archive's shared KNMI request gate, at least
+ten seconds apart and also across processes, together with refresh and event
+processing. It waits for that spacing within a run. When another request holds
+the gate, or after a rate limit or backoff, it stops and reports when the next
+request is allowed. Rerun the same command after that time. The API quota is
+shared by all uses of the key. A failure stops the
 run and reports any supplied `Retry-After` guidance. Each response has the same
 10-second socket timeout and 2 MiB limit as recent retrieval.
 
