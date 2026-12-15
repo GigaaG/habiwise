@@ -334,7 +334,8 @@ clock moved. Leases are short (about two minutes) and expire on their own.
 directions. Hosts that use another time service (chrony, ntpd), Windows and
 macOS give `unknown` and behave as they did before this feature, apart from the
 anomaly checks that need no evidence. A probe for another service can be added
-behind the same `SyncEvidence` interface without changing the policy.
+behind the same `SyncEvidence` interface without changing the policy
+([#70](https://github.com/GigaaG/habiwise/issues/70)).
 
 **Validation.** The matrix, every anomaly, mid-run steps, revalidation, the
 command refusals, the prune and acquire gates and the interaction with recovery
@@ -367,7 +368,7 @@ that do not carry over to a Raspberry Pi.
   Open-Meteo forecast retrieval time, PDOK validation time, the solar and
   station-discovery command-line tools, waste collection dates and the month
   bound check for historical WOW files. A wrong clock affects what those show,
-  not stored archive data.
+  not stored archive data ([#71](https://github.com/GigaaG/habiwise/issues/71)).
 - No external time service is contacted, so the accuracy of a synchronized clock
   is the operating system's.
 
@@ -382,7 +383,7 @@ that do not carry over to a Raspberry Pi.
 - New provider adapters should check that an observation's time is not ahead of
   the anchored time by more than the provider's known latency before storing it.
   The current KNMI path does not yet compare receipt lag against valid time
-  (candidate follow-up).
+  ([#71](https://github.com/GigaaG/habiwise/issues/71)).
 - Time-dependent adapters outside the archive, such as the WOW client, already
   read time through the guard, but have no separate hardening.
 - Keep deadlines out of the high-water mark.
