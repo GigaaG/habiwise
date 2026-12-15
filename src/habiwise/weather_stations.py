@@ -1,7 +1,7 @@
 """Discover and select observation stations using local coordinates."""
 
 from bisect import bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -301,6 +301,39 @@ def _coverage_order(candidate: StationCandidate) -> tuple[bool, float, bool, str
     return known_without_recent, distance, not recent, provider, station_id
 
 
+def _fill_local_sector_gaps(
+    automatic: list[StationCandidate],
+    local: list[StationCandidate],
+    manual: list[StationCandidate],
+    reference: StationCandidate | None,
+) -> set[StationIdentity]:
+    covered = Counter(item.geography.sector for item in manual + automatic)
+    added: set[StationIdentity] = set()
+    for candidate in sorted(local, key=_coverage_order):
+        sector = candidate.geography.sector
+        if sector is None or covered[sector]:
+            continue
+        # Keep the closest pick and the official reference. Replace the farthest
+        # pick whose removal leaves every already represented sector covered.
+        for index in range(len(automatic) - 1, 0, -1):
+            incumbent = automatic[index]
+            previous_sector = incumbent.geography.sector
+            if incumbent is reference or (
+                previous_sector is not None and covered[previous_sector] == 1
+            ):
+                continue
+            automatic[index] = candidate
+            covered[previous_sector] -= 1
+            covered[sector] += 1
+            added.add(candidate.station.identity)
+            break
+        else:
+            break
+    if added:
+        automatic.sort(key=_distance_order)
+    return added
+
+
 def select_stations(
     candidates: Iterable[StationCandidate],
     policy: SelectionPolicy = SelectionPolicy(),
@@ -372,6 +405,12 @@ def select_stations(
         automatic = automatic[: limit - 1]
         automatic.append(reference)
 
+    local_coverage: set[StationIdentity] = set()
+    if len(local) > sum(
+        item.geography.distance_km <= policy.initial_radius_km for item in automatic
+    ):
+        local_coverage = _fill_local_sector_gaps(automatic, local, manual, reference)
+
     for item in automatic:
         reason = "local core"
         if item is reference:
@@ -380,6 +419,8 @@ def select_stations(
                 if item.geography.distance_km <= policy.initial_radius_km
                 else "official reference"
             )
+        elif item.station.identity in local_coverage:
+            reason = "geographic coverage"
         reasons[item.station.identity] = reason
 
     covered = {item.geography.sector for item in manual + automatic}

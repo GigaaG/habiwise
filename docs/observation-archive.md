@@ -79,6 +79,15 @@ failed first ingestion can leave an empty initialized archive. Provider
 requests finish before the write transaction starts. An ingestion failure
 returns a diagnostic and no partial batch. Each explicit command runs once.
 
+New ingestion requires each observation's UTC validity to be at or before
+its own retrieval. Receipts can arrive out of order, and historical or
+backfilled observations may have any age at retrieval. Measurement bounds
+retain their [source semantics](architecture.md#weather-observations),
+including nominal WOW buckets that can end after retrieval and counters
+with unspecified intervals. Reads of existing schema-v1 files preserve their
+stored timestamps and apply the original structural checks. Schema v1
+requires no migration for this ingestion rule.
+
 ## What the archive stores
 
 Schema version 1 uses SQLite's `user_version` and an application identifier.
@@ -382,18 +391,25 @@ revision runs, cutoff boundaries, offsets, variable filters and pinned
 metadata. SQLite integrity and foreign-key checks passed on all six retained
 benchmark databases. These results describe the Cloud setup and workload.
 
-### Task 019 Windows maintainer check
+### Windows maintainer check for Tasks 018–020
 
-Run from the repository root in PowerShell. This validation is pending.
+Run from the repository root in PowerShell. This offline validation is
+pending on native Windows. Use the stacked Task 020 branch for all three
+tasks. The focused run covers the Task 018 socket guard and CLI diagnostics,
+Task 019 archive queries and lightweight statistics, and Task 020 observation
+timing and station selection.
 
 ```powershell
-git fetch origin refs/heads/perf/observation-archive:refs/remotes/origin/perf/observation-archive
-git switch perf/observation-archive
-git pull --ff-only origin perf/observation-archive
+git fetch origin refs/heads/fix/observation-station-reliability:refs/remotes/origin/fix/observation-station-reliability
+git switch fix/observation-station-reliability
+git pull --ff-only origin fix/observation-station-reliability
+git merge-base --is-ancestor 817f73de5b71430688b9d192b17f67e0e2583c45 HEAD
+if ($LASTEXITCODE -ne 0) { throw "Expected Task 019 base is missing" }
 uv sync --locked
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked mypy
+uv run --locked pytest tests/test_offline_guard.py tests/test_cli_arguments.py tests/test_observation_archive.py tests/test_observation_archive_cli.py tests/test_weather_observations.py tests/test_knmi_edr.py tests/test_wow.py tests/test_weather_stations.py tests/test_weather_stations_cli.py
 uv run --locked pytest --durations=20
 git diff --check
 
@@ -406,13 +422,17 @@ function Invoke-ObservationArchive {
 Invoke-ObservationArchive init
 Invoke-ObservationArchive stats
 Invoke-ObservationArchive stats --lightweight
+Invoke-ObservationArchive query --provider fictional-0 --station station-0 --start 2025-01-01T00:00:00Z --end 2025-01-02T00:00:00Z --limit 50 --offset 250
 Invoke-ObservationArchive query --provider fictional-0 --station station-0 --start 2025-01-01T00:00:00Z --end 2025-01-02T00:00:00Z --history --as-of 2025-01-01T12:00:00Z --limit 50 --offset 250
 ```
 
 The benchmark performs integrity and foreign-key checks on the fictional
 archive. Compare the full and lightweight record counts. To check a previous
 schema-v1 archive, set `$db` to a local copy made using the backup guidance
-above and rerun `init` and both `stats` commands.
+above and rerun `init`, both `stats` modes and the queries with a stored
+station identity and validity range. Keep the resulting archive data local.
+The eventual pull requests still require GitHub Windows and Linux CI and
+the applicable security checks.
 
 ### Task 016A optional Windows live check
 

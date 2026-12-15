@@ -75,9 +75,11 @@ stations. Its `timestamp` is the UTC start of the selected five-minute
 bucket. The aggregation job floors submitted UTC timestamps to five-minute
 boundaries and groups rows in the half-open interval from the bucket start
 to five minutes later. Habiwise preserves each station's timestamp as
-`valid_at` and stores retrieval time separately. The five-minute bounds
-describe how WOW groups submitted values. A station's native sampling,
-averaging and reporting intervals are unknown. The reported five- and
+`valid_at` and stores retrieval time separately. A usable observation has a
+bucket start at or before retrieval. The nominal bucket end can be later
+than retrieval because the bounds describe how WOW groups submitted values.
+A station's native sampling, averaging and reporting intervals are unknown.
+The reported five- and
 ten-minute cadences from browser inspection do not establish native
 measurement intervals or distinct aggregation rules by station class.
 
@@ -127,9 +129,10 @@ including zero and suspect readings, without additional plausibility filters.
   WOW and KNMI EDR may carry the same physical station with different IDs.
   Station reconciliation is deferred, and the adapter does not fetch station
   owners' metadata.
-- A station with a missing or invalid timezone-aware timestamp or a non-object
-  `primary` is kept with no measurements. Its measurement record is counted
-  as unusable. Within a usable measurement record, omitted fields and JSON
+- A station with a missing or invalid timezone-aware timestamp, a bucket start
+  after retrieval or a non-object `primary` is kept with no measurements.
+  Its measurement record is counted as unusable. Within a usable measurement
+  record, omitted fields and JSON
   null produce missing observations. Non-numeric, nonfinite and unrepresentable
   values are skipped and counted as invalid. Extra keys in `primary` are
   counted as unsupported without recording their names or values.

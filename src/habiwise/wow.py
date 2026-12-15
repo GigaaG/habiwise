@@ -25,6 +25,7 @@ from habiwise.weather_observations import (
     WeatherObservation,
     WeatherStation,
     _parse_provider_timestamp,
+    _validate_retrieval_time,
 )
 
 PROVIDER = "WOW"
@@ -197,6 +198,7 @@ def fetch_snapshot() -> WowSnapshot:
         primary = properties.get("primary")
         try:
             start = _parse_provider_timestamp(properties.get("timestamp"))
+            _validate_retrieval_time(start, retrieved_at)
             end = start + _BUCKET_LENGTH
         except (ValueError, OverflowError):
             unusable_records += 1

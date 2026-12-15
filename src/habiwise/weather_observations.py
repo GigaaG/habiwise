@@ -91,6 +91,12 @@ def _parse_provider_timestamp(timestamp: object) -> datetime:
     return datetime.fromisoformat(timestamp).astimezone(UTC)
 
 
+def _validate_retrieval_time(valid_at: datetime, retrieved_at: datetime) -> None:
+    """Validate UTC times at acquisition and ingest, independently of archive reads."""
+    if valid_at > retrieved_at:
+        raise ValueError("Observation validity must be at or before retrieval.")
+
+
 @dataclass(frozen=True, slots=True)
 class StationIdentity:
     provider: str

@@ -413,3 +413,126 @@ def test_expansion_adds_same_sector_only_to_reach_minimum() -> None:
         "automatic station minimum",
         "selection goals satisfied",
     ]
+
+
+def dense_network() -> tuple[list[WeatherStation], list[WeatherObservation]]:
+    north = [station(f"north-{index:02}", 0.005 * index) for index in range(1, 15)]
+    east_stale = station("east-stale", longitude=0.07)
+    east = station("east-a", longitude=0.08)
+    east_tied = station("east-b", longitude=0.08)
+    south = station("south", -0.09)
+    west = station("west", longitude=-0.1)
+    northeast = station("northeast", 0.11, 0.11)
+    official = station(
+        "official", 0.17, -0.17, classification=StationClassification.OFFICIAL
+    )
+    outside = station("outside", -0.6)
+    stations = [
+        *north,
+        east_stale,
+        east,
+        east_tied,
+        south,
+        west,
+        northeast,
+        official,
+        outside,
+    ]
+    observations = [
+        WeatherObservation(item.identity, Variable.TEMPERATURE, 0, valid_at, NOW)
+        for item, valid_at in (
+            (north[0], NOW),
+            (south, NOW),
+            (northeast, NOW),
+            (east_stale, NOW - timedelta(hours=1)),
+            (west, NOW - timedelta(hours=1)),
+        )
+    ]
+    return stations, observations
+
+
+def test_oversubscribed_core_covers_more_sectors_with_local_stations() -> None:
+    stations, observations = dense_network()
+    candidates = discover(stations, observations)
+    result = select_stations(candidates)
+    assert result == select_stations(reversed(candidates))
+    assert [item.station.identity.station_id for item in result.selected] == [
+        *(f"north-{index:02}" for index in range(1, 9)),
+        "east-a",
+        "south",
+        "west",
+        "official",
+    ]
+    assert result.uncovered_sectors == (Sector.NE, Sector.SE, Sector.SW)
+    assert set(Sector) - set(result.recent_uncovered_sectors) == {Sector.N, Sector.S}
+    assert result.effective_radius_km == pytest.approx(26.733, abs=0.001)
+    assert result.shortfall == 0
+    reasons = {
+        item.candidate.station.identity.station_id: item.reason
+        for item in result.decisions
+    }
+    assert (
+        reasons["east-a"]
+        == reasons["south"]
+        == reasons["west"]
+        == "geographic coverage"
+    )
+    assert (
+        reasons["east-b"] == reasons["northeast"] == "automatic station limit reached"
+    )
+    assert reasons["official"] == "official reference"
+    assert reasons["north-08"] == "local core"
+
+
+def test_oversubscribed_core_counts_manual_coverage_and_respects_exclusions() -> None:
+    stations, observations = dense_network()
+    identities = {item.identity.station_id: item.identity for item in stations}
+    candidates = discover(stations, observations)
+    result = select_stations(
+        candidates,
+        include={identities["east-b"], identities["outside"], identities["west"]},
+        exclude={identities["west"]},
+    )
+    assert [item.station.identity.station_id for item in result.selected] == [
+        "east-b",
+        "outside",
+        *(f"north-{index:02}" for index in range(1, 12)),
+        "official",
+    ]
+    assert set(Sector) - set(result.uncovered_sectors) == {
+        Sector.N,
+        Sector.E,
+        Sector.S,
+        Sector.NW,
+    }
+    assert set(Sector) - set(result.recent_uncovered_sectors) == {Sector.N}
+    assert result.effective_radius_km == pytest.approx(26.733, abs=0.001)
+    reasons = {
+        item.candidate.station.identity.station_id: item.reason
+        for item in result.decisions
+    }
+    assert reasons["east-b"] == "manually included"
+    assert reasons["west"] == "manually excluded (overrides inclusion)"
+    assert reasons["outside"] == "manually included outside search radius"
+
+
+def test_balanced_oversubscribed_core_keeps_nearest_stations() -> None:
+    stations = [
+        station("north", 0.015),
+        station("northeast", 0.012, 0.012),
+        station("east", longitude=0.015),
+        station("southeast", -0.012, 0.012),
+        station("south", -0.015),
+        station("southwest", -0.012, -0.012),
+        station("west", longitude=-0.015),
+        station("northwest", 0.012, -0.012),
+        *(station(f"extra-{i}", 0.01 * i) for i in range(2, 9)),
+    ]
+    candidates = discover(stations)
+    result = select_stations(candidates)
+    assert result == select_stations(reversed(candidates))
+    assert result.selected == candidates[:12]
+    assert result.uncovered_sectors == ()
+    assert result.recent_uncovered_sectors == tuple(Sector)
+    assert result.effective_radius_km == 15
+    assert all(item.reason == "local core" for item in result.decisions[:12])

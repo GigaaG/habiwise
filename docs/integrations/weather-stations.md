@@ -63,24 +63,33 @@ automatic minimum and limit and count toward the displayed sector coverage.
    is unavailable, omitted or has no official entries, WOW official stations
    are eligible. WOW community stations remain eligible either way. Manual
    inclusion can override the official-catalogue preference.
-2. Keep eligible stations inside the initial radius as the local core. If
-   the core exceeds the automatic limit, take the nearest stations first
-   and break distance ties by provider and station ID.
+2. Start the local core with the nearest eligible stations inside the
+   initial radius, up to the automatic limit. Break distance ties by
+   provider and station ID.
 3. Reserve a place for the nearest eligible official station within the
    maximum radius. It can be inside or outside the local core. If needed,
    reserve its place by dropping the farthest station from the truncated
    core. A manual selection satisfies this step if it meets the official
    provider policy and is within the maximum radius.
-4. Add one candidate for each still-uncovered compass sector, up to the
-   automatic limit and maximum radius. Recent observations and unknown
-   measurement availability are both acceptable. Prefer a closer station
-   among these candidates and use recent availability to break distance
-   ties. Candidates with known measurements but no recent numeric values
-   come after those with recent or unknown availability. Provider and
-   station ID break remaining ties.
-5. If the automatic selection is below the desired minimum, add further
+4. If eligible local stations exceed the available automatic slots after the
+   official reservation, consider local candidates in sectors missing from
+   the automatic and manual selections. For each gap, replace the farthest
+   redundant automatic pick if possible. Keep the closest automatic pick,
+   the official reference and at least one station in each already
+   represented sector. A pick with an undefined bearing contributes no sector
+   coverage and can be redundant. Replacements are labeled
+   `geographic coverage` and the adjusted automatic list is ordered by
+   distance, provider and station ID.
+5. If automatic slots remain, add one candidate for each still-uncovered
+   compass sector, up to the automatic limit and maximum radius.
+6. If the automatic selection is below the desired minimum, add further
    eligible candidates in the same order. Stop when the goals are met or
    the limits or available candidates prevent further additions.
+
+For coverage and minimum-fill choices, prefer recent or unknown availability
+over known availability without a recent numeric value. Within those groups,
+prefer shorter distance. Break remaining ties by recent availability,
+provider and station ID.
 
 The effective radius is the initial radius or the distance to the farthest
 automatic selection, whichever is greater. Candidates can be considered up
@@ -101,6 +110,36 @@ Undefined bearings contribute no sector coverage. These are surface
 approximations on a sphere. WGS84 is ellipsoidal, so the distance and bearing
 can differ from geodetic results, including near a radius or sector boundary.
 Elevation and terrain are omitted.
+
+### Dense-network comparison
+
+The [fictional regression networks](../../tests/test_weather_stations.py)
+were run at the Task 020 base (`817f73d`) and with the local replacement
+policy. Distances are in kilometres. Arrows mark changes between the two runs.
+
+| Network | Automatic / total | Geographic sectors | Sectors with recent values | Official | Automatic min / median / max | Max selected | Effective radius |
+| --- | ---: | --- | --- | --- | --- | ---: | ---: |
+| Clustered, official outside 15 km | 12 / 12 | N, NW → N, E, S, W, NW | N → N, S | Included | 0.556 / 3.614 / 26.733 | 26.733 | 26.733 |
+| Clustered with manual additions and exclusion | 12 / 14 | N, E, S, NW | N | Included | 0.556 / 3.614 / 26.733 | 66.717 | 26.733 |
+| Balanced dense | 12 / 12 | All eight | None | Unavailable | 1.668 / 1.887 / 5.560 | 5.560 | 15.000 |
+| Sparse, configured minimum of two | 2 / 2 | N | None | Unavailable | 11.120 / 15.567 / 20.015 | 20.015 | 20.015 |
+| Equal distances, configured cap of two | 2 / 2 | N | None | Unavailable | 3.336 / 3.336 / 3.336 | 3.336 | 15.000 |
+
+In the clustered case, three northern picks at 5.004, 5.560 and 6.116 km
+gave way to eastern, southern and western picks at 8.896, 10.008 and
+11.120 km. The eastern pick had unknown availability and won an
+equal-distance tie by station ID. The southern pick had a recent value.
+The western pick had a stale value and contributed geographic coverage.
+A recent northeast pick outside 15 km stayed out of the full network.
+Selection and decision ordering were identical under input reversal for
+each policy and network.
+
+The rule trades some proximity for local directional coverage when a
+redundant slot is available. The initial radius bounds that tradeoff and
+the official reservation can still extend the effective radius. Recent
+measurement coverage depends on the selected stations and can differ from
+the geographic result. Directional diversity alone supplies no evidence
+about forecast accuracy or station reliability.
 
 ## Measurement availability and freshness
 

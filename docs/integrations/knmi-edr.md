@@ -47,8 +47,10 @@ A row is printed for each returned value, including explicit nulls. The CLI list
 requested parameters omitted by KNMI separately. A request can return no
 values for a station and window. The CLI labels the latest populated
 measurement stale when its age exceeds 30 minutes at retrieval. Older
-values within the window keep their timestamps. The adapter rejects future or
-out-of-window timestamps. Timestamps must use `Z` or a signed `HH:MM` offset
+values within the window keep their timestamps. The adapter requires each
+validity timestamp to be within the inclusive query bounds and at or before
+retrieval. A preceding measurement interval can start before the query
+window. Timestamps must use `Z` or a signed `HH:MM` offset
 with hours from 00 to 23 and minutes from 00 to 59 before UTC normalization.
 
 The CLI exits with status 2 for invalid arguments or local configuration
