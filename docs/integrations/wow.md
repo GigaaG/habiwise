@@ -57,16 +57,33 @@ The source inspection used [KMI-IRM/wowbe at
   pressure reduction. The browser presentation corroborates °C, km/h,
   degrees, percent and hPa. The geometry altitude is in metres.
 
-The [WOW-NL overview][nl], [WOW-NL FAQ][nl-faq], [WOW-BE site][be],
-[WOW-BE API documentation][be-api], [legacy API documentation][be-api-v1]
-and [historical dataset record][history] were inaccessible from the Cloud
-environment. The response and measurement mappings below were verified against
-the pinned upstream implementation. The maintainer also validated a live
-snapshot on Windows. The public documentation remains unverified.
-The historical dataset is published under CC BY 4.0. That licence applies
-to the historical release. The recurring live-access conditions and download
-limits remain unconfirmed. The [upstream README][upstream-readme] documents
-an upload limit of 20 requests per minute per site for send endpoints.
+The response and measurement mappings below were verified against the pinned
+upstream implementation. The maintainer also validated a live snapshot on
+Windows. The recurring live-access conditions and download limits remain
+unconfirmed ([issue #51](https://github.com/GigaaG/habiwise/issues/51)). The
+[upstream README][upstream-readme] documents an upload limit of 20 requests
+per minute per site for send endpoints.
+
+## Published historical data
+
+RMI publishes monthly raw observations from the WOW-BE and WOW-NL community
+from May 2025 onward, as received and without quality control. The verified
+DataCite metadata for release v1.2 (2026-12-01) covers through October 2026
+and describes gzip-compressed CSV files with one row per reported observation.
+The release is CC BY 4.0. Credit Maarten Reyniers and the Royal Meteorological
+Institute of Belgium, cite the concept DOI, identify the specific release used
+and indicate changes when sharing derived data.
+[WOW-BE open data][be] · [WOW-NL open data][nl] · [Dataset citation][history]
+· [Version v1.2 metadata](https://api.datacite.org/dois/10.5281/zenodo.24711881)
+
+The version-matched Zenodo README and its file-content endpoint could not be
+retrieved from the development environment. The raw column layout, station
+identifiers, timestamp meanings, units, missing values, quality indicators
+and available station metadata still require the release README and a small
+representative sample. Historical WOW file import remains pending under
+[#43](https://github.com/GigaaG/habiwise/issues/43). The published raw rows
+have their own measurement semantics, separate from the live snapshot's
+five-minute aggregates.
 
 ## Measurements and timestamps
 
@@ -181,8 +198,5 @@ historical retrieval remain deferred.
 [ingest]: https://github.com/KMI-IRM/wowbe/blob/15b43d8167fc50689d5cd9d04c48634508cbd297/app/Http/Controllers/API/SendController.php
 [pressure]: https://github.com/KMI-IRM/wowbe/blob/15b43d8167fc50689d5cd9d04c48634508cbd297/app/Helpers/ObservationHelper.php
 [nl]: https://wow.knmi.nl/over-wow-nl/
-[nl-faq]: https://wow.knmi.nl/veelgestelde-vragen/
 [be]: https://wow.meteo.be/
-[be-api]: https://wow.meteo.be/docs/api/
-[be-api-v1]: https://wow.meteo.be/docs/api/v1/
 [history]: https://doi.org/10.5281/zenodo.23597544

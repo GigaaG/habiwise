@@ -12,7 +12,8 @@ uses the EDR catalogue with the local Home Profile. Its KNMI entries show
 catalogue metadata and unknown current measurement availability. Use the
 station inspection command below to request a measurement series.
 Use the [observation archive](../observation-archive.md) to save a bounded
-series and its selected station catalogue metadata locally.
+recent series and its selected station catalogue metadata locally, or to
+explicitly import historical measurements for selected stations.
 
 ## Configuration and CLI
 
@@ -121,10 +122,39 @@ corresponding `R1H` amounts of 0.589 mm and 0.149 mm.
 
 The Windows run verifies that the observed catalogue records and the
 nine measurement mappings worked for that request. Sensor accuracy,
-catalogue completeness, KNMI quality codes and provider licensing remain
-unverified. Consult the dataset page for current license and attribution
-terms. [KNMI dataset](https://dataplatform.knmi.nl/dataset/10-minute-in-situ-meteorological-observations-1-0)
+catalogue completeness and KNMI quality codes remain unverified.
+[KNMI dataset](https://dataplatform.knmi.nl/dataset/10-minute-in-situ-meteorological-observations-1-0)
 · [KNMI dataset variable reference](https://dataplatform.knmi.nl/dataset/docs/10-minute-in-situ-meteorological-observations-1-0)
+
+## Historical EDR imports
+
+The archive imports the KNMI ten-minute in-situ dataset v1.0 using explicit
+station and parameter queries. The archive begins on 2012-01-01. The
+Caribbean Netherlands series starts on 2024-02-02. Historical station and
+parameter availability varies. The dataset preserves the near-real-time
+product, which is incomplete and has no manual validation. Validity is the
+UTC interval end, and the per-variable measurement type supplies its own
+aggregation and duration when available. The importer keeps the existing
+unit and flag mappings and leaves historical station metadata unknown.
+[KNMI technical documentation](https://dataplatform.knmi.nl/dataset/docs/10-minute-in-situ-meteorological-observations-1-0)
+
+KNMI documents closed historical intervals for EDR location queries. Habiwise
+uses one station and up to 12 hours per request. It sends adjacent chunks as
+disjoint sets of ten-minute ticks and uses a single timestamp for one tick.
+Selective EDR queries avoid downloading nationwide NetCDF files. The registered
+EDR quota is 1,000 requests per hour and the documented rate limit is 200 per
+second. Habiwise uses serial requests paced within each run. Historical
+requests have offline tests and still require bounded manual live validation.
+[KNMI EDR API](https://developer.dataplatform.knmi.nl/edr-api)
+· [Historical import and Windows validation](../observation-archive.md#import-historical-knmi-records)
+
+The collection is licensed under CC BY 4.0. Credit KNMI, link the dataset and
+license, and identify any changes when sharing the normalized data. The
+publication date in the catalogue dates the dataset entry. Individual EDR
+responses do not establish when the returned historical readings were first
+published, so the import publication timestamp remains unknown.
+[KNMI dataset](https://dataplatform.knmi.nl/dataset/10-minute-in-situ-meteorological-observations-1-0)
+· [KNMI fair use and attribution](https://developer.dataplatform.knmi.nl/fair-use)
 
 ## HTTP 404 and catalogue pages
 
@@ -137,8 +167,7 @@ produces a partial-catalogue error. Catalogue discovery uses one request
 and never follows provider-supplied links.
 [OGC EDR status and paging specification](https://github.com/opengeospatial/ogcapi-environmental-data-retrieval/blob/3e0a0016c53816008c56eed7b0ceacfdcba48ac5/core/standard/sections/clause_9_general.adoc)
 
-The development proxy blocked the KNMI documentation hosts. KNMI's exact
-404 cases and catalogue pagination behavior are still unverified. In
-particular, an observation 404 may also represent a station/time query
-with no matching data.
+KNMI's exact 404 cases and catalogue pagination behavior remain unverified.
+Historical imports leave a 404 pending for investigation or retry. A successful
+empty CoverageJSON collection is recorded as processed.
 [KNMI OpenAPI](https://api.dataplatform.knmi.nl/edr/v1/openapi.json)

@@ -107,17 +107,44 @@ _SCHEMA = (
     )
     """,
     """
+    CREATE TABLE historical_imports (
+        id INTEGER PRIMARY KEY,
+        station_key INTEGER NOT NULL REFERENCES stations(id),
+        source TEXT NOT NULL,
+        dataset_version TEXT NOT NULL,
+        start_at TEXT NOT NULL,
+        end_at TEXT NOT NULL CHECK (start_at < end_at),
+        parameters TEXT NOT NULL,
+        fingerprint TEXT,
+        acquired_at TEXT,
+        published_at TEXT,
+        imported_at TEXT NOT NULL CHECK (acquired_at <= imported_at),
+        observation_count INTEGER NOT NULL CHECK (observation_count >= 0),
+        UNIQUE (station_key, imported_at, id)
+    )
+    """,
+    """
+    CREATE INDEX historical_import_scope ON historical_imports (
+        station_key, source, dataset_version, start_at, end_at, parameters, fingerprint
+    )
+    """,
+    """
     CREATE TABLE observation_retrievals (
         observation_id INTEGER NOT NULL,
-        retrieved_at TEXT NOT NULL,
+        available_at TEXT NOT NULL,
+        receipt_order INTEGER NOT NULL,
+        import_id INTEGER,
         station_key INTEGER NOT NULL,
         content_id INTEGER NOT NULL REFERENCES observation_content(id),
         station_retrieved_at TEXT,
-        PRIMARY KEY (observation_id, retrieved_at),
+        PRIMARY KEY (observation_id, available_at, receipt_order),
         FOREIGN KEY (station_key, observation_id) REFERENCES observations(station_key, id),
         FOREIGN KEY (station_key, station_retrieved_at)
             REFERENCES station_retrievals(station_key, retrieved_at),
-        CHECK (station_retrieved_at <= retrieved_at)
+        FOREIGN KEY (station_key, available_at, import_id)
+            REFERENCES historical_imports(station_key, imported_at, id),
+        CHECK (receipt_order = COALESCE(import_id, 0)),
+        CHECK (station_retrieved_at <= available_at)
     ) WITHOUT ROWID
     """,
 )
@@ -166,14 +193,60 @@ class ArchivedStationMetadata:
 
 
 @dataclass(frozen=True, slots=True)
+class HistoricalChunk:
+    source: str
+    dataset_version: str
+    station: StationIdentity
+    start: datetime
+    end: datetime
+    parameters: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        start, end = _timestamp(self.start), _timestamp(self.end)
+        if start >= end:
+            raise ArchiveError("The historical chunk must end after it starts.")
+        if not self.source or not self.dataset_version or not self.parameters:
+            raise ArchiveError("Supply the historical source, version and parameters.")
+        if len(set(self.parameters)) != len(self.parameters):
+            raise ArchiveError("Choose distinct historical parameters.")
+        object.__setattr__(self, "start", datetime.fromisoformat(start))
+        object.__setattr__(self, "end", datetime.fromisoformat(end))
+        object.__setattr__(self, "parameters", tuple(sorted(self.parameters)))
+
+
+@dataclass(frozen=True, slots=True)
+class HistoricalImport:
+    chunk: HistoricalChunk
+    fingerprint: str | None
+    acquired_at: datetime | None
+    published_at: datetime | None
+    imported_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class ArchivedObservation:
     observation: WeatherObservation
-    first_retrieved_at: datetime
+    first_retrieved_at: datetime | None
     station_metadata: ArchivedStationMetadata | None
+    first_imported_at: datetime | None = None
+    last_import: HistoricalImport | None = None
 
     @property
-    def last_retrieved_at(self) -> datetime:
+    def last_retrieved_at(self) -> datetime | None:
         return self.observation.retrieved_at
+
+    @property
+    def first_available_at(self) -> datetime:
+        available = self.first_imported_at or self.first_retrieved_at
+        assert available is not None
+        return available
+
+    @property
+    def last_available_at(self) -> datetime:
+        if self.last_import is not None:
+            return self.last_import.imported_at
+        assert self.last_retrieved_at is not None
+        return self.last_retrieved_at
 
 
 def variable_id(variable: ObservedVariable) -> str:
@@ -320,12 +393,31 @@ def _decode_observation(
             timedelta(microseconds=duration) if duration is not None else None,
         )
     content = cast(_ObservationBody, json.loads(row["content"]))
+    last_import = None
+    last_available = datetime.fromisoformat(row["last_available"])
+    retrieved_at: datetime | None = last_available
+    if row["import_id"] is not None:
+        retrieved_at = _optional_timestamp(row["acquired_at"])
+        last_import = HistoricalImport(
+            HistoricalChunk(
+                row["source"],
+                row["dataset_version"],
+                station,
+                datetime.fromisoformat(row["start_at"]),
+                datetime.fromisoformat(row["end_at"]),
+                tuple(json.loads(row["parameters"])),
+            ),
+            row["fingerprint"],
+            retrieved_at,
+            _optional_timestamp(row["published_at"]),
+            last_available,
+        )
     observation = WeatherObservation(
         station=station,
         variable=variable,
         value=cast(int | float | None, _decode_scalar(content["value"])),
         valid_at=datetime.fromisoformat(row["valid_at"]),
-        retrieved_at=datetime.fromisoformat(row["last_seen"]),
+        retrieved_at=retrieved_at,
         interval=interval,
         aggregation=ObservationAggregation(row["aggregation"]),
         quality=ObservationQuality(content["quality"]),
@@ -340,8 +432,16 @@ def _decode_observation(
             datetime.fromisoformat(row["station_retrieved_at"]),
         )
     return ArchivedObservation(
-        observation, datetime.fromisoformat(row["first_seen"]), metadata
+        observation,
+        _optional_timestamp(row["first_retrieved"]),
+        metadata,
+        _optional_timestamp(row["first_imported"]),
+        last_import,
     )
+
+
+def _optional_timestamp(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value is not None else None
 
 
 def _check_page(limit: int, offset: int) -> None:
@@ -359,6 +459,17 @@ def _check_schema(connection: sqlite3.Connection, *, create: bool) -> None:
             "The archive schema is newer. Open it with a newer Habiwise."
         )
     if app_id == _APPLICATION_ID and version == SCHEMA_VERSION:
+        current = connection.execute("""
+            SELECT EXISTS (SELECT 1 FROM sqlite_schema
+                           WHERE type = 'table' AND name = 'historical_imports')
+               AND EXISTS (SELECT 1 FROM pragma_table_info('observation_retrievals')
+                           WHERE name = 'receipt_order' AND pk = 3)
+        """).fetchone()[0]
+        if not current:
+            raise ArchiveError(
+                "This archive belongs to an earlier development schema. Preserve it "
+                "and initialize a fresh archive using a different path."
+            )
         return
     if (
         create
@@ -476,6 +587,10 @@ class ObservationArchive:
                 metadata_versions += new_metadata
             station_keys: dict[StationIdentity, int] = {}
             for observation in observations:
+                if observation.retrieved_at is None:
+                    raise ArchiveError(
+                        "Supply the retrieval time for live observations."
+                    )
                 try:
                     _validate_retrieval_time(
                         observation.valid_at, observation.retrieved_at
@@ -484,17 +599,23 @@ class ObservationArchive:
                     raise ArchiveError(str(error)) from None
                 identity = observation.station
                 if identity not in station_keys:
-                    row = db.execute(
-                        "SELECT id FROM stations WHERE provider = ? AND station_id = ?",
+                    station = db.execute(
+                        """
+                        SELECT s.id FROM stations AS s WHERE s.provider = ? AND s.station_id = ?
+                        AND EXISTS (SELECT 1 FROM station_retrievals WHERE station_key = s.id)
+                        """,
                         (identity.provider, identity.station_id),
                     ).fetchone()
-                    if row is None:
+                    if station is None:
                         raise ArchiveError(
                             "An observation references an unknown station. Include its metadata and retry."
                         )
-                    station_keys[identity] = row["id"]
+                    station_keys[identity] = station["id"]
                 inserted, added, recorded = _record_observation(
-                    db, station_keys[identity], observation
+                    db,
+                    station_keys[identity],
+                    observation,
+                    _timestamp(observation.retrieved_at),
                 )
                 inserted_observations += inserted
                 revisions += added
@@ -503,6 +624,136 @@ class ObservationArchive:
         return IngestionStats(
             inserted_stations,
             updated_stations,
+            metadata_versions,
+            inserted_observations,
+            revisions,
+            unchanged,
+            retrievals,
+        )
+
+    def completed_chunks(
+        self, chunks: Iterable[HistoricalChunk]
+    ) -> set[HistoricalChunk]:
+        """Find successfully processed scopes, including empty responses."""
+        with self._connect() as db:
+            return {
+                chunk
+                for chunk in chunks
+                if db.execute(
+                    f"SELECT 1 FROM historical_imports WHERE {_IMPORT_SCOPE} LIMIT 1",
+                    _scope_values(chunk),
+                ).fetchone()
+                is not None
+            }
+
+    def import_chunk(
+        self,
+        chunk: HistoricalChunk,
+        observations: Iterable[WeatherObservation],
+        *,
+        acquired_at: datetime | None = None,
+        published_at: datetime | None = None,
+        fingerprint: str | None = None,
+        imported_at: datetime | None = None,
+        metadata: ArchivedStationMetadata | None = None,
+        refresh: bool = False,
+    ) -> IngestionStats | None:
+        """Commit a successful historical response and its checkpoint together."""
+        if fingerprint is not None and (
+            len(fingerprint) != 64
+            or any(char not in "0123456789abcdef" for char in fingerprint)
+        ):
+            raise ArchiveError(
+                "Use a lowercase SHA-256 fingerprint for a source artifact."
+            )
+        scope = _scope_values(chunk)
+        acquired = _timestamp(acquired_at) if acquired_at is not None else None
+        published = _timestamp(published_at) if published_at is not None else None
+        with self._connect(write=True) as db:
+            completed = f"SELECT 1 FROM historical_imports WHERE {_IMPORT_SCOPE}"
+            if not refresh and db.execute(completed + " LIMIT 1", scope).fetchone():
+                return None
+            if (
+                fingerprint is not None
+                and db.execute(
+                    completed + " AND fingerprint = ? LIMIT 1", (*scope, fingerprint)
+                ).fetchone()
+            ):
+                return None
+            imported = _timestamp(imported_at or datetime.now(UTC))
+            if acquired is not None and acquired > imported:
+                raise ArchiveError("The historical acquisition time is after import.")
+            station_time = None
+            stations_updated = metadata_versions = 0
+            if metadata is None:
+                station_inserted = _ensure_station(db, chunk.station)
+            else:
+                station_time = _timestamp(metadata.retrieved_at)
+                if (
+                    metadata.station.identity != chunk.station
+                    or station_time > imported
+                ):
+                    raise ArchiveError(
+                        "Station metadata is outside the historical import scope."
+                    )
+                station_inserted, stations_updated, metadata_versions = _record_station(
+                    db, metadata.station, station_time
+                )
+            station_key = _station_key(db, chunk.station)
+            assert station_key is not None
+            import_id = db.execute(
+                """
+                INSERT INTO historical_imports (
+                    station_key, source, dataset_version, start_at, end_at, parameters,
+                    fingerprint, acquired_at, published_at, imported_at, observation_count
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0) RETURNING id
+                """,
+                (station_key, *scope[2:], fingerprint, acquired, published, imported),
+            ).fetchone()[0]
+            inserted_observations = revisions = unchanged = retrievals = 0
+            artifact = (
+                (chunk.source, chunk.dataset_version, fingerprint)
+                if fingerprint is not None
+                else None
+            )
+            for observation in observations:
+                valid = _timestamp(observation.valid_at)
+                if (
+                    observation.station != chunk.station
+                    or not chunk.start <= observation.valid_at < chunk.end
+                ):
+                    raise ArchiveError(
+                        "An observation is outside the historical import scope."
+                    )
+                retrieved = (
+                    _timestamp(observation.retrieved_at)
+                    if observation.retrieved_at is not None
+                    else None
+                )
+                if retrieved != acquired or valid > (acquired or imported):
+                    raise ArchiveError(
+                        "An observation has an inconsistent historical acquisition time."
+                    )
+                inserted, added, recorded = _record_observation(
+                    db,
+                    station_key,
+                    observation,
+                    imported,
+                    import_id=import_id,
+                    station_time=station_time,
+                    artifact=artifact,
+                )
+                inserted_observations += inserted
+                revisions += added
+                unchanged += added == 0
+                retrievals += recorded
+            db.execute(
+                "UPDATE historical_imports SET observation_count = ? WHERE id = ?",
+                (retrievals, import_id),
+            )
+        return IngestionStats(
+            int(station_inserted),
+            stations_updated,
             metadata_versions,
             inserted_observations,
             revisions,
@@ -525,7 +776,7 @@ class ObservationArchive:
                        (SELECT COUNT(*) FROM (
                            SELECT content_id,
                                   LAG(content_id) OVER (
-                                      PARTITION BY observation_id ORDER BY retrieved_at
+                                      PARTITION BY observation_id ORDER BY available_at, receipt_order
                                   ) AS previous_content
                            FROM observation_retrievals
                        ) WHERE content_id IS NOT previous_content) AS observation_revisions
@@ -537,27 +788,50 @@ class ObservationArchive:
         self, *, limit: int = PAGE_SIZE, offset: int = 0
     ) -> list[WeatherStation]:
         """List current metadata ordered by provider and exact station ID."""
+        return [
+            station
+            for _, station in self._station_entries(
+                limit, offset, require_metadata=True
+            )
+            if station is not None
+        ]
+
+    def list_station_entries(
+        self, *, limit: int = PAGE_SIZE, offset: int = 0
+    ) -> list[tuple[StationIdentity, WeatherStation | None]]:
+        """List station identities and their current metadata when known."""
+        return self._station_entries(limit, offset, require_metadata=False)
+
+    def _station_entries(
+        self, limit: int, offset: int, *, require_metadata: bool
+    ) -> list[tuple[StationIdentity, WeatherStation | None]]:
         _check_page(limit, offset)
+        join = "JOIN" if require_metadata else "LEFT JOIN"
         with self._connect() as db:
-            return [
-                _decode_station(
-                    StationIdentity(row["provider"], row["station_id"]), row["body"]
-                )
-                for row in db.execute(
-                    """
+            rows = db.execute(
+                f"""
                     SELECT s.provider, s.station_id, m.body
                     FROM stations AS s
-                    JOIN station_retrievals AS r ON r.station_key = s.id
+                    {join} station_retrievals AS r ON r.station_key = s.id
                         AND r.retrieved_at = (
                             SELECT MAX(retrieved_at) FROM station_retrievals
                             WHERE station_key = s.id
                         )
-                    JOIN station_metadata AS m ON m.id = r.metadata_id
+                    {join} station_metadata AS m ON m.id = r.metadata_id
                     ORDER BY s.provider, s.station_id LIMIT ? OFFSET ?
                     """,
-                    (limit, offset),
+                (limit, offset),
+            )
+            entries = []
+            for row in rows:
+                identity = StationIdentity(row["provider"], row["station_id"])
+                metadata = (
+                    _decode_station(identity, row["body"])
+                    if row["body"] is not None
+                    else None
                 )
-            ]
+                entries.append((identity, metadata))
+            return entries
 
     def station_history(
         self, station: StationIdentity, *, limit: int = PAGE_SIZE, offset: int = 0
@@ -619,7 +893,7 @@ class ObservationArchive:
             params["variable"] = variable_id(variable)
         cutoff = ""
         if as_of is not None:
-            cutoff = "AND retrieved_at <= :as_of"
+            cutoff = "AND available_at <= :as_of"
             params["as_of"] = _timestamp(as_of)
         eligibility = _HISTORY_RECEIPT if history else _LATEST_RECEIPT
         query = _OBSERVATION_QUERY.format(
@@ -630,20 +904,30 @@ class ObservationArchive:
             return [_decode_observation(row, station) for row in rows]
 
 
-def _record_station(
-    db: sqlite3.Connection, station: WeatherStation, retrieved_at: str
-) -> tuple[bool, bool, bool]:
-    identity = (station.identity.provider, station.identity.station_id)
-    inserted = (
+def _ensure_station(db: sqlite3.Connection, identity: StationIdentity) -> bool:
+    return (
         db.execute(
             "INSERT INTO stations(provider, station_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-            identity,
+            (identity.provider, identity.station_id),
         ).rowcount
         == 1
     )
-    key = db.execute(
-        "SELECT id FROM stations WHERE provider = ? AND station_id = ?", identity
-    ).fetchone()["id"]
+
+
+def _station_key(db: sqlite3.Connection, identity: StationIdentity) -> int | None:
+    row = db.execute(
+        "SELECT id FROM stations WHERE provider = ? AND station_id = ?",
+        (identity.provider, identity.station_id),
+    ).fetchone()
+    return cast(int, row["id"]) if row is not None else None
+
+
+def _record_station(
+    db: sqlite3.Connection, station: WeatherStation, retrieved_at: str
+) -> tuple[bool, bool, bool]:
+    inserted = _ensure_station(db, station.identity)
+    key = _station_key(db, station.identity)
+    assert key is not None
     body = _station_body(station)
     new_metadata = (
         db.execute(
@@ -694,7 +978,14 @@ def _record_station(
 
 
 def _record_observation(
-    db: sqlite3.Connection, station_key: int, observation: WeatherObservation
+    db: sqlite3.Connection,
+    station_key: int,
+    observation: WeatherObservation,
+    available_at: str,
+    *,
+    import_id: int | None = None,
+    station_time: str | None = None,
+    artifact: tuple[str, str, str] | None = None,
 ) -> tuple[bool, int, bool]:
     logical_key = (
         station_key,
@@ -741,16 +1032,35 @@ def _record_observation(
     content_id = db.execute(
         "SELECT id FROM observation_content WHERE body = ?", (body,)
     ).fetchone()["id"]
-    retrieved_at = _timestamp(observation.retrieved_at)
+    if artifact is not None:
+        already_recorded = db.execute(
+            """
+            SELECT r.content_id FROM observation_retrievals AS r
+            JOIN historical_imports AS h ON h.id = r.import_id
+            WHERE r.observation_id = ? AND h.source = ? AND h.dataset_version = ?
+                AND h.fingerprint = ? LIMIT 1
+        """,
+            (key, *artifact),
+        ).fetchone()
+        if already_recorded is not None:
+            if already_recorded["content_id"] != content_id:
+                raise ArchiveError(
+                    "Conflicting historical content for the same source artifact."
+                )
+            return False, 0, False
+    receipt_key = (key, available_at, import_id or 0)
     previous = db.execute(
         """
-        SELECT retrieved_at, content_id FROM observation_retrievals
-        WHERE observation_id = ? AND retrieved_at <= ?
-        ORDER BY retrieved_at DESC LIMIT 1
+        SELECT available_at, receipt_order, content_id FROM observation_retrievals
+        WHERE observation_id = ? AND (available_at, receipt_order) <= (?, ?)
+        ORDER BY available_at DESC, receipt_order DESC LIMIT 1
         """,
-        (key, retrieved_at),
+        receipt_key,
     ).fetchone()
-    if previous is not None and previous["retrieved_at"] == retrieved_at:
+    if (
+        previous is not None
+        and (previous["available_at"], previous["receipt_order"]) == receipt_key[1:]
+    ):
         if previous["content_id"] != content_id:
             raise ArchiveError(
                 "Conflicting observation content has the same retrieval time."
@@ -759,21 +1069,31 @@ def _record_observation(
     following = db.execute(
         """
         SELECT content_id FROM observation_retrievals
-        WHERE observation_id = ? AND retrieved_at > ?
-        ORDER BY retrieved_at LIMIT 1
+        WHERE observation_id = ? AND (available_at, receipt_order) > (?, ?)
+        ORDER BY available_at, receipt_order LIMIT 1
         """,
-        (key, retrieved_at),
+        receipt_key,
     ).fetchone()
     db.execute(
         """
         INSERT INTO observation_retrievals(
-            observation_id, retrieved_at, station_key, content_id, station_retrieved_at
-        ) VALUES (?, ?, ?, ?, (
-            SELECT MAX(retrieved_at) FROM station_retrievals
-            WHERE station_key = ? AND retrieved_at <= ?
-        ))
+            observation_id, available_at, receipt_order, import_id, station_key,
+            content_id, station_retrieved_at
+        ) VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN (
+                SELECT MAX(retrieved_at) FROM station_retrievals
+                WHERE station_key = ? AND retrieved_at <= ?
+            ) ELSE ? END)
         """,
-        (key, retrieved_at, station_key, content_id, station_key, retrieved_at),
+        (
+            *receipt_key,
+            import_id,
+            station_key,
+            content_id,
+            import_id,
+            station_key,
+            available_at,
+            station_time,
+        ),
     )
     previous_id = previous["content_id"] if previous is not None else None
     following_id = following["content_id"] if following is not None else None
@@ -782,6 +1102,24 @@ def _record_observation(
     if following_id is not None:
         added += int(content_id != following_id) - int(previous_id != following_id)
     return inserted, added, True
+
+
+def _scope_values(chunk: HistoricalChunk) -> tuple[str, ...]:
+    return (
+        chunk.station.provider,
+        chunk.station.station_id,
+        chunk.source,
+        chunk.dataset_version,
+        _timestamp(chunk.start),
+        _timestamp(chunk.end),
+        _json(chunk.parameters),
+    )
+
+
+_IMPORT_SCOPE = """
+    station_key = (SELECT id FROM stations WHERE provider = ? AND station_id = ?)
+    AND source = ? AND dataset_version = ? AND start_at = ? AND end_at = ? AND parameters = ?
+"""
 
 
 _ARCHIVE_COUNTS = """
@@ -794,9 +1132,10 @@ _ARCHIVE_COUNTS = """
 
 # The latest receipt lookup also excludes observations with no eligible receipt.
 _LATEST_RECEIPT = """
-    r.retrieved_at = (
-        SELECT MAX(retrieved_at) FROM observation_retrievals
+    (r.available_at, r.receipt_order) = (
+        SELECT available_at, receipt_order FROM observation_retrievals
         WHERE observation_id = o.id {cutoff}
+        ORDER BY available_at DESC, receipt_order DESC LIMIT 1
     )
 """
 
@@ -804,8 +1143,9 @@ _LATEST_RECEIPT = """
 _HISTORY_RECEIPT = """
     r.content_id IS NOT (
         SELECT content_id FROM observation_retrievals
-        WHERE observation_id = o.id AND retrieved_at > r.retrieved_at {cutoff}
-        ORDER BY retrieved_at LIMIT 1
+        WHERE observation_id = o.id AND (available_at, receipt_order) > (r.available_at, r.receipt_order)
+        {cutoff}
+        ORDER BY available_at, receipt_order LIMIT 1
     )
     {cutoff}
 """
@@ -816,7 +1156,8 @@ _HISTORY_RECEIPT = """
 _OBSERVATION_QUERY = """
     WITH page AS (
         SELECT o.id, o.valid_at, o.variable, o.aggregation, o.interval, o.unit,
-               r.retrieved_at AS last_seen, r.content_id, r.station_key, r.station_retrieved_at
+               r.available_at AS last_available, r.receipt_order, r.import_id,
+               r.content_id, r.station_key, r.station_retrieved_at
         FROM observations AS o
         CROSS JOIN observation_retrievals AS r ON r.observation_id = o.id
         WHERE o.station_key = (
@@ -824,23 +1165,36 @@ _OBSERVATION_QUERY = """
         )
         {filters}
         AND {eligibility}
-        ORDER BY o.valid_at, o.variable, o.aggregation, o.interval, r.retrieved_at
+        ORDER BY o.valid_at, o.variable, o.aggregation, o.interval, r.available_at, r.receipt_order
         LIMIT :limit OFFSET :offset
     )
     SELECT page.*,
-           (
-               SELECT MIN(retrieved_at) FROM observation_retrievals
-               WHERE observation_id = page.id AND retrieved_at > COALESCE((
-                   SELECT MAX(retrieved_at) FROM observation_retrievals
-                   WHERE observation_id = page.id AND retrieved_at < page.last_seen
-                       AND content_id <> page.content_id
-               ), '')
-           ) AS first_seen,
+           CASE WHEN first.import_id IS NULL THEN first.available_at ELSE first_import.acquired_at END AS first_retrieved,
+           first_import.imported_at AS first_imported,
+           last_import.source, last_import.dataset_version, last_import.start_at,
+           last_import.end_at, last_import.parameters, last_import.fingerprint,
+           last_import.acquired_at, last_import.published_at,
            c.body AS content, m.body AS metadata
     FROM page
     JOIN observation_content AS c ON c.id = page.content_id
+    LEFT JOIN observation_retrievals AS prior ON prior.observation_id = page.id
+        AND (prior.available_at, prior.receipt_order) = (
+            SELECT available_at, receipt_order FROM observation_retrievals
+            WHERE observation_id = page.id AND content_id <> page.content_id
+              AND (available_at, receipt_order) < (page.last_available, page.receipt_order)
+            ORDER BY available_at DESC, receipt_order DESC LIMIT 1
+        )
+    JOIN observation_retrievals AS first ON first.observation_id = page.id
+        AND (first.available_at, first.receipt_order) = (
+            SELECT available_at, receipt_order FROM observation_retrievals
+            WHERE observation_id = page.id
+              AND (available_at, receipt_order) > (COALESCE(prior.available_at, ''), COALESCE(prior.receipt_order, 0))
+            ORDER BY available_at, receipt_order LIMIT 1
+        )
+    LEFT JOIN historical_imports AS first_import ON first_import.id = first.import_id
+    LEFT JOIN historical_imports AS last_import ON last_import.id = page.import_id
     LEFT JOIN station_retrievals AS sr ON sr.station_key = page.station_key
         AND sr.retrieved_at = page.station_retrieved_at
     LEFT JOIN station_metadata AS m ON m.id = sr.metadata_id
-    ORDER BY page.valid_at, page.variable, page.aggregation, page.interval, page.last_seen
+    ORDER BY page.valid_at, page.variable, page.aggregation, page.interval, page.last_available, page.receipt_order
 """

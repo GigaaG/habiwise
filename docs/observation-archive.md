@@ -2,8 +2,9 @@
 
 The archive stores normalized weather station metadata and observations in a
 local SQLite file. The Python interface accepts records from any provider.
-The CLI supports manual ingestion from KNMI EDR and WOW and offline archive
-inspection. It uses Python's standard-library `sqlite3`.
+The CLI supports recent ingestion from KNMI EDR and WOW, resumable historical
+imports from KNMI EDR, and offline archive inspection. It uses Python's
+standard-library `sqlite3`.
 
 ## Initialize and inspect
 
@@ -26,25 +27,26 @@ existing archive read-only. `stats` counts station identities, station metadata
 versions and retrievals, logical observations, observation revisions and
 observation retrievals. Use `stats --lightweight` for the same record counts
 without calculating observation revision runs. Its output marks the revision
-count as omitted. `stations` lists current metadata. `query` prints validity, value and unit, aggregation, available interval details,
-normalized quality and the revision's first and last retrievals. Provider
-flags and station coordinates are available through the Python interface.
+count as omitted. `stations` lists archived station identities and known current
+metadata. `query` prints validity, value, unit, aggregation, interval details,
+quality and the first and last availability times in the revision. For a
+historical receipt it also shows source, acquisition and publication details.
+Provider flags and station coordinates are available through the Python interface.
 
 The CLI requires both validity bounds. Use ISO 8601 timestamps with `Z` or
 a numeric UTC offset. The CLI validates the raw offset in `--start`, `--end`
 and `--as-of` before UTC conversion, rejects malformed offsets like
 `+00:60` and retains microsecond precision. An invalid timestamp diagnostic
 names the affected option and omits the supplied value. The lower bound is
-inclusive and the upper bound is exclusive. `--as-of` includes retrievals exactly at the
+inclusive and the upper bound is exclusive. `--as-of` includes receipts available exactly at the
 cutoff. Without `--history`, the result contains the latest revision of each matching
 logical observation. With both options, it contains all matching revisions
-through the cutoff and clips the last retrieval of the final revision to the
-latest event at or before that cutoff. A query before the first receipt has
-no row for that observation.
+through the cutoff and clips the final revision to the latest eligible receipt.
+A query before the first availability has no row for that observation.
 
 Station ordering is by provider and exact station ID. Observation ordering is
 ascending by UTC validity, variable ID, aggregation ID, stored interval
-representation and first retrieval. Both lists default to 100 rows per page
+representation and revision order. Both lists default to 100 rows per page
 with a maximum of 1,000. Use `--offset` to skip rows and a fixed `--as-of`
 when paging a historical search. For consistent pages, keep the archive free
 of writes during the search, including backfills before the cutoff.
@@ -79,24 +81,66 @@ failed first ingestion can leave an empty initialized archive. Provider
 requests finish before the write transaction starts. An ingestion failure
 returns a diagnostic and no partial batch. Each explicit command runs once.
 
-New ingestion requires each observation's UTC validity to be at or before
-its own retrieval. Receipts can arrive out of order, and historical or
-backfilled observations may have any age at retrieval. Measurement bounds
-retain their [source semantics](architecture.md#weather-observations),
-including nominal WOW buckets that can end after retrieval and counters
-with unspecified intervals. Reads of existing schema-v1 files preserve their
-stored timestamps and apply the original structural checks. Schema v1
-requires no migration for this ingestion rule.
+Recent ingestion requires UTC validity at or before retrieval. Historical
+measurements can have any age at receipt. Measurement bounds retain their
+[source semantics](architecture.md#weather-observations), including nominal
+WOW buckets that can end after retrieval and counters with unspecified intervals.
+
+## Import historical KNMI records
+
+Run the same archive command on Windows or Linux. Use a fresh private database
+path and replace the fictional station ID with an exact KNMI EDR location ID.
+The bounds use UTC ten-minute ticks after normalizing any supplied offset.
+`--start` is inclusive and `--end` is exclusive. Use repeatable `--station`
+arguments for up to 16 distinct locations and select parameters explicitly.
+See the [KNMI guide](integrations/knmi-edr.md) for available parameters,
+collection coverage, known gaps and attribution.
+
+```sh
+uv run --locked python -m habiwise.observation_archive_cli --database observations-history.local.sqlite3 import-knmi --station fictional-location --parameters "ta,ff" --start 2022-07-19T06:00:00Z --end 2022-07-19T08:00:00Z
+uv run --locked python -m habiwise.observation_archive_cli --database observations-history.local.sqlite3 import-knmi --station fictional-location --parameters "ta,ff" --start 2022-07-19T06:00:00Z --end 2022-07-19T08:00:00Z --execute
+```
+
+The first command previews the scope, total and pending requests offline, without
+a key or creating a file. `--execute` opts into retrieval with the configured
+EDR key. Each request covers one station, the selected parameters and up to
+12 hours. Adjacent requests use distinct reporting ticks. The plan cap is
+2,000 chunks. Each run attempts at most 25 requests by default. Use
+`--max-requests` with a value from 1 to 100 to change that budget. The importer
+sends requests serially and waits at least four seconds between them within an
+invocation. The API quota is shared by all uses of the key. A failure stops the
+run and reports any supplied `Retry-After` guidance. Each response has the same
+10-second socket timeout and 2 MiB limit as recent retrieval.
+
+The archive commits observations and their chunk record together. Successful
+empty responses count as processed. Invalid, detectably truncated and explicitly
+partial responses produce no completion record. A valid sparse response can
+still have unreported ticks or omitted parameters. The importer reports these
+separately from explicit missing values and never infers readings for gaps.
+A provider can omit data without a partial response marker, so a processed
+chunk confirms processing only.
+
+Repeat the same command to resume after a failed request, interruption or budget
+limit. Exact successful scopes are skipped, including empty chunks. Station
+and parameter input order does not affect a chunk's identity. Changing bounds
+or parameters can produce new request scopes. Use `--refresh --execute` to
+retrieve the selected chunks again when you have a reason to check for changes.
+All selected refresh requests must fit the budget. After an interrupted
+refresh, narrow the next refresh to the remaining station and time scopes
+shown by the progress output. A new provider snapshot records new receipts.
+Replaying the same immutable artifact creates no duplicate receipts, including
+for observations selected again by overlapping scopes. A historical WOW file
+importer is pending format verification.
 
 ## What the archive stores
 
-Schema version 1 uses SQLite's `user_version` and an application identifier.
-Initialization creates the schema and writes both identifiers in one
-transaction. It opens compatible files, initializes an empty unmarked
-SQLite database, and rejects unrelated databases and unsupported versions.
-Future upgrades require an explicit transactional migration for each
-supported transition, with tests using the prior schema. Version 1 has no
-prior archive schema to migrate.
+The current pre-release schema is version 1. SQLite's `user_version`, the
+application identifier and a structural check identify the expected layout.
+Initialization creates the schema and writes both identifiers in one transaction.
+An earlier development archive can also report version 1. Habiwise rejects
+that earlier layout and leaves its file intact. Preserve the old archive and
+run `init` with a different `--database` path. Inspection remains read-only.
+See the [pre-release contract policy](../AGENTS.md#pre-release-contracts).
 
 | Table | Contents and constraints |
 | --- | --- |
@@ -105,7 +149,8 @@ prior archive schema to migrate.
 | `station_retrievals` | UTC receipt time and snapshot for each station. The station and receipt time are unique. |
 | `observations` | Unique logical measurements, indexed by station and validity time, with variable, canonical unit, aggregation and explicit interval fields. |
 | `observation_content` | Distinct normalized value, quality and ordered provider flag pairs. |
-| `observation_retrievals` | Unique receipt times per logical measurement, with content and the station metadata receipt used for context. |
+| `observation_retrievals` | Receipt availability and ordering per measurement, with content, optional station metadata receipt and optional historical chunk link. |
+| `historical_imports` | Successful chunks, including empty ones, with source, dataset version, selected station, half-open time window, parameters, optional artifact SHA-256, optional acquisition and publication times, local import time and observation receipt count. |
 
 Foreign keys are enabled on each archive connection and enforce station
 scope. Receipt indexes support chronological neighbors and historical
@@ -130,7 +175,11 @@ Metadata from the same batch is eligible. The link stays fixed if older
 metadata arrives later or the same retrieval is retried. When the station
 exists but all its archived metadata dates from after the measurement's
 retrieval, the metadata context is unknown. A batch that references a station
-with no metadata in the archive or batch is rejected.
+with no station metadata in the archive or batch is rejected for recent ingestion. Historical
+imports can register an identity without metadata. They pin only metadata
+provided explicitly for that chunk when supported by source evidence. KNMI
+historical imports leave metadata unknown because the current catalogue and
+series coordinates cannot establish a historical metadata snapshot.
 
 ### Observation identity and revisions
 
@@ -145,18 +194,25 @@ Within a logical observation, the value, normalized quality and ordered
 provider flags determine content. Scalar types are retained, including the
 difference between an integer flag, a floating-point flag and a boolean
 flag. A revision is a run of consecutive equal content in retrieval order.
-Repeated content extends a run and records when it was last received. A
-sequence A → B → A produces three revisions. Replaying the same content at
-the same receipt instant is idempotent. Conflicting content for one logical
-observation at the same receipt instant rejects the whole batch.
+Repeated content extends a run. A sequence A → B → A produces three revisions.
+A live receipt is identified by its logical observation and retrieval instant.
+Replaying identical live content at that instant is idempotent. Conflicting
+live content at that instant rejects the whole batch. Historical receipts are
+identified by the logical observation and import chunk, with conflicts within
+the same chunk rejected. They leave live receipts intact.
 
-Revision runs are derived from retrieval order. A historical receipt can
-extend an existing run backwards, introduce an earlier revision, or split
-one run into three if it falls between two equal receipts. The archive's
-historical cutoff represents recorded provider retrieval time. Backfilling
-older receipts can change a historical result, and no data is inferred
-before its earliest recorded retrieval. Each returned observation retains
-the final eligible retrieval time and its pinned metadata context.
+The archive orders receipts by UTC availability. Live receipts become available
+at their recorded retrieval time. Historical receipts become available at the
+import time recorded in the successful local transaction, even if they were
+acquired or published earlier. At equal availability the live receipt comes
+first, then historical receipts in committed chunk order. Revision boundaries
+use only eligible receipts. Backfilling an actual earlier live retrieval can
+change historical results on this basis. Acquiring or publishing an artifact
+outside Habiwise does not make its observations available to archive queries.
+The first and last availability times refer to the first and last eligible
+receipts in the revision. Its first and last retrieval times refer to the
+actual acquisitions of those receipts and may be unknown. The last receipt
+supplies the returned content and pinned station context.
 
 ## Python interface and ingestion counts
 
@@ -166,8 +222,10 @@ domain objects. Supply the station retrieval time when passing stations.
 The stations in one batch share that time. The observation objects each
 carry their own retrieval time. Use `list_stations()`, `station_history(identity)`
 and `query_observations(identity, ...)` to read domain objects. A query result
-wraps the `WeatherObservation` with its first retrieval in the revision and
-its optional archived station metadata. `stats()` returns full `ArchiveStats`.
+wraps the `WeatherObservation` with revision endpoints, optional last-import
+provenance and its optional archived station metadata. `list_station_entries()`
+includes identities with unknown metadata, and `list_stations()` lists known
+metadata snapshots. `stats()` returns full `ArchiveStats`.
 `lightweight_stats()` returns `ArchiveCounts` with the schema version and exact
 station, metadata, observation and retrieval counts. The lightweight result
 has no revision count field. A full revision count of zero represents an
@@ -214,13 +272,44 @@ can produce a stale or inconsistent backup.
 
 ## Validation and limits
 
-The archive and both CLI ingestion paths have offline coverage using
-temporary SQLite files and fictional provider data. Native Raspberry Pi
-execution awaits validation. The archive stores data from explicit retrievals.
-Scheduled polling, upstream bulk downloads, automatic retention and
-synchronization are outside its scope.
+The archive, recent ingestion paths and historical KNMI import have offline
+coverage using temporary SQLite files and fictional provider data. Historical
+KNMI live validation and native Raspberry Pi execution await maintainer
+validation. All provider access is explicit and on demand.
 
-### Windows live validation
+### Windows historical validation
+
+Use the existing local `HABIWISE_KNMI_EDR_API_KEY`. The following PowerShell
+commands use a new archive and attempt at most one two-hour station request.
+Enter an exact location ID from the KNMI catalogue. Review the offline preview
+before running the second block.
+
+```powershell
+$task021Archive = Join-Path $env:LOCALAPPDATA ("Habiwise\history-validation-" + [guid]::NewGuid().ToString("N") + ".sqlite3")
+$task021Station = Read-Host "KNMI EDR location ID"
+$task021Base = @("--database", $task021Archive)
+$task021Range = @("--start", "2022-07-19T06:00:00Z", "--end", "2022-07-19T08:00:00Z")
+$task021Import = $task021Base + @("import-knmi", "--station", $task021Station, "--parameters", "ta,ff", "--max-requests", "1") + $task021Range
+uv run --locked python -m habiwise.observation_archive_cli @task021Import
+```
+
+```powershell
+uv run --locked python -m habiwise.observation_archive_cli @task021Import --execute
+if ($LASTEXITCODE -ne 0) { throw "Historical retrieval failed. Review the diagnostic before retrying." }
+uv run --locked python -m habiwise.observation_archive_cli @task021Import
+uv run --locked python -m habiwise.observation_archive_cli @task021Base stats
+$task021Query = $task021Base + @("query", "--provider", "KNMI", "--station", $task021Station, "--history") + $task021Range
+uv run --locked python -m habiwise.observation_archive_cli @task021Query
+uv run --locked python -m habiwise.observation_archive_cli @task021Query --as-of 2022-07-19T08:00:00Z
+uv run --locked python -c "import pathlib, sqlite3, sys; db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro', uri=True); print(db.execute('PRAGMA integrity_check').fetchall(), db.execute('PRAGMA foreign_key_check').fetchall()); db.close()" $task021Archive
+```
+
+The second preview should show no pending requests after successful processing.
+Inspect the returned observations, reported gaps and the source acquisition
+and availability times. The 2022 cutoff should return no rows in the fresh
+archive. SQLite should report `ok` and an empty foreign key result.
+
+### Windows live validation of the earlier development archive
 
 On 2026-12-14, the maintainer ran 394 tests on Windows in 3.93 seconds
 at baseline `67ddba2` and initialized a SQLite archive. One bundled

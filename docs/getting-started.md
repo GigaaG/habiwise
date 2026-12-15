@@ -46,7 +46,7 @@ choices.
 - [Solar geometry](solar-geometry.md): calculate solar position and daylight offline from configured or cached coordinates.
 - [Weather forecast](integrations/open-meteo.md): fetch model-derived current conditions and hourly forecasts on demand.
 - [Weather station discovery](integrations/weather-stations.md): use the Home Profile to find nearby KNMI and WOW stations and see measurement availability.
-- [Observation archive](observation-archive.md): save measurements from selected stations and inspect their history offline.
+- Use the [observation archive](observation-archive.md) to save recent measurements, preview and resume historical KNMI imports, and query offline. Use a fresh path for the current development schema if you have an earlier archive.
 - [HVC waste collection](integrations/hvc.md): read the provider requirements and verification limitations before live use.
 
 Windows and Linux development checks are covered by CI. Native Raspberry Pi execution is not yet verified.

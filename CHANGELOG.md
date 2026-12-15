@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add explicit, resumable historical KNMI EDR imports with offline scope
+  preview and archive availability recorded at successful local import.
+  Earlier development archives are preserved and require a fresh path for
+  the evolved schema v1. Historical KNMI checks are offline and maintainer
+  live validation is pending. WOW historical file import awaits verification
+  of the published file contract (#43). [Observation archive guide](docs/observation-archive.md)
+
+- Adopt “Evolve before release. Migrate after release.” for persisted formats
+  and internal contracts. [Engineering principles](docs/principles.md)
+
 - Fill uncovered compass sectors in an oversubscribed local station network
   by replacing redundant picks within the initial radius (#57).
   [Station discovery guide](docs/integrations/weather-stations.md)

@@ -230,7 +230,8 @@ def _assess(
         readings,
         key=lambda item: (
             item.valid_at,
-            item.retrieved_at,
+            item.retrieved_at is not None,
+            item.retrieved_at or item.valid_at,
             numeric(item),
             item.quality.value,
             basis(item),

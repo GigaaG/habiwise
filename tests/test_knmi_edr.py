@@ -164,6 +164,74 @@ def test_catalogue_preserves_ids_and_reports_only_available_metadata(
     assert second.elevation_m.value is None
 
 
+def test_historical_request_uses_exact_ticks_and_preserves_normalization(
+    coverage: dict[str, Any],
+    opener: InstallOpener,
+) -> None:
+    calls = opener(coverage)
+    result = knmi_edr.fetch_history(
+        STATION,
+        datetime.fromisoformat("2026-12-14T14:00:00+01:00"),
+        datetime.fromisoformat("2026-12-14T13:30:00Z"),
+        parameters=("ta", "ff", "rh"),
+    )
+    query = parse_qs(urlsplit(calls[0][0].full_url).query)
+    assert query == {
+        "datetime": ["2026-12-14T13:00:00Z/2026-12-14T13:20:00Z"],
+        "parameter-name": ["ta,ff,rh"],
+    }
+    first, wind, missing, _ = result.observations
+    assert first.value == 0 and wind.value == 7.2
+    assert first.interval == MeasurementInterval(
+        first.valid_at - timedelta(minutes=1), first.valid_at, timedelta(minutes=1)
+    )
+    assert first.retrieved_at == NOW
+    assert missing.quality is ObservationQuality.MISSING
+    assert missing.valid_at == datetime(2026, 12, 14, 13, 20, tzinfo=UTC)
+    assert result.unavailable_parameters == ("rh",)
+    assert result.reported_times == 2
+
+
+@pytest.mark.parametrize(
+    "partial",
+    [{"links": [{"rel": "next"}]}, {"numberMatched": 2}, {"numberReturned": 2}],
+)
+def test_historical_request_rejects_explicit_partial_response(
+    partial: dict[str, Any],
+    coverage: dict[str, Any],
+    opener: InstallOpener,
+) -> None:
+    opener(coverage | partial)
+    with pytest.raises(knmi_edr.KnmiProviderError, match="invalid or unsupported"):
+        knmi_edr.fetch_history(
+            STATION,
+            datetime.fromisoformat("2026-12-14T13:00:00Z"),
+            datetime.fromisoformat("2026-12-14T13:30:00Z"),
+            parameters=("ta", "ff"),
+        )
+
+
+@pytest.mark.parametrize("response_status", [200, 206])
+def test_historical_request_rejects_incomplete_http_body(
+    response_status: int,
+    monkeypatch: pytest.MonkeyPatch,
+    opener: InstallOpener,
+) -> None:
+    body = b'{"type":"CoverageCollection","coverages":[]}'
+    opener(body)
+
+    class Response(io.BytesIO):
+        headers = {"Content-Length": str(len(body) + (response_status == 200))}
+        status = response_status
+
+    response = Response(body)
+    monkeypatch.setattr(knmi_edr._OPENER, "open", lambda *_args, **_kwargs: response)
+    with pytest.raises(knmi_edr.KnmiProviderError, match="invalid or unsupported"):
+        knmi_edr.fetch_history(
+            STATION, NOW - timedelta(minutes=10), NOW, parameters=("ta",)
+        )
+
+
 def test_request_and_normalization(
     coverage: dict[str, Any], opener: InstallOpener
 ) -> None:
@@ -580,8 +648,9 @@ def test_additional_variables_require_compatible_provider_metadata(
     )
 
 
+@pytest.mark.parametrize("historical", [False, True])
 def test_explicit_aligned_quality_flags_are_preserved_without_inventing_meanings(
-    coverage: dict[str, Any], opener: InstallOpener
+    historical: bool, coverage: dict[str, Any], opener: InstallOpener
 ) -> None:
     coverage["parameters"]["ta_q"] = {
         "type": "Parameter",
@@ -596,7 +665,15 @@ def test_explicit_aligned_quality_flags_are_preserved_without_inventing_meanings
         "values": [7, None],
     }
     opener(coverage)
-    result = knmi_edr.fetch_observations(STATION, parameters=("ta", "ff"))
+
+    def fetch() -> knmi_edr.StationObservations:
+        if historical:
+            return knmi_edr.fetch_history(
+                STATION, NOW - timedelta(hours=1), NOW, parameters=("ta", "ff")
+            )
+        return knmi_edr.fetch_observations(STATION, parameters=("ta", "ff"))
+
+    result = fetch()
     first, wind, missing, _ = result.observations
     assert first.provider_quality_flags == (("ta_q", 7),)
     assert first.quality is ObservationQuality.UNKNOWN
@@ -607,7 +684,7 @@ def test_explicit_aligned_quality_flags_are_preserved_without_inventing_meanings
     coverage["coverages"][0]["ranges"]["ta_q"]["values"].pop()
     opener(coverage)
     with pytest.raises(knmi_edr.KnmiProviderError, match="invalid"):
-        knmi_edr.fetch_observations(STATION, parameters=("ta", "ff"))
+        fetch()
 
 
 def test_unsorted_times_keep_their_values_and_own_axis_order(
