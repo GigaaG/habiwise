@@ -278,6 +278,7 @@ def complete_archive(
         for _ in range(repeats)
     ]
     plans = archive.plan
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
     steady = [
         timed(
             lambda: archive.plan_recovery(
@@ -291,7 +292,7 @@ def complete_archive(
         )
         for _ in range(repeats)
     ]
-    before = size(path)
+    idle_unchanged = hashlib.sha256(path.read_bytes()).hexdigest() == digest
     # A small recent gap in a large archive: the next two due ticks at one station.
     later = NOW + timedelta(minutes=25)
     gap = archive.plan_recovery(
@@ -311,7 +312,7 @@ def complete_archive(
         "established_scan_missing": sum(scope.missing for scope in plan.scopes),
         "rescan_of_complete_horizon_ms": median(first_scan),
         "steady_state_idle_ms": median(steady),
-        "steady_state_bytes_written": size(path) - before,
+        "idle_calls_leave_file_unchanged": idle_unchanged,
         "small_gap_after_idle": gap.total,
         "plans": plans,
     }

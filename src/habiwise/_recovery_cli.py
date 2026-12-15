@@ -233,10 +233,10 @@ def _recover(args: argparse.Namespace, archive: ObservationArchive) -> int:
         return 2
     _print_policy(selection)
     if not archive.path.exists():
-        print("Provider requests 0  MQTT connections 0")
         if args.admit:
             archive.initialize()
         else:
+            print("Provider requests 0  MQTT connections 0")
             print(
                 "No archive yet. Collection coverage starts at the first admitted scan."
             )
