@@ -200,6 +200,54 @@ def test_historical_request_uses_exact_ticks_and_preserves_normalization(
     assert result.reported_times == 2
 
 
+def test_closed_tick_request_reaches_the_newest_published_validity(
+    coverage: dict[str, Any], opener: InstallOpener
+) -> None:
+    calls = opener(coverage)
+    result = knmi_edr.fetch_ticks(
+        STATION,
+        datetime(2026, 12, 14, 13, 10, tzinfo=UTC),
+        datetime(2026, 12, 14, 13, 20, tzinfo=UTC),
+        parameters=("ta", "ff"),
+    )
+    query = parse_qs(urlsplit(calls[0][0].full_url).query)
+    assert query["datetime"] == ["2026-12-14T13:10:00Z/2026-12-14T13:20:00Z"]
+    assert result.reported == (
+        datetime(2026, 12, 14, 13, 10, tzinfo=UTC),
+        datetime(2026, 12, 14, 13, 20, tzinfo=UTC),
+    )
+    # The latest validity has an exclusive historical end in the future.
+    calls = opener({"type": "CoverageCollection", "coverages": []})
+    with pytest.raises(knmi_edr.KnmiConfigurationError):
+        knmi_edr.fetch_history(
+            STATION, NOW, NOW + knmi_edr.HISTORY_STEP, parameters=("ta",)
+        )
+    empty = knmi_edr.fetch_ticks(STATION, NOW, NOW, parameters=("ta",))
+    assert parse_qs(urlsplit(calls[0][0].full_url).query)["datetime"] == [
+        "2026-12-14T14:00:00Z"
+    ]
+    assert (empty.observations, empty.reported) == ((), ())
+
+
+@pytest.mark.parametrize(
+    ("first", "last"),
+    [
+        (NOW, NOW + timedelta(minutes=10)),
+        (NOW - timedelta(minutes=5), NOW),
+        (NOW - timedelta(hours=12), NOW),
+        (NOW, NOW - timedelta(minutes=10)),
+        (NOW.replace(tzinfo=None), NOW),
+    ],
+)
+def test_closed_tick_request_rejects_future_unaligned_or_oversized_ranges(
+    opener: InstallOpener, first: datetime, last: datetime
+) -> None:
+    calls = opener({"type": "CoverageCollection", "coverages": []})
+    with pytest.raises(knmi_edr.KnmiConfigurationError):
+        knmi_edr.fetch_ticks(STATION, first, last, parameters=("ta",))
+    assert calls == []
+
+
 @pytest.mark.parametrize(
     "partial",
     [{"links": [{"rel": "next"}]}, {"numberMatched": 2}, {"numberReturned": 2}],
@@ -354,6 +402,7 @@ def test_refresh_classifies_transport_and_invalid_response_failures(
 @pytest.mark.parametrize(
     ("code", "header", "reason", "retry"),
     [
+        (400, None, "invalid-scope", None),
         (404, None, "http-error", None),
         (401, None, "credentials-rejected", None),
         (403, None, "access-denied", None),
@@ -384,7 +433,8 @@ def test_refresh_uses_structured_http_failures_and_safe_retry_after(
     (scope,) = knmi_refresh.scopes([STATION], ["ta"])
     with pytest.raises(AcquisitionFailure, match=reason) as error:
         knmi_refresh.acquire(scope)
-    assert error.value.source_wide is (code != 404)
+    assert error.value.source_wide is (code not in (400, 404))
+    assert error.value.permanent_scope is (code == 400)
     assert error.value.retry_after == retry
     assert KEY not in str(error.value)
     assert len(calls) == 1

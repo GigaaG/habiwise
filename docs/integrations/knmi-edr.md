@@ -138,15 +138,16 @@ eligible station request asks for the previous hour of data in one EDR
 location query. The query contains the selected station ID, parameters and
 UTC window. Catalogue lookups and home coordinates are unnecessary.
 
-| Policy | KNMI refresh default |
-| --- | --- |
-| Reporting grid | Ten minutes, measured at the preceding interval's end. |
-| Expected publication delay | Allow five minutes as a planning assumption. KNMI describes a delay of a few minutes and possible longer station delays. |
-| Desired freshness | At most 15 minutes old for every requested parameter. |
-| Stale threshold | More than 30 minutes old for the oldest latest usable parameter. |
-| Minimum spacing | Ten minutes between attempts for the same station, across parameter selections. Ten seconds between requests for this source in one archive. |
-| Request budget | Three requests per cycle at most, with at most one attempt per station. The least recently attempted eligible station goes first. A station still waiting for its time gate is deferred to another cycle. |
-| Retry timing | Begin at ten minutes, double on consecutive failures in the affected scope and cap the computed delay at one hour. Honor a valid longer HTTP `Retry-After` delay or UTC date. The cycle never sleeps or retries a failed request. |
+The refresh uses a ten-minute reporting grid, a 15-minute freshness target,
+a 30-minute stale threshold and at most three requests per cycle with one
+attempt per station. It spaces attempts for one station by ten minutes and
+requests for this source by ten seconds. The least recently attempted
+eligible station goes first, and a station still waiting for its time gate is
+deferred to another cycle. Freshness allows five minutes for publication,
+because KNMI describes a delay of a few minutes and possible longer station
+delays. Failures back off from ten minutes to one hour or a later valid
+`Retry-After`. The cycle never sleeps or retries a failed request. The [configuration reference](../weather-data-collection.md#configuration-reference)
+lists every default with its rationale.
 
 KNMI documents a registered EDR limit of 200 requests per second and an hourly
 quota of 1,000 per key. Its fair-use policy calls for polling no more often
@@ -182,8 +183,9 @@ The source identity includes the EDR endpoint generation, collection and
 dataset version. The station scope uses the exact ID and sorted parameter
 IDs. This slice uses a fixed freshness target and lookback. Equivalent
 callers share the same scope, and overlapping scopes can reuse suitable
-readings. SQLite reserves the source before provider I/O, so separate
-processes opening the same archive coordinate during an active attempt.
+readings. SQLite timestamps the reservation after acquiring the write lock
+and before provider I/O, so separate processes opening the same archive
+coordinate during an active attempt.
 An unresolved attempt stays reserved for two minutes and then appears
 interrupted. Normal request spacing still applies. A process that outlives
 its reservation may overlap a later request. After a later claim takes over,
@@ -194,19 +196,31 @@ Rate limits, timeouts, network errors, server failures, credential and access
 failures, and failed HTTP requests with a valid `Retry-After` defer this source
 across stations in the archive. Other HTTP and invalid response failures
 back off for the selected scope. The same-station spacing still applies
-across parameter selections. Manual observation and historical import
-commands, other archives and other applications can share the same key
-without sharing these gates. The cycle therefore provides coordination for
-this archive and cannot account for total key usage.
+across parameter selections. `refresh-knmi`, `process-knmi` and `import-knmi`
+on the same archive share the source gate. Manual
+`ingest-knmi`, other archives and other applications can share the same key
+without sharing it. The gate therefore coordinates this archive and cannot
+account for total key usage.
+[Shared request coordination](../weather-data-collection.md#shared-request-coordination)
 
-MQTT notification triggers and historical gap recovery are future work
-under [#44](https://github.com/GigaaG/habiwise/issues/44). Forecast run-aware
+Event-driven collection fetches the windows announced by KNMI file events and
+revisits corrected windows. See [weather data collection](../weather-data-collection.md).
+Gap recovery after missed events is described in
+[gap recovery](../weather-data-recovery.md). Forecast run-aware
 refresh is tracked by [#58](https://github.com/GigaaG/habiwise/issues/58)
 and recurring WOW access by [#51](https://github.com/GigaaG/habiwise/issues/51).
 The current workflow runs on a local Windows or Linux machine with no
 household hardware or background service.
 
 ### Windows maintainer validation
+
+For Task 022, the maintainer ran native Windows validation at
+`eb44669e8c91af23e23ea44938d4847665f2e62b`. The automated suite passed
+489 tests in 6.82 seconds. The live Berkhout `ta,ff` workflow used
+0 / 1 / 0 / 0 provider requests for preview, execution, immediate repeat
+and status. The archive contained 12 observations and 12 receipts, reported
+freshness `fresh` and provider health `ok`, and preserved refresh state
+across separate CLI processes. Schema 1 and SQLite integrity checks passed.
 
 Run from the repository root in PowerShell with the existing
 `HABIWISE_KNMI_EDR_API_KEY` available privately in the environment. Use one
@@ -287,8 +301,10 @@ uses one station and up to 12 hours per request. It sends adjacent chunks as
 disjoint sets of ten-minute ticks and uses a single timestamp for one tick.
 Selective EDR queries avoid downloading nationwide NetCDF files. The registered
 EDR quota is 1,000 requests per hour and the documented rate limit is 200 per
-second. Habiwise uses serial requests paced within each run. The maintainer
-validated a historical request on native Windows at `a85d1f2`.
+second. Habiwise sends serial requests through the archive's shared KNMI
+request gate, at least ten seconds apart, together with refresh and event
+processing. The maintainer validated a historical request on native Windows
+at `a85d1f2`, when requests were paced four seconds apart within one run.
 [KNMI EDR API](https://developer.dataplatform.knmi.nl/edr-api)
 · [Historical import and Windows validation evidence](../observation-archive.md#windows-historical-knmi-validation)
 

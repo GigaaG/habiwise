@@ -4,14 +4,33 @@ import json
 import sqlite3
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TypedDict, cast
+from uuid import uuid4
 
+from habiwise.event_collection import (
+    Claim,
+    ClaimResult,
+    CollectionPolicy,
+    CollectionSummary,
+    ProviderEvent,
+    Receipt,
+    ReceiptDeferred,
+    SessionInfo,
+    TickAcquisition,
+    WorkItem,
+    WorkOutcome,
+    choose,
+    next_due,
+    plan_groups,
+)
 from habiwise.home import Coordinates
 from habiwise.provider_refresh import (
     Acquisition,
+    AcquisitionFailure,
+    GateStatus,
     LocalReading,
     RefreshCompletion,
     RefreshPolicy,
@@ -19,7 +38,22 @@ from habiwise.provider_refresh import (
     RefreshState,
     RefreshStatus,
     RefreshWriteError,
+    SourceGate,
+    gate_status,
     plan,
+    source_failure,
+)
+from habiwise.recovery import (
+    RecoveryPlan,
+    RecoveryPolicy,
+    ScopeProgress,
+    ScopeRecovery,
+    ceil_tick,
+    due_end,
+    floor_tick,
+    horizon_start,
+    ranges,
+    ticks,
 )
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
@@ -135,13 +169,21 @@ _SCHEMA = (
         published_at TEXT,
         imported_at TEXT NOT NULL CHECK (acquired_at <= imported_at),
         observation_count INTEGER NOT NULL CHECK (observation_count >= 0),
+        acquisition_kind TEXT NOT NULL
+            CHECK (acquisition_kind IN ('historical', 'event', 'recovery')),
+        reported_ticks TEXT,
+        CHECK ((acquisition_kind <> 'historical') = (reported_ticks IS NOT NULL)),
         UNIQUE (station_key, imported_at, id)
     )
     """,
     """
     CREATE INDEX historical_import_scope ON historical_imports (
-        station_key, source, dataset_version, start_at, end_at, parameters, fingerprint
+        station_key, source, dataset_version, start_at, end_at, parameters, acquisition_kind, fingerprint
     )
+    """,
+    """
+    CREATE INDEX historical_import_snapshots ON historical_imports (station_key, end_at)
+    WHERE acquisition_kind <> 'historical'
     """,
     """
     CREATE TABLE historical_source_records (
@@ -166,6 +208,9 @@ _SCHEMA = (
         station_key INTEGER NOT NULL,
         content_id INTEGER NOT NULL REFERENCES observation_content(id),
         station_retrieved_at TEXT,
+        retrieved_at TEXT CHECK (
+            retrieved_at IS NULL OR (import_id IS NULL AND retrieved_at <= available_at)
+        ),
         PRIMARY KEY (observation_id, available_at, receipt_order),
         FOREIGN KEY (station_key, observation_id) REFERENCES observations(station_key, id),
         FOREIGN KEY (station_key, station_retrieved_at)
@@ -199,11 +244,113 @@ _SCHEMA = (
         PRIMARY KEY (source, station_id, parameters)
     ) WITHOUT ROWID
     """,
+    """
+    CREATE TABLE notification_sessions (
+        source TEXT PRIMARY KEY,
+        client_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        connected_at TEXT,
+        session_present INTEGER,
+        subscribed_at TEXT,
+        rejected INTEGER NOT NULL DEFAULT 0,
+        gap_since TEXT,
+        failures INTEGER NOT NULL DEFAULT 0,
+        failure_kind TEXT,
+        failed_at TEXT,
+        hold_until TEXT
+    ) WITHOUT ROWID
+    """,
+    """
+    CREATE TABLE notification_events (
+        id INTEGER PRIMARY KEY,
+        source TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        filename TEXT NOT NULL,
+        interval_start TEXT NOT NULL,
+        valid_at TEXT NOT NULL,
+        event_time TEXT,
+        received_at TEXT NOT NULL,
+        last_delivery_at TEXT NOT NULL,
+        deliveries INTEGER NOT NULL DEFAULT 1,
+        conflicts INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (source, fingerprint)
+    )
+    """,
+    """
+    CREATE TABLE notification_work (
+        id INTEGER PRIMARY KEY,
+        source TEXT NOT NULL,
+        station_id TEXT NOT NULL,
+        parameters TEXT NOT NULL,
+        valid_at TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'completed', 'incomplete', 'invalid')),
+        motivation TEXT NOT NULL CHECK (
+            motivation IN ('publication', 'correction', 'recovery', 'reconciliation')
+        ),
+        generation INTEGER NOT NULL CHECK (generation >= 1),
+        settled_generation INTEGER NOT NULL CHECK (settled_generation <= generation),
+        created_at TEXT NOT NULL,
+        pending_since TEXT NOT NULL,
+        due_at TEXT NOT NULL,
+        attempts INTEGER NOT NULL CHECK (attempts >= 0),
+        result TEXT,
+        claimed_at TEXT,
+        claimed_generation INTEGER,
+        claim_expires TEXT,
+        finished_at TEXT,
+        recovery_count INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (source, station_id, parameters, valid_at)
+    )
+    """,
+    """
+    CREATE INDEX notification_work_pending ON notification_work (due_at)
+    WHERE state = 'pending'
+    """,
+    """
+    CREATE TABLE notification_event_work (
+        event_id INTEGER NOT NULL REFERENCES notification_events(id) ON DELETE CASCADE,
+        work_id INTEGER NOT NULL REFERENCES notification_work(id),
+        generation INTEGER NOT NULL,
+        PRIMARY KEY (event_id, work_id)
+    ) WITHOUT ROWID
+    """,
+    """
+    CREATE INDEX notification_event_work_by_work ON notification_event_work (work_id)
+    """,
+    """
+    CREATE TABLE recovery_scopes (
+        source TEXT NOT NULL,
+        station_id TEXT NOT NULL,
+        parameters TEXT NOT NULL,
+        coverage_start TEXT NOT NULL,
+        scan_cursor TEXT NOT NULL,
+        unresolved_from TEXT,
+        unresolved_to TEXT,
+        sweep_cursor TEXT,
+        sweep_end TEXT,
+        scanned_at TEXT,
+        PRIMARY KEY (source, station_id, parameters),
+        CHECK (coverage_start <= scan_cursor),
+        CHECK ((sweep_cursor IS NULL) = (sweep_end IS NULL)),
+        CHECK ((unresolved_from IS NULL) = (unresolved_to IS NULL))
+    ) WITHOUT ROWID
+    """,
+    """
+    CREATE TABLE collection_state (
+        source TEXT PRIMARY KEY,
+        priority_streak INTEGER NOT NULL CHECK (priority_streak >= 0)
+    ) WITHOUT ROWID
+    """,
 )
 
 
 class ArchiveError(ValueError):
     """An archive operation failed, with a diagnostic safe for the terminal."""
+
+
+class _ArchiveReceiptDeferred(ReceiptDeferred, ArchiveError):
+    """A fixed archive condition the receiver can report without sending PUBACK."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,6 +420,8 @@ class HistoricalImport:
     acquired_at: datetime | None
     published_at: datetime | None
     imported_at: datetime
+    acquisition_kind: str = "historical"
+    reported_ticks: tuple[datetime, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,6 +459,8 @@ class ArchivedObservation:
     first_imported_at: datetime | None = None
     last_import: HistoricalImport | None = None
     source_record: HistoricalSourceRecord | None = None
+    _first_available: datetime | None = field(default=None, compare=False, repr=False)
+    _last_available: datetime | None = field(default=None, compare=False, repr=False)
 
     @property
     def last_retrieved_at(self) -> datetime | None:
@@ -317,12 +468,16 @@ class ArchivedObservation:
 
     @property
     def first_available_at(self) -> datetime:
-        available = self.first_imported_at or self.first_retrieved_at
+        available = (
+            self._first_available or self.first_imported_at or self.first_retrieved_at
+        )
         assert available is not None
         return available
 
     @property
     def last_available_at(self) -> datetime:
+        if self._last_available is not None:
+            return self._last_available
         if self.last_import is not None:
             return self.last_import.imported_at
         assert self.last_retrieved_at is not None
@@ -475,9 +630,12 @@ def _decode_observation(
     content = cast(_ObservationBody, json.loads(row["content"]))
     last_import = None
     last_available = datetime.fromisoformat(row["last_available"])
-    retrieved_at: datetime | None = last_available
+    retrieved_at: datetime | None = (
+        _optional_timestamp(row["retrieved_at"]) or last_available
+    )
     if row["import_id"] is not None:
         retrieved_at = _optional_timestamp(row["acquired_at"])
+        ticks = row["reported_ticks"]
         last_import = HistoricalImport(
             HistoricalChunk(
                 row["source"],
@@ -491,6 +649,10 @@ def _decode_observation(
             retrieved_at,
             _optional_timestamp(row["published_at"]),
             last_available,
+            row["acquisition_kind"],
+            tuple(datetime.fromisoformat(tick) for tick in json.loads(ticks))
+            if ticks is not None
+            else None,
         )
     observation = WeatherObservation(
         station=station,
@@ -529,6 +691,8 @@ def _decode_observation(
         _optional_timestamp(row["first_imported"]),
         last_import,
         source_record,
+        datetime.fromisoformat(row["first_available"]),
+        last_available,
     )
 
 
@@ -556,8 +720,25 @@ def _check_schema(connection: sqlite3.Connection, *, create: bool) -> None:
                            WHERE type = 'table' AND name = 'historical_source_records')
                AND EXISTS (SELECT 1 FROM pragma_table_info('observations')
                            WHERE name = 'source_uuid')
+               AND EXISTS (SELECT 1 FROM pragma_table_info('historical_imports')
+                           WHERE name = 'reported_ticks')
+               AND EXISTS (SELECT 1 FROM pragma_table_info('observation_retrievals')
+                           WHERE name = 'retrieved_at')
                AND (SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table'
-                    AND name IN ('refresh_sources', 'refresh_scopes')) = 2
+                    AND name IN ('refresh_sources', 'refresh_scopes',
+                                 'notification_sessions', 'notification_events',
+                                 'notification_work', 'notification_event_work',
+                                 'recovery_scopes', 'collection_state')) = 8
+               AND EXISTS (SELECT 1 FROM pragma_table_info('notification_work')
+                           WHERE name = 'recovery_count')
+               AND EXISTS (SELECT 1 FROM pragma_table_info('notification_sessions')
+                           WHERE name = 'hold_until')
+               AND EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'historical_imports'
+                           AND sql LIKE '%''recovery''%')
+               AND EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'notification_work'
+                           AND sql LIKE '%''reconciliation''%')
+               AND EXISTS (SELECT 1 FROM sqlite_schema
+                           WHERE name = 'historical_import_snapshots')
         """).fetchone()[0]
         if not current:
             raise ArchiveError(
@@ -623,7 +804,7 @@ class ObservationArchive:
         except (sqlite3.Error, OSError) as error:
             code = getattr(error, "sqlite_errorcode", 0) & 0xFF
             if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-                message = "The archive is busy. Close other writers and retry."
+                raise _ArchiveReceiptDeferred("busy") from None
             elif code in (sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CORRUPT):
                 message = "The file is invalid or damaged. Check the archive or restore a backup."
             else:
@@ -658,27 +839,22 @@ class ObservationArchive:
             return _refresh_state(db, scope, now)
 
     def reserve_refresh(
-        self, scope: RefreshScope, now: datetime, policy: RefreshPolicy
+        self,
+        scope: RefreshScope,
+        now: datetime | Callable[[], datetime],
+        policy: RefreshPolicy,
     ) -> RefreshStatus:
         """Atomically check eligibility and commit the attempt before provider I/O."""
         with self._connect(write=True) as db:
+            clock = now
+            now = clock() if callable(clock) else clock
             state = _refresh_state(db, scope, now)
             status = plan(scope, state, now, policy)
             if status.decision != "eligible":
                 return status
-            db.execute(
-                """
-                INSERT INTO refresh_sources VALUES (?, ?, ?, ?, 'unknown', 0)
-                ON CONFLICT (source) DO UPDATE SET attempted_at = excluded.attempted_at,
-                    next_attempt = excluded.next_attempt, reserved_until = excluded.reserved_until
-                """,
-                (
-                    scope.source,
-                    _timestamp(now),
-                    _timestamp(now + policy.request_spacing),
-                    _timestamp(now + policy.reservation_time),
-                ),
-            )
+            now = clock() if callable(clock) else clock
+            if not _claim_source(db, scope.source, now, policy).reserved:
+                return plan(scope, state, now, policy)
             db.execute(
                 """
                 INSERT INTO refresh_scopes VALUES (?, ?, ?, ?, NULL, 'pending', NULL, 0)
@@ -687,7 +863,7 @@ class ObservationArchive:
                 """,
                 (*_refresh_key(scope), _timestamp(now)),
             )
-            return replace(status, decision="reserved")
+            return replace(status, decision="reserved", reserved_at=now)
 
     def finish_refresh(
         self,
@@ -695,6 +871,8 @@ class ObservationArchive:
         attempted_at: datetime,
         completion: RefreshCompletion,
         acquisition: Acquisition | None = None,
+        *,
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
         """Commit observations and completion together, fenced by the reservation."""
         try:
@@ -716,27 +894,32 @@ class ObservationArchive:
                         _timestamp(attempted_at),
                     ),
                 )
-                source_update = db.execute(
-                    """
-                    UPDATE refresh_sources SET reserved_until = NULL, health = ?,
-                        next_attempt = MAX(next_attempt, COALESCE(?, next_attempt)),
-                        failures = CASE WHEN ? IS NULL THEN 0 ELSE failures + 1 END
-                    WHERE source = ? AND attempted_at = ? AND reserved_until IS NOT NULL
-                    """,
-                    (
-                        completion.source_health,
-                        _optional_timestamp_key(completion.next_source_attempt),
-                        _optional_timestamp_key(completion.next_source_attempt),
-                        scope.source,
-                        _timestamp(attempted_at),
-                    ),
-                )
-                if scope_update.rowcount != 1 or source_update.rowcount != 1:
+                if scope_update.rowcount != 1:
                     raise ArchiveError("The refresh reservation was superseded.")
+                _release_source(db, scope.source, attempted_at, completion)
                 if acquisition is not None and acquisition.observations:
-                    _record_refresh_observations(db, scope, acquisition)
+                    _record_refresh_observations(db, scope, acquisition, clock)
         except ArchiveError as error:
             raise RefreshWriteError(str(error)) from None
+
+    def source_gate(self, source: str, now: datetime) -> GateStatus:
+        """Read the shared request gate for a source without claiming it."""
+        with self._connect() as db:
+            return gate_status(_source_gate(db, source), now)
+
+    def reserve_source(
+        self, source: str, now: datetime | Callable[[], datetime], policy: RefreshPolicy
+    ) -> GateStatus:
+        """Claim the shared source gate for a request outside refresh scope state."""
+        with self._connect(write=True) as db:
+            return _claim_source(db, source, now() if callable(now) else now, policy)
+
+    def release_source(
+        self, source: str, attempted_at: datetime, completion: RefreshCompletion
+    ) -> None:
+        """Record a request outcome for a source claim, fenced by its attempt time."""
+        with self._connect(write=True) as db:
+            _release_source(db, source, attempted_at, completion)
 
     def ingest(
         self,
@@ -820,7 +1003,7 @@ class ObservationArchive:
                 chunk
                 for chunk in chunks
                 if db.execute(
-                    f"SELECT 1 FROM historical_imports WHERE {_IMPORT_SCOPE} LIMIT 1",
+                    f"SELECT 1 FROM historical_imports WHERE {_HISTORICAL_CHECKPOINT} LIMIT 1",
                     _scope_values(chunk),
                 ).fetchone()
                 is not None
@@ -837,103 +1020,30 @@ class ObservationArchive:
         imported_at: datetime | None = None,
         metadata: ArchivedStationMetadata | None = None,
         refresh: bool = False,
+        source_claim: tuple[str, datetime] | None = None,
     ) -> IngestionStats | None:
-        """Commit a successful historical response and its checkpoint together."""
-        if fingerprint is not None and (
-            len(fingerprint) != 64
-            or any(char not in "0123456789abcdef" for char in fingerprint)
-        ):
-            raise ArchiveError(
-                "Use a lowercase SHA-256 fingerprint for a source artifact."
-            )
-        scope = _scope_values(chunk)
-        acquired = _timestamp(acquired_at) if acquired_at is not None else None
-        published = _timestamp(published_at) if published_at is not None else None
+        """Commit a successful historical response and its checkpoint together.
+
+        A source claim releases the shared request gate in the same transaction.
+        """
         with self._connect(write=True) as db:
-            completed = f"SELECT 1 FROM historical_imports WHERE {_IMPORT_SCOPE}"
-            if not refresh and db.execute(completed + " LIMIT 1", scope).fetchone():
-                return None
-            if (
-                fingerprint is not None
-                and db.execute(
-                    completed + " AND fingerprint = ? LIMIT 1", (*scope, fingerprint)
-                ).fetchone()
-            ):
-                return None
-            imported = _timestamp(imported_at or datetime.now(UTC))
-            if acquired is not None and acquired > imported:
-                raise ArchiveError("The historical acquisition time is after import.")
-            station_time = None
-            stations_updated = metadata_versions = 0
-            if metadata is None:
-                station_inserted = _ensure_station(db, chunk.station)
-            else:
-                station_time = _timestamp(metadata.retrieved_at)
-                if (
-                    metadata.station.identity != chunk.station
-                    or station_time > imported
-                ):
-                    raise ArchiveError(
-                        "Station metadata is outside the historical import scope."
-                    )
-                station_inserted, stations_updated, metadata_versions = _record_station(
-                    db, metadata.station, station_time
-                )
-            station_key = _station_key(db, chunk.station)
-            assert station_key is not None
-            import_id = _register_import(
-                db, station_key, chunk, fingerprint, acquired, published, imported
-            )
-            inserted_observations = revisions = unchanged = retrievals = 0
-            artifact = (
-                (chunk.source, fingerprint, chunk.dataset_version)
-                if fingerprint is not None
-                else None
-            )
-            for observation in observations:
-                valid = _timestamp(observation.valid_at)
-                if (
-                    observation.station != chunk.station
-                    or not chunk.start <= observation.valid_at < chunk.end
-                ):
-                    raise ArchiveError(
-                        "An observation is outside the historical import scope."
-                    )
-                retrieved = (
-                    _timestamp(observation.retrieved_at)
-                    if observation.retrieved_at is not None
-                    else None
-                )
-                if retrieved != acquired or valid > (acquired or imported):
-                    raise ArchiveError(
-                        "An observation has an inconsistent historical acquisition time."
-                    )
-                inserted, added, recorded = _record_observation(
+            if source_claim is not None:
+                _release_source(
                     db,
-                    station_key,
-                    observation,
-                    imported,
-                    import_id=import_id,
-                    station_time=station_time,
-                    artifact=artifact,
+                    *source_claim,
+                    RefreshCompletion("stored", "ok", response_at=acquired_at),
                 )
-                inserted_observations += inserted
-                revisions += added
-                unchanged += added == 0
-                retrievals += recorded
-            db.execute(
-                "UPDATE historical_imports SET observation_count = ? WHERE id = ?",
-                (retrievals, import_id),
+            return _import_chunk(
+                db,
+                chunk,
+                observations,
+                acquired_at=acquired_at,
+                published_at=published_at,
+                fingerprint=fingerprint,
+                imported_at=imported_at,
+                metadata=metadata,
+                refresh=refresh,
             )
-        return IngestionStats(
-            int(station_inserted),
-            stations_updated,
-            metadata_versions,
-            inserted_observations,
-            revisions,
-            unchanged,
-            retrievals,
-        )
 
     def import_source_artifact(
         self,
@@ -1167,6 +1277,1249 @@ class ObservationArchive:
             rows = db.execute(query, params)
             return [_decode_observation(row, station) for row in rows]
 
+    def notification_session(
+        self,
+        source: str,
+        now: datetime,
+        *,
+        connected: bool | None = None,
+        retain_backoff: bool = False,
+    ) -> tuple[str, bool]:
+        """Return the per-archive client ID and whether a subscription is recorded.
+
+        The ID is created on first use. A connection without a broker session
+        clears the recorded subscription, so the receiver subscribes again.
+        """
+        with self._connect(write=True) as db:
+            stamp = _timestamp(now)
+            db.execute(
+                """
+                INSERT INTO notification_sessions(source, client_id, created_at)
+                VALUES (?, ?, ?) ON CONFLICT DO NOTHING
+                """,
+                (source, str(uuid4()), stamp),
+            )
+            if connected is not None:
+                db.execute(
+                    """
+                    UPDATE notification_sessions SET connected_at = ?,
+                        session_present = ?,
+                        subscribed_at = CASE WHEN ? THEN subscribed_at END,
+                        gap_since = CASE WHEN ? THEN gap_since
+                            ELSE COALESCE(gap_since, connected_at) END,
+                        failures = CASE WHEN ? THEN failures ELSE 0 END,
+                        hold_until = CASE WHEN ? THEN hold_until END
+                    WHERE source = ?
+                    """,
+                    (
+                        stamp,
+                        connected,
+                        connected,
+                        connected,
+                        retain_backoff,
+                        retain_backoff,
+                        source,
+                    ),
+                )
+            row = db.execute(
+                "SELECT client_id, subscribed_at FROM notification_sessions WHERE source = ?",
+                (source,),
+            ).fetchone()
+            return row["client_id"], row["subscribed_at"] is not None
+
+    def record_connection_failure(
+        self, source: str, now: datetime, kind: str, hold: timedelta, *, failures: int
+    ) -> None:
+        """Record the supervisor's failure streak and hold further sessions."""
+        with self._connect(write=True) as db:
+            db.execute(
+                """
+                UPDATE notification_sessions SET failed_at = ?, failure_kind = ?,
+                    failures = ?, hold_until = ?
+                WHERE source = ?
+                """,
+                (_timestamp(now), kind, failures, _timestamp(now + hold), source),
+            )
+
+    def connection_failures(self, source: str) -> int:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT failures FROM notification_sessions WHERE source = ?", (source,)
+            ).fetchone()
+            return int(row["failures"]) if row is not None else 0
+
+    def clear_connection_hold(self, source: str, failed_at: datetime) -> None:
+        """Clear a recovered session's hold if it has not been replaced."""
+        with self._connect(write=True) as db:
+            db.execute(
+                """
+                UPDATE notification_sessions SET failures = 0, hold_until = NULL
+                WHERE source = ? AND failed_at = ?
+                """,
+                (source, _timestamp(failed_at)),
+            )
+
+    def record_subscription(self, source: str, now: datetime) -> None:
+        with self._connect(write=True) as db:
+            db.execute(
+                "UPDATE notification_sessions SET subscribed_at = ? WHERE source = ?",
+                (_timestamp(now), source),
+            )
+
+    def record_rejection(self, source: str, now: datetime) -> None:
+        """Count a malformed delivery durably without storing its payload."""
+        with self._connect(write=True) as db:
+            db.execute(
+                """
+                INSERT INTO notification_sessions(source, client_id, created_at, rejected)
+                VALUES (?, ?, ?, 1)
+                ON CONFLICT (source) DO UPDATE SET rejected = rejected + 1
+                """,
+                (source, str(uuid4()), _timestamp(now)),
+            )
+
+    def record_event(
+        self,
+        event: ProviderEvent,
+        received_at: datetime,
+        scopes: Sequence[RefreshScope],
+        policy: CollectionPolicy,
+    ) -> Receipt:
+        """Commit one event and its work in a short transaction before acknowledgement.
+
+        A repeated identity with identical content counts as a duplicate delivery.
+        A repeated identity with different content keeps the original and counts a
+        conflict. Neither creates work.
+        """
+        received = _timestamp(received_at)
+        content = (
+            event.event_type,
+            event.filename,
+            _timestamp(event.interval_start),
+            _timestamp(event.valid_at),
+            _optional_timestamp_key(event.event_time),
+        )
+        with self._connect(write=True) as db:
+            existing = db.execute(
+                """
+                SELECT id, event_type, filename, interval_start, valid_at, event_time
+                FROM notification_events WHERE source = ? AND fingerprint = ?
+                """,
+                (event.source, event.fingerprint),
+            ).fetchone()
+            if existing is not None:
+                same = tuple(existing)[1:] == content
+                db.execute(
+                    """
+                    UPDATE notification_events SET deliveries = deliveries + ?,
+                        conflicts = conflicts + ?,
+                        last_delivery_at = MAX(last_delivery_at, ?)
+                    WHERE id = ?
+                    """,
+                    (int(same), int(not same), received, existing["id"]),
+                )
+                return Receipt("duplicate" if same else "conflict")
+            (total,) = db.execute("SELECT COUNT(*) FROM notification_events").fetchone()
+            if total >= policy.event_admission_limit:
+                _prune(db, received_at, policy)
+                (total,) = db.execute(
+                    "SELECT COUNT(*) FROM notification_events"
+                ).fetchone()
+                if total >= policy.event_admission_limit:
+                    raise _ArchiveReceiptDeferred("events")
+            (pending,) = db.execute(
+                "SELECT COUNT(*) FROM notification_work WHERE state = 'pending'"
+            ).fetchone()
+            (event_id,) = db.execute(
+                """
+                INSERT INTO notification_events(
+                    source, fingerprint, event_type, filename, interval_start,
+                    valid_at, event_time, received_at, last_delivery_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                """,
+                (event.source, event.fingerprint, *content, received, received),
+            ).fetchone()
+            counts = {"new": 0, "reactivated": 0, "merged": 0, "invalid": 0}
+            deadline = _timestamp(received_at + policy.coalesce)
+            for scope in scopes:
+                kind, work_id, generation = _record_work(
+                    db, scope, event, received, deadline
+                )
+                counts[kind] += 1
+                db.execute(
+                    "INSERT INTO notification_event_work VALUES (?, ?, ?)",
+                    (event_id, work_id, generation),
+                )
+            if (
+                pending + counts["new"] + counts["reactivated"]
+                > policy.max_pending_work
+            ):
+                raise _ArchiveReceiptDeferred("pending-work")
+            return Receipt(
+                "new",
+                counts["new"],
+                counts["reactivated"],
+                counts["merged"],
+                counts["invalid"],
+            )
+
+    def claim_work(
+        self,
+        now: datetime | Callable[[], datetime],
+        policy: CollectionPolicy,
+        gate_policy: RefreshPolicy,
+        *,
+        oldest: bool,
+    ) -> ClaimResult:
+        """Atomically select the next group, claim the source gate and fence its rows."""
+        with self._connect(write=True) as db:
+            clock = now
+            now = clock() if callable(clock) else clock
+            items = _pending_work(db, policy.max_pending_work)
+            groups = plan_groups(items, now, policy)
+            due = next_due(items, now)
+            if not groups:
+                return ClaimResult("idle", next_due=due)
+            source = groups[0].items[0].source
+            streak = _priority_streak(db, source)
+            longest = choose(groups, oldest=True)
+            serve_oldest = oldest or streak >= policy.priority_streak
+            group = longest if serve_oldest else choose(groups, oldest=False)
+            assert group is not None
+            now = clock() if callable(clock) else clock
+            gate = _claim_source(db, source, now, gate_policy)
+            if not gate.reserved:
+                return ClaimResult(gate.decision, gate=gate, next_due=due)
+            stamp = _timestamp(now)
+            # Progress counts reservations only, so early or failed cycles keep it.
+            db.execute(
+                """
+                INSERT INTO collection_state VALUES (?, ?)
+                ON CONFLICT (source) DO UPDATE SET priority_streak = excluded.priority_streak
+                """,
+                (source, 0 if group == longest else streak + 1),
+            )
+            db.executemany(
+                """
+                UPDATE notification_work SET claimed_at = ?,
+                    claimed_generation = generation, claim_expires = ?
+                WHERE id = ? AND state = 'pending'
+                """,
+                (
+                    (stamp, _timestamp(now + gate_policy.reservation_time), item.id)
+                    for item in group.items
+                ),
+            )
+            return ClaimResult(
+                "reserved", Claim(source, now, group, gate), gate, next_due=due
+            )
+
+    def finish_work(
+        self,
+        claim: Claim,
+        now: datetime | Callable[[], datetime],
+        policy: CollectionPolicy,
+        acquisition: TickAcquisition,
+        assessment: dict[datetime, str],
+    ) -> WorkOutcome:
+        """Commit observations, provenance, work outcome and gate release together."""
+        group = claim.group
+        try:
+            with self._connect(write=True) as db:
+                _release_source(
+                    db,
+                    claim.source,
+                    claim.attempted_at,
+                    RefreshCompletion(
+                        "stored", "ok", response_at=acquisition.retrieved_at
+                    ),
+                )
+                rows = _fence_work(db, claim)
+                chunk = HistoricalChunk(
+                    acquisition.dataset,
+                    acquisition.dataset_version,
+                    acquisition.station,
+                    group.first,
+                    group.last + policy.reporting_step,
+                    group.parameters,
+                )
+                if acquisition.station.station_id != group.station_id:
+                    raise ArchiveError("The response is outside the claimed work.")
+                available_at = now() if callable(now) else now
+                _import_chunk(
+                    db,
+                    chunk,
+                    acquisition.observations,
+                    acquired_at=acquisition.retrieved_at,
+                    published_at=None,
+                    fingerprint=None,
+                    imported_at=available_at,
+                    metadata=None,
+                    refresh=True,
+                    reported_ticks=acquisition.reported,
+                    kind=group.origin,
+                )
+                ticks = _settle_work(db, claim, rows, available_at, policy, assessment)
+                return _outcome(claim, "stored", ticks)
+        except _Superseded:
+            return _outcome(claim, "superseded", {})
+        except ArchiveError:
+            pass
+        try:
+            with self._connect(write=True) as db:
+                _release_source(
+                    db,
+                    claim.source,
+                    claim.attempted_at,
+                    RefreshCompletion(
+                        "archive-error", "ok", response_at=acquisition.retrieved_at
+                    ),
+                )
+                rows = _fence_work(db, claim)
+                failed = dict.fromkeys(assessment, "archive-error")
+                settled_at = now() if callable(now) else now
+                ticks = _settle_work(
+                    db,
+                    claim,
+                    rows,
+                    settled_at,
+                    policy,
+                    failed,
+                    retry_at=settled_at + policy.persistence_retry,
+                )
+                return _outcome(claim, "archive-error", ticks)
+        except _Superseded:
+            return _outcome(claim, "superseded", {})
+
+    def fail_work(
+        self,
+        claim: Claim,
+        now: datetime,
+        policy: CollectionPolicy,
+        gate_policy: RefreshPolicy,
+        failure: AcquisitionFailure,
+    ) -> WorkOutcome:
+        """Record a provider failure: shared source backoff and bounded work retry."""
+        completion = (
+            source_failure(failure, claim.gate.gate.failures, now, gate_policy)
+            if failure.source_wide
+            else RefreshCompletion(failure.reason, "failed")
+        )
+        try:
+            with self._connect(write=True) as db:
+                _release_source(db, claim.source, claim.attempted_at, completion)
+                rows = _fence_work(db, claim)
+                failed = {item.valid_at: failure.reason for item in claim.group.items}
+                ticks = _settle_work(
+                    db,
+                    claim,
+                    rows,
+                    now,
+                    policy,
+                    failed,
+                    retry_at=now if failure.source_wide else now + policy.initial_retry,
+                    permanent_scope=failure.permanent_scope,
+                )
+                return _outcome(claim, failure.reason, ticks)
+        except _Superseded:
+            return _outcome(claim, "superseded", {})
+
+    def prune_notifications(self, now: datetime, policy: CollectionPolicy) -> int:
+        """Delete settled event identities and finished work beyond retention or bound.
+
+        Events with unsettled work and pending work are never pruned.
+        """
+        with self._connect(write=True) as db:
+            return _prune(db, now, policy)
+
+    def plan_recovery(
+        self,
+        scopes: Sequence[RefreshScope],
+        now: datetime,
+        policy: RecoveryPolicy,
+        collection: CollectionPolicy,
+        *,
+        session: str | None = None,
+        since: datetime | None = None,
+        sweep_from: datetime | None = None,
+        admit: bool = False,
+        clear_unresolved: bool = False,
+    ) -> RecoveryPlan:
+        """Find missing ticks and admit bounded recovery work in one transaction.
+
+        Without admit the identical planning runs and is rolled back, so a preview
+        reports exactly what an admission would do. Neither touches the provider.
+        The notification source, when given, supplies a lost-session continuity gap.
+        """
+        try:
+            with self._connect(write=True) as db:
+                plan = _plan_recovery(
+                    db,
+                    scopes,
+                    now,
+                    policy,
+                    collection,
+                    session=session,
+                    since=since,
+                    sweep_from=sweep_from,
+                    admit=admit,
+                    clear_unresolved=clear_unresolved,
+                )
+                if not admit:
+                    raise _Preview(plan)
+                return plan
+        except _Preview as preview:
+            return preview.plan
+
+    def recovery_progress(self, source: str) -> list[ScopeProgress]:
+        """Read durable recovery progress without changing the archive."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM recovery_scopes WHERE source = ? ORDER BY station_id, parameters",
+                (source,),
+            )
+            return [
+                ScopeProgress(
+                    row["station_id"],
+                    tuple(json.loads(row["parameters"])),
+                    datetime.fromisoformat(row["coverage_start"]),
+                    datetime.fromisoformat(row["scan_cursor"]),
+                    (
+                        datetime.fromisoformat(row["unresolved_from"]),
+                        datetime.fromisoformat(row["unresolved_to"]),
+                    )
+                    if row["unresolved_from"] is not None
+                    else None,
+                    (
+                        datetime.fromisoformat(row["sweep_cursor"]),
+                        datetime.fromisoformat(row["sweep_end"]),
+                    )
+                    if row["sweep_cursor"] is not None
+                    else None,
+                    _optional_timestamp(row["scanned_at"]),
+                )
+                for row in rows
+            ]
+
+    def priority_streak(self, source: str) -> int:
+        """Consecutive priority claims since the longest-waiting work was last served."""
+        with self._connect() as db:
+            return _priority_streak(db, source)
+
+    def pending_work(self, limit: int) -> list[WorkItem]:
+        """Read pending work by due time without changing the archive."""
+        with self._connect() as db:
+            return _pending_work(db, limit)
+
+    def recent_work(self, limit: int) -> list[WorkItem]:
+        """Read the most recently finished work for status reports."""
+        with self._connect() as db:
+            rows = db.execute(
+                """
+                SELECT * FROM notification_work WHERE state <> 'pending'
+                ORDER BY finished_at DESC, id DESC LIMIT ?
+                """,
+                (limit,),
+            )
+            return [_work_item(row) for row in rows]
+
+    def collection_summary(
+        self, source: str, now: datetime, policy: CollectionPolicy
+    ) -> CollectionSummary:
+        """Count events and work offline in one read snapshot."""
+        stamp = _timestamp(now)
+        with self._connect() as db:
+            events = db.execute(
+                f"""
+                SELECT COUNT(*) AS events, COALESCE(SUM(deliveries), 0) AS deliveries,
+                       COALESCE(SUM(conflicts), 0) AS conflicts,
+                       COALESCE(SUM(NOT {_SETTLED}), 0) AS pending
+                FROM notification_events AS e
+                """
+            ).fetchone()
+            work = dict(
+                db.execute(
+                    """
+                    SELECT CASE
+                        WHEN state <> 'pending' THEN state
+                        WHEN claim_expires > :now THEN 'in-progress'
+                        WHEN valid_at > :now THEN 'future'
+                        WHEN due_at > :now THEN
+                            CASE WHEN result IS NULL THEN 'coalescing' ELSE 'retry-wait' END
+                        WHEN claim_expires IS NOT NULL THEN 'interrupted'
+                        ELSE 'eligible' END AS condition, COUNT(*)
+                    FROM notification_work GROUP BY condition
+                    """,
+                    {"now": stamp},
+                ).fetchall()
+            )
+            due = next_due(_pending_work(db, policy.max_pending_work), now)
+            session = db.execute(
+                "SELECT * FROM notification_sessions WHERE source = ?", (source,)
+            ).fetchone()
+            return CollectionSummary(
+                events["events"],
+                events["pending"],
+                events["deliveries"],
+                events["conflicts"],
+                work,
+                due,
+                len(_prunable_events(db, now, policy, policy.max_retained_events)),
+                SessionInfo(
+                    datetime.fromisoformat(session["created_at"]),
+                    _optional_timestamp(session["connected_at"]),
+                    None
+                    if session["session_present"] is None
+                    else bool(session["session_present"]),
+                    _optional_timestamp(session["subscribed_at"]),
+                    session["rejected"],
+                    _optional_timestamp(session["gap_since"]),
+                    session["failures"],
+                    session["failure_kind"],
+                    _optional_timestamp(session["failed_at"]),
+                    _optional_timestamp(session["hold_until"]),
+                )
+                if session is not None
+                else None,
+            )
+
+
+class _Preview(Exception):
+    """Carries a planned result out of a transaction that must roll back."""
+
+    def __init__(self, plan: RecoveryPlan) -> None:
+        super().__init__("preview")
+        self.plan = plan
+
+
+class _Room:
+    """Remaining admissions in one planning call."""
+
+    def __init__(self, left: int) -> None:
+        self.left = left
+
+    def take(self) -> bool:
+        if self.left <= 0:
+            return False
+        self.left -= 1
+        return True
+
+
+def _plan_recovery(
+    db: sqlite3.Connection,
+    scopes: Sequence[RefreshScope],
+    now: datetime,
+    policy: RecoveryPolicy,
+    collection: CollectionPolicy,
+    *,
+    session: str | None,
+    since: datetime | None,
+    sweep_from: datetime | None,
+    admit: bool,
+    clear_unresolved: bool,
+) -> RecoveryPlan:
+    end = due_end(now, policy)
+    horizon = horizon_start(now, policy)
+    if since is not None:
+        since = ceil_tick(since, policy.step)
+        if since < horizon:
+            raise ArchiveError(
+                "Choose a recovery start within the automatic recovery horizon."
+            )
+        since = min(since, end)
+    (pending,) = db.execute(
+        "SELECT COUNT(*) FROM notification_work WHERE state = 'pending'"
+    ).fetchone()
+    # Provider notifications keep headroom: recovery never fills the pending cap.
+    capacity = max(collection.max_pending_work - policy.pending_headroom - pending, 0)
+    room = _Room(min(policy.admit_limit, capacity))
+    gap_start = None
+    if session is not None and scopes:
+        row = db.execute(
+            """
+            SELECT gap_since FROM notification_sessions
+            WHERE source = ? AND connected_at <= ?
+            """,
+            (session, _timestamp(now)),
+        ).fetchone()
+        gap = _optional_timestamp(row[0]) if row else None
+        if gap is not None:
+            gap_start = max(
+                floor_tick(gap, policy.step) - policy.sweep_lookback, horizon
+            )
+            _schedule_gap_sweeps(
+                db, {scope.source for scope in scopes}, gap_start, end, horizon
+            )
+            db.execute(
+                "UPDATE notification_sessions SET gap_since = NULL WHERE source = ?",
+                (session,),
+            )
+    if sweep_from is not None:
+        sweep_from = max(ceil_tick(sweep_from, policy.step), horizon)
+    results = []
+    for scope in scopes:
+        results.append(
+            _plan_scope(
+                db,
+                scope,
+                now,
+                policy,
+                room,
+                end=end,
+                horizon=horizon,
+                since=since,
+                sweep_from=sweep_from,
+                clear_unresolved=clear_unresolved,
+            )
+        )
+    sweep_start = min(
+        (value for value in (gap_start, sweep_from) if value is not None), default=None
+    )
+    return RecoveryPlan(
+        now,
+        admit,
+        pending,
+        min(policy.admit_limit, capacity),
+        tuple(results),
+        sweep_start,
+        end + policy.allowance,
+    )
+
+
+def _schedule_gap_sweeps(
+    db: sqlite3.Connection,
+    sources: set[str],
+    first: datetime,
+    end: datetime,
+    horizon: datetime,
+) -> None:
+    """Record the obligation for established scopes before consuming the MQTT gap."""
+    low, high = _timestamp(first), _timestamp(end)
+    db.executemany(
+        """
+        UPDATE recovery_scopes
+        SET sweep_cursor = MIN(
+                MAX(COALESCE(sweep_cursor, :end), :horizon),
+                MAX(coverage_start, :start)
+            ),
+            sweep_end = MAX(COALESCE(sweep_end, :end), :end)
+        WHERE source = :source AND MAX(coverage_start, :start) < :end
+        """,
+        (
+            {
+                "source": source,
+                "start": low,
+                "end": high,
+                "horizon": _timestamp(horizon),
+            }
+            for source in sources
+        ),
+    )
+
+
+def _covered_ticks(
+    db: sqlite3.Connection,
+    scope: RefreshScope,
+    station_key: int | None,
+    first: datetime,
+    end: datetime,
+) -> set[str]:
+    """Ticks with an archived measurement row or a recorded provider response.
+
+    Both reads use indexes: the observation lookup per station and variable, and
+    the station's event or recovery snapshots through their reported ticks.
+    """
+    if station_key is None:
+        return set()
+    low, high = _timestamp(first), _timestamp(end)
+    names = [variable_id(variable) for variable in scope.variables]
+    marks = ", ".join("?" * len(names))
+    covered = {
+        row[0]
+        for row in db.execute(
+            f"""
+            SELECT DISTINCT valid_at FROM observations
+            WHERE station_key = ? AND variable IN ({marks}) AND valid_at >= ? AND valid_at < ?
+            """,
+            (station_key, *names, low, high),
+        )
+    }
+    covered.update(
+        row[0]
+        for row in db.execute(
+            """
+            SELECT DISTINCT j.value FROM historical_imports AS h, json_each(h.reported_ticks) AS j
+            WHERE h.station_key = ? AND h.acquisition_kind <> 'historical'
+                AND h.end_at > ? AND h.start_at < ? AND h.parameters = ?
+                AND j.value >= ? AND j.value < ?
+            """,
+            (station_key, low, high, _json(scope.parameters), low, high),
+        )
+    )
+    return covered
+
+
+def _scope_work(
+    db: sqlite3.Connection, key: tuple[str, str, str], first: datetime, end: datetime
+) -> dict[str, sqlite3.Row]:
+    rows = db.execute(
+        """
+        SELECT id, valid_at, state, result, finished_at, recovery_count FROM notification_work
+        WHERE source = ? AND station_id = ? AND parameters = ? AND valid_at >= ? AND valid_at < ?
+        """,
+        (*key, _timestamp(first), _timestamp(end)),
+    )
+    return {row["valid_at"]: row for row in rows}
+
+
+def _insert_recovery_work(
+    db: sqlite3.Connection,
+    key: tuple[str, str, str],
+    tick: datetime,
+    motivation: str,
+    stamp: str,
+) -> None:
+    db.execute(
+        """
+        INSERT INTO notification_work(
+            source, station_id, parameters, valid_at, state, motivation, generation,
+            settled_generation, created_at, pending_since, due_at, attempts
+        ) VALUES (?, ?, ?, ?, 'pending', ?, 1, 0, ?, ?, ?, 0)
+        """,
+        (*key, _timestamp(tick), motivation, stamp, stamp, stamp),
+    )
+
+
+def _reactivate(
+    db: sqlite3.Connection, work_id: int, motivation: str, stamp: str
+) -> None:
+    db.execute(
+        """
+        UPDATE notification_work SET state = 'pending', generation = generation + 1,
+            motivation = ?, pending_since = ?, due_at = ?, attempts = 0, result = NULL,
+            finished_at = NULL, recovery_count = recovery_count + 1
+        WHERE id = ? AND state IN ('completed', 'incomplete')
+        """,
+        (motivation, stamp, stamp, work_id),
+    )
+
+
+_MAX_RANGES = 20
+
+
+def _revisit_cooldown(
+    policy: RecoveryPolicy, state: str, result: str | None
+) -> timedelta:
+    if state == "incomplete":
+        return policy.incomplete_cooldown
+    if result == "partial":
+        return policy.partial_cooldown
+    return timedelta()
+
+
+def _plan_scope(
+    db: sqlite3.Connection,
+    scope: RefreshScope,
+    now: datetime,
+    policy: RecoveryPolicy,
+    room: _Room,
+    *,
+    end: datetime,
+    horizon: datetime,
+    since: datetime | None,
+    sweep_from: datetime | None,
+    clear_unresolved: bool,
+) -> ScopeRecovery:
+    key = _refresh_key(scope)
+    stamp = _timestamp(now)
+    row = db.execute(
+        "SELECT * FROM recovery_scopes WHERE source = ? AND station_id = ? AND parameters = ?",
+        key,
+    ).fetchone()
+    unresolved: tuple[datetime, datetime] | None = None
+    sweep: tuple[datetime, datetime] | None = None
+    if row is None:
+        # A new selection starts collecting now, or at an explicit bounded start.
+        coverage = cursor = since if since is not None else end
+    else:
+        coverage = datetime.fromisoformat(row["coverage_start"])
+        cursor = datetime.fromisoformat(row["scan_cursor"])
+        if row["unresolved_from"] is not None:
+            unresolved = (
+                datetime.fromisoformat(row["unresolved_from"]),
+                datetime.fromisoformat(row["unresolved_to"]),
+            )
+        if row["sweep_cursor"] is not None:
+            first = max(
+                horizon,
+                ceil_tick(datetime.fromisoformat(row["sweep_cursor"]), policy.step),
+            )
+            sweep_end = datetime.fromisoformat(row["sweep_end"])
+            if first < sweep_end:
+                sweep = (first, sweep_end)
+        if since is not None and since < coverage:
+            coverage, cursor = since, min(cursor, since)
+    cursor_before = cursor
+    if clear_unresolved:
+        unresolved = None
+    if cursor < horizon:
+        # Older ticks are outside automatic recovery: remember the range, never claim it.
+        unresolved = (
+            min(unresolved[0], cursor) if unresolved else cursor,
+            max(unresolved[1], horizon) if unresolved else horizon,
+        )
+        cursor = horizon
+    station_key = _station_key(db, scope.station)
+    # Missing ticks: due, on the grid, with no archived measurement or response.
+    window_end = max(cursor, min(end, cursor + policy.step * policy.scan_ticks))
+    expected = ticks(cursor, window_end, policy.step)
+    covered = _covered_ticks(db, scope, station_key, cursor, window_end)
+    missing = [tick for tick in expected if _timestamp(tick) not in covered]
+    works = _scope_work(db, key, cursor, window_end)
+    counts = dict.fromkeys(
+        ("new", "pending", "settled", "incomplete", "invalid", "deferred"), 0
+    )
+    cursor_after = window_end
+    for index, tick in enumerate(missing):
+        work = works.get(_timestamp(tick))
+        if work is None:
+            if not room.take():
+                counts["deferred"] = len(missing) - index
+                cursor_after = tick
+                break
+            _insert_recovery_work(db, key, tick, "recovery", stamp)
+            counts["new"] += 1
+        else:
+            label = {"pending": "pending", "completed": "settled"}.get(
+                work["state"], work["state"]
+            )
+            counts[label] += 1
+    if sweep_from is not None:
+        low = max(sweep_from, coverage)
+        if low < end:
+            sweep = (min(sweep[0], low), max(sweep[1], end)) if sweep else (low, end)
+    reconciled = limited = 0
+    sweep_remaining = 0
+    if sweep is not None:
+        first, sweep_end = sweep
+        stop = max(first, min(end, sweep_end, first + policy.step * policy.scan_ticks))
+        swept = ticks(first, stop, policy.step)
+        existing = _scope_work(db, key, first, stop)
+        archived = _covered_ticks(db, scope, station_key, first, stop)
+        resume = stop
+        for tick in swept:
+            work = existing.get(_timestamp(tick))
+            if work is None and _timestamp(tick) in archived:
+                if not room.take():
+                    resume = tick
+                    break
+                _insert_recovery_work(db, key, tick, "reconciliation", stamp)
+                reconciled += 1
+            elif work is not None and work["state"] in ("completed", "incomplete"):
+                cooldown = _revisit_cooldown(policy, work["state"], work["result"])
+                if work["recovery_count"] >= policy.max_revisits:
+                    limited += 1
+                elif (
+                    cooldown
+                    and datetime.fromisoformat(work["finished_at"]) + cooldown > now
+                ):
+                    continue  # The ordinary revisit pass will consider it after cooldown.
+                elif not room.take():
+                    resume = tick
+                    break
+                else:
+                    motivation = (
+                        "recovery"
+                        if work["state"] == "incomplete"
+                        else "reconciliation"
+                    )
+                    _reactivate(db, work["id"], motivation, stamp)
+                    reconciled += 1
+        sweep = (resume, sweep_end) if resume < sweep_end else None
+        sweep_remaining = (sweep_end - resume) // policy.step if sweep else 0
+    # Temporarily absent or partial ticks are requested again only after a cooldown and a cap.
+    revisited = _revisit(db, key, now, policy, room, horizon, stamp)
+    summary = db.execute(
+        """
+        SELECT state, result, COUNT(*) AS n, MIN(finished_at) AS oldest
+        FROM notification_work
+        WHERE source = ? AND station_id = ? AND parameters = ? AND valid_at >= ?
+            AND recovery_count < ? AND state IN ('completed', 'incomplete')
+        GROUP BY state, result
+        """,
+        (*key, _timestamp(horizon), policy.max_revisits),
+    ).fetchall()
+    next_revisit = min(
+        (
+            datetime.fromisoformat(item["oldest"])
+            + _revisit_cooldown(policy, item["state"], item["result"])
+            for item in summary
+            if item["state"] == "incomplete" or item["result"] == "partial"
+        ),
+        default=None,
+    )
+    states = dict(
+        db.execute(
+            """
+            SELECT CASE WHEN state = 'completed' THEN COALESCE(result, state) ELSE state END, COUNT(*)
+            FROM notification_work
+            WHERE source = ? AND station_id = ? AND parameters = ? AND valid_at >= ?
+            GROUP BY 1
+            """,
+            (*key, _timestamp(horizon)),
+        ).fetchall()
+    )
+    stored = (
+        _timestamp(coverage),
+        _timestamp(cursor_after),
+        _optional_timestamp_key(unresolved[0]) if unresolved else None,
+        _optional_timestamp_key(unresolved[1]) if unresolved else None,
+        _optional_timestamp_key(sweep[0]) if sweep else None,
+        _optional_timestamp_key(sweep[1]) if sweep else None,
+    )
+    current = (
+        None
+        if row is None
+        else (
+            row["coverage_start"],
+            row["scan_cursor"],
+            row["unresolved_from"],
+            row["unresolved_to"],
+            row["sweep_cursor"],
+            row["sweep_end"],
+        )
+    )
+    if stored != current:  # an idle call writes nothing
+        db.execute(
+            """
+            INSERT INTO recovery_scopes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (source, station_id, parameters) DO UPDATE SET
+                coverage_start = excluded.coverage_start, scan_cursor = excluded.scan_cursor,
+                unresolved_from = excluded.unresolved_from, unresolved_to = excluded.unresolved_to,
+                sweep_cursor = excluded.sweep_cursor, sweep_end = excluded.sweep_end,
+                scanned_at = excluded.scanned_at
+            """,
+            (*key, *stored, stamp),
+        )
+    return ScopeRecovery(
+        scope.station.station_id,
+        scope.parameters,
+        row is None,
+        coverage,
+        cursor_before,
+        cursor_after,
+        len(expected),
+        len(missing),
+        counts["new"],
+        counts["pending"],
+        counts["settled"],
+        counts["incomplete"],
+        counts["invalid"],
+        counts["deferred"],
+        revisited,
+        reconciled,
+        sweep_remaining,
+        limited,
+        states.get("partial", 0),
+        states.get("incomplete", 0),
+        states.get("invalid", 0),
+        unresolved,
+        tuple(ranges(missing, policy.step)[:_MAX_RANGES]),
+        next_revisit,
+    )
+
+
+def _revisit(
+    db: sqlite3.Connection,
+    key: tuple[str, str, str],
+    now: datetime,
+    policy: RecoveryPolicy,
+    room: _Room,
+    horizon: datetime,
+    stamp: str,
+) -> int:
+    """Reactivate cooled incomplete and partial ticks, oldest result first, within the cap."""
+    rows = db.execute(
+        """
+        SELECT id, state FROM notification_work
+        WHERE source = ? AND station_id = ? AND parameters = ? AND valid_at >= ?
+            AND recovery_count < ? AND (
+                (state = 'incomplete' AND finished_at <= ?)
+                OR (state = 'completed' AND result = 'partial' AND finished_at <= ?)
+            )
+        ORDER BY finished_at, id LIMIT ?
+        """,
+        (
+            *key,
+            _timestamp(horizon),
+            policy.max_revisits,
+            _timestamp(now - policy.incomplete_cooldown),
+            _timestamp(now - policy.partial_cooldown),
+            max(room.left, 0),
+        ),
+    ).fetchall()
+    count = 0
+    for row in rows:
+        if not room.take():
+            break
+        _reactivate(
+            db,
+            row["id"],
+            "recovery" if row["state"] == "incomplete" else "reconciliation",
+            stamp,
+        )
+        count += 1
+    return count
+
+
+def _priority_streak(db: sqlite3.Connection, source: str) -> int:
+    row = db.execute(
+        "SELECT priority_streak FROM collection_state WHERE source = ?", (source,)
+    ).fetchone()
+    return int(row[0]) if row is not None else 0
+
+
+class _Superseded(ArchiveError):
+    """A later claim took over the reservation, so this attempt cannot publish."""
+
+
+# An event is settled when every work item it created has reached a terminal
+# outcome for the generation the event contributed.
+_SETTLED = """NOT EXISTS (
+    SELECT 1 FROM notification_event_work AS l
+    JOIN notification_work AS w ON w.id = l.work_id
+    WHERE l.event_id = e.id AND l.generation > w.settled_generation
+)"""
+
+
+def _record_work(
+    db: sqlite3.Connection,
+    scope: RefreshScope,
+    event: ProviderEvent,
+    received: str,
+    deadline: str,
+) -> tuple[str, int, int]:
+    key = (*_refresh_key(scope), _timestamp(event.valid_at))
+    row = db.execute(
+        """
+        SELECT id, state, generation FROM notification_work
+        WHERE source = ? AND station_id = ? AND parameters = ? AND valid_at = ?
+        """,
+        key,
+    ).fetchone()
+    if row is None:
+        (work_id,) = db.execute(
+            """
+            INSERT INTO notification_work(
+                source, station_id, parameters, valid_at, state, motivation,
+                generation, settled_generation, created_at, pending_since, due_at, attempts
+            ) VALUES (?, ?, ?, ?, 'pending', ?, 1, 0, ?, ?, ?, 0) RETURNING id
+            """,
+            (*key, event.motivation, received, received, deadline),
+        ).fetchone()
+        return "new", work_id, 1
+    if row["state"] == "invalid":
+        return "invalid", row["id"], row["generation"]
+    if row["state"] == "pending":
+        # Only the first receipt newer than the claim establishes the follow-up deadline.
+        db.execute(
+            """
+            UPDATE notification_work SET generation = generation + 1,
+                motivation = CASE WHEN ? = 'publication'
+                        OR motivation IN ('recovery', 'reconciliation') THEN ?
+                    ELSE motivation END,
+                due_at = CASE WHEN generation = claimed_generation THEN ?
+                    WHEN claimed_generation IS NOT NULL THEN due_at
+                    ELSE MIN(due_at, ?) END,
+                attempts = 0, result = NULL
+            WHERE id = ?
+            """,
+            (
+                event.motivation,
+                event.motivation,
+                deadline,
+                deadline,
+                row["id"],
+            ),
+        )
+        return "merged", row["id"], row["generation"] + 1
+    db.execute(
+        """
+        UPDATE notification_work SET state = 'pending', generation = generation + 1,
+            motivation = ?, pending_since = ?, due_at = ?, attempts = 0,
+            result = NULL, finished_at = NULL
+        WHERE id = ?
+        """,
+        (event.motivation, received, deadline, row["id"]),
+    )
+    return "reactivated", row["id"], row["generation"] + 1
+
+
+def _work_item(row: sqlite3.Row) -> WorkItem:
+    return WorkItem(
+        row["id"],
+        row["source"],
+        row["station_id"],
+        tuple(json.loads(row["parameters"])),
+        datetime.fromisoformat(row["valid_at"]),
+        row["state"],
+        row["motivation"],
+        row["generation"],
+        row["settled_generation"],
+        datetime.fromisoformat(row["pending_since"]),
+        datetime.fromisoformat(row["due_at"]),
+        row["attempts"],
+        row["result"],
+        _optional_timestamp(row["claim_expires"]),
+        _optional_timestamp(row["finished_at"]),
+        row["recovery_count"],
+    )
+
+
+def _pending_work(db: sqlite3.Connection, limit: int) -> list[WorkItem]:
+    rows = db.execute(
+        "SELECT * FROM notification_work WHERE state = 'pending' ORDER BY due_at LIMIT ?",
+        (limit,),
+    )
+    return [_work_item(row) for row in rows]
+
+
+def _fence_work(db: sqlite3.Connection, claim: Claim) -> dict[int, sqlite3.Row]:
+    stamp = _timestamp(claim.attempted_at)
+    rows = {}
+    for item in claim.group.items:
+        row = db.execute(
+            """
+            SELECT id, generation, claimed_generation, attempts FROM notification_work
+            WHERE id = ? AND state = 'pending' AND claimed_at = ?
+            """,
+            (item.id, stamp),
+        ).fetchone()
+        if row is None:
+            raise _Superseded("The work reservation was superseded.")
+        rows[item.id] = row
+    return rows
+
+
+def _settle_work(
+    db: sqlite3.Connection,
+    claim: Claim,
+    rows: dict[int, sqlite3.Row],
+    now: datetime,
+    policy: CollectionPolicy,
+    assessment: dict[datetime, str],
+    *,
+    retry_at: datetime | None = None,
+    permanent_scope: bool = False,
+) -> dict[str, int]:
+    """Apply tick outcomes. A newer generation keeps its item pending."""
+    counts: dict[str, int] = {}
+    stamp = _timestamp(now)
+    for item in claim.group.items:
+        row = rows[item.id]
+        claimed = row["claimed_generation"]
+        advanced = row["generation"] != claimed
+        tick = assessment[item.valid_at]
+        processed = tick in ("complete", "partial")
+        missing = tick == "not-yet-available"
+        attempts = 0 if advanced else row["attempts"] + missing
+        if advanced:
+            state, label, due = "pending", "updated", None
+        elif processed:
+            state, label, due = "completed", tick, None
+        elif permanent_scope:
+            state, label, due = "invalid", "invalid", None
+        elif missing and attempts >= policy.max_attempts:
+            state, label, due = "incomplete", "incomplete", None
+        else:
+            state, label = "pending", "retry"
+            due = _timestamp(retry_at or now + policy.retry_delay(attempts))
+        settled = (
+            claimed if processed or permanent_scope or state == "incomplete" else None
+        )
+        db.execute(
+            """
+            UPDATE notification_work SET state = ?, attempts = ?, result = ?,
+                due_at = COALESCE(?, due_at),
+                settled_generation = MAX(settled_generation, COALESCE(?, 0)),
+                finished_at = CASE WHEN ? = 'pending' THEN NULL ELSE ? END,
+                claimed_at = NULL, claimed_generation = NULL, claim_expires = NULL
+            WHERE id = ?
+            """,
+            (
+                state,
+                attempts,
+                None if advanced else tick,
+                due,
+                settled,
+                state,
+                stamp,
+                item.id,
+            ),
+        )
+        counts[label] = counts.get(label, 0) + 1
+    return counts
+
+
+def _outcome(claim: Claim, result: str, ticks: dict[str, int]) -> WorkOutcome:
+    group = claim.group
+    return WorkOutcome(
+        group.station_id, group.first, group.last, group.priority, result, ticks
+    )
+
+
+def _prunable_events(
+    db: sqlite3.Connection, now: datetime, policy: CollectionPolicy, limit: int
+) -> list[int]:
+    cutoff = _timestamp(now - policy.retention)
+    expired = [
+        row[0]
+        for row in db.execute(
+            f"""
+            SELECT e.id FROM notification_events AS e
+            WHERE e.received_at < ? AND {_SETTLED}
+            ORDER BY e.received_at, e.id LIMIT ?
+            """,
+            (cutoff, limit),
+        )
+    ]
+    (total,) = db.execute("SELECT COUNT(*) FROM notification_events").fetchone()
+    excess = total - len(expired) - policy.max_retained_events
+    if excess > 0 and len(expired) < limit:
+        expired += [
+            row[0]
+            for row in db.execute(
+                f"""
+                SELECT e.id FROM notification_events AS e
+                WHERE e.received_at >= ? AND {_SETTLED}
+                ORDER BY e.received_at, e.id LIMIT ?
+                """,
+                (cutoff, min(excess, limit - len(expired))),
+            )
+        ]
+    return expired
+
+
+def _prune(db: sqlite3.Connection, now: datetime, policy: CollectionPolicy) -> int:
+    events = _prunable_events(db, now, policy, policy.prune_batch)
+    db.executemany(
+        "DELETE FROM notification_events WHERE id = ?", ((key,) for key in events)
+    )
+    work = db.execute(
+        """
+        DELETE FROM notification_work WHERE id IN (
+            SELECT id FROM notification_work AS w
+            WHERE state <> 'pending' AND finished_at < ?
+                AND NOT EXISTS (
+                    SELECT 1 FROM notification_event_work WHERE work_id = w.id
+                )
+            LIMIT ?
+        )
+        """,
+        (_timestamp(now - policy.retention), policy.prune_batch),
+    ).rowcount
+    return len(events) + work
+
 
 def _refresh_key(scope: RefreshScope) -> tuple[str, str, str]:
     return scope.source, scope.station.station_id, _json(scope.parameters)
@@ -1247,8 +2600,74 @@ def _refresh_state(
     )
 
 
+def _source_gate(db: sqlite3.Connection, source: str) -> SourceGate:
+    row = db.execute(
+        "SELECT * FROM refresh_sources WHERE source = ?", (source,)
+    ).fetchone()
+    if row is None:
+        return SourceGate()
+    return SourceGate(
+        datetime.fromisoformat(row["attempted_at"]),
+        datetime.fromisoformat(row["next_attempt"]),
+        _optional_timestamp(row["reserved_until"]),
+        row["health"],
+        row["failures"],
+    )
+
+
+def _claim_source(
+    db: sqlite3.Connection, source: str, now: datetime, policy: RefreshPolicy
+) -> GateStatus:
+    """Claim the shared gate when eligible: spacing, Retry-After, backoff and fencing."""
+    status = gate_status(_source_gate(db, source), now)
+    if status.decision != "eligible":
+        return status
+    db.execute(
+        """
+        INSERT INTO refresh_sources VALUES (?, ?, ?, ?, 'unknown', 0)
+        ON CONFLICT (source) DO UPDATE SET attempted_at = excluded.attempted_at,
+            next_attempt = excluded.next_attempt, reserved_until = excluded.reserved_until
+        """,
+        (
+            source,
+            _timestamp(now),
+            _timestamp(now + policy.request_spacing),
+            _timestamp(now + policy.reservation_time),
+        ),
+    )
+    return replace(status, decision="reserved", attempted_at=now)
+
+
+def _release_source(
+    db: sqlite3.Connection,
+    source: str,
+    attempted_at: datetime,
+    completion: RefreshCompletion,
+) -> None:
+    update = db.execute(
+        """
+        UPDATE refresh_sources SET reserved_until = NULL, health = ?,
+            next_attempt = MAX(next_attempt, COALESCE(?, next_attempt)),
+            failures = CASE WHEN ? IS NULL THEN 0 ELSE failures + 1 END
+        WHERE source = ? AND attempted_at = ? AND reserved_until IS NOT NULL
+        """,
+        (
+            completion.source_health,
+            _optional_timestamp_key(completion.next_source_attempt),
+            _optional_timestamp_key(completion.next_source_attempt),
+            source,
+            _timestamp(attempted_at),
+        ),
+    )
+    if update.rowcount != 1:
+        raise _Superseded("The request reservation was superseded.")
+
+
 def _record_refresh_observations(
-    db: sqlite3.Connection, scope: RefreshScope, acquisition: Acquisition
+    db: sqlite3.Connection,
+    scope: RefreshScope,
+    acquisition: Acquisition,
+    clock: Callable[[], datetime] | None,
 ) -> None:
     retrieved_at = _timestamp(acquisition.retrieved_at)
     station_key = _station_key(db, scope.station)
@@ -1265,6 +2684,7 @@ def _record_refresh_observations(
         _record_station(db, station, retrieved_at)
         station_key = _station_key(db, scope.station)
     assert station_key is not None
+    available_at = _timestamp(clock() if clock is not None else datetime.now(UTC))
     for observation in acquisition.observations:
         if (
             observation.station != scope.station
@@ -1273,7 +2693,15 @@ def _record_refresh_observations(
             or observation.valid_at > acquisition.retrieved_at
         ):
             raise ArchiveError("The refresh returned an observation outside its scope.")
-        _record_observation(db, station_key, observation, retrieved_at)
+        _record_observation(
+            db,
+            station_key,
+            observation,
+            available_at,
+            provider_retrieved_at=retrieved_at
+            if available_at != retrieved_at
+            else None,
+        )
 
 
 def _ensure_station(db: sqlite3.Connection, identity: StationIdentity) -> bool:
@@ -1507,6 +2935,7 @@ def _record_observation(
     import_id: int | None = None,
     station_time: str | None = None,
     artifact: tuple[str, str, str] | None = None,
+    provider_retrieved_at: str | None = None,
 ) -> tuple[bool, int, bool]:
     key, content_id, inserted = _record_content(db, station_key, observation)
     if artifact is not None and _is_artifact_duplicate(db, key, content_id, *artifact):
@@ -1541,11 +2970,11 @@ def _record_observation(
         """
         INSERT INTO observation_retrievals(
             observation_id, available_at, receipt_order, import_id, station_key,
-            content_id, station_retrieved_at
+            content_id, station_retrieved_at, retrieved_at
         ) VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN (
                 SELECT MAX(retrieved_at) FROM station_retrievals
                 WHERE station_key = ? AND retrieved_at <= ?
-            ) ELSE ? END)
+            ) ELSE ? END, ?)
         """,
         (
             *receipt_key,
@@ -1554,8 +2983,9 @@ def _record_observation(
             content_id,
             import_id,
             station_key,
-            available_at,
+            provider_retrieved_at or available_at,
             station_time,
+            provider_retrieved_at,
         ),
     )
     previous_id = previous["content_id"] if previous is not None else None
@@ -1567,6 +2997,117 @@ def _record_observation(
     return inserted, added, True
 
 
+def _import_chunk(
+    db: sqlite3.Connection,
+    chunk: HistoricalChunk,
+    observations: Iterable[WeatherObservation],
+    *,
+    acquired_at: datetime | None,
+    published_at: datetime | None,
+    fingerprint: str | None,
+    imported_at: datetime | None,
+    metadata: ArchivedStationMetadata | None,
+    refresh: bool,
+    reported_ticks: frozenset[datetime] | None = None,
+    kind: str = "event",
+) -> IngestionStats | None:
+    if fingerprint is not None and (
+        len(fingerprint) != 64
+        or any(char not in "0123456789abcdef" for char in fingerprint)
+    ):
+        raise ArchiveError("Use a lowercase SHA-256 fingerprint for a source artifact.")
+    scope = _scope_values(chunk)
+    acquired = _timestamp(acquired_at) if acquired_at is not None else None
+    published = _timestamp(published_at) if published_at is not None else None
+    completed = f"SELECT 1 FROM historical_imports WHERE {_HISTORICAL_CHECKPOINT}"
+    if not refresh and db.execute(completed + " LIMIT 1", scope).fetchone():
+        return None
+    if (
+        fingerprint is not None
+        and db.execute(
+            completed + " AND fingerprint = ? LIMIT 1", (*scope, fingerprint)
+        ).fetchone()
+    ):
+        return None
+    imported = _timestamp(imported_at or datetime.now(UTC))
+    if acquired is not None and acquired > imported:
+        raise ArchiveError("The historical acquisition time is after import.")
+    station_time = None
+    stations_updated = metadata_versions = 0
+    if metadata is None:
+        station_inserted = _ensure_station(db, chunk.station)
+    else:
+        station_time = _timestamp(metadata.retrieved_at)
+        if metadata.station.identity != chunk.station or station_time > imported:
+            raise ArchiveError(
+                "Station metadata is outside the historical import scope."
+            )
+        station_inserted, stations_updated, metadata_versions = _record_station(
+            db, metadata.station, station_time
+        )
+    station_key = _station_key(db, chunk.station)
+    assert station_key is not None
+    import_id = _register_import(
+        db,
+        station_key,
+        chunk,
+        fingerprint,
+        acquired,
+        published,
+        imported,
+        reported_ticks=reported_ticks,
+        kind=kind,
+    )
+    inserted_observations = revisions = unchanged = retrievals = 0
+    artifact = (
+        (chunk.source, fingerprint, chunk.dataset_version)
+        if fingerprint is not None
+        else None
+    )
+    for observation in observations:
+        valid = _timestamp(observation.valid_at)
+        if (
+            observation.station != chunk.station
+            or not chunk.start <= observation.valid_at < chunk.end
+        ):
+            raise ArchiveError("An observation is outside the historical import scope.")
+        retrieved = (
+            _timestamp(observation.retrieved_at)
+            if observation.retrieved_at is not None
+            else None
+        )
+        if retrieved != acquired or valid > (acquired or imported):
+            raise ArchiveError(
+                "An observation has an inconsistent historical acquisition time."
+            )
+        inserted, added, recorded = _record_observation(
+            db,
+            station_key,
+            observation,
+            imported,
+            import_id=import_id,
+            station_time=station_time,
+            artifact=artifact,
+        )
+        inserted_observations += inserted
+        revisions += added
+        unchanged += added == 0
+        retrievals += recorded
+    db.execute(
+        "UPDATE historical_imports SET observation_count = ? WHERE id = ?",
+        (retrievals, import_id),
+    )
+    return IngestionStats(
+        int(station_inserted),
+        stations_updated,
+        metadata_versions,
+        inserted_observations,
+        revisions,
+        unchanged,
+        retrievals,
+    )
+
+
 def _register_import(
     db: sqlite3.Connection,
     station_key: int,
@@ -1575,13 +3116,17 @@ def _register_import(
     acquired: str | None,
     published: str | None,
     imported: str,
+    *,
+    reported_ticks: frozenset[datetime] | None = None,
+    kind: str = "event",
 ) -> int:
     row = db.execute(
         """
         INSERT INTO historical_imports (
             station_key, source, dataset_version, start_at, end_at, parameters,
-            fingerprint, acquired_at, published_at, imported_at, observation_count
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0) RETURNING id
+            fingerprint, acquired_at, published_at, imported_at, observation_count,
+            acquisition_kind, reported_ticks
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id
         """,
         (
             station_key,
@@ -1590,6 +3135,10 @@ def _register_import(
             acquired,
             published,
             imported,
+            "historical" if reported_ticks is None else kind,
+            None
+            if reported_ticks is None
+            else _json(sorted(map(_timestamp, reported_ticks))),
         ),
     ).fetchone()
     return cast(int, row[0])
@@ -1642,9 +3191,10 @@ def _scope_values(chunk: HistoricalChunk) -> tuple[str, ...]:
     )
 
 
-_IMPORT_SCOPE = """
+_HISTORICAL_CHECKPOINT = """
     station_key = (SELECT id FROM stations WHERE provider = ? AND station_id = ?)
     AND source = ? AND dataset_version = ? AND start_at = ? AND end_at = ? AND parameters = ?
+    AND acquisition_kind = 'historical'
 """
 
 _ARTIFACT_SCOPE = """
@@ -1688,7 +3238,7 @@ _OBSERVATION_QUERY = """
     WITH page AS (
         SELECT o.id, o.valid_at, o.variable, o.aggregation, o.interval, o.unit, o.source_uuid,
                r.available_at AS last_available, r.receipt_order, r.import_id,
-               r.content_id, r.station_key, r.station_retrieved_at
+               r.content_id, r.station_key, r.station_retrieved_at, r.retrieved_at
         FROM observations AS o
         CROSS JOIN observation_retrievals AS r ON r.observation_id = o.id
         WHERE o.station_key = (
@@ -1700,11 +3250,14 @@ _OBSERVATION_QUERY = """
         LIMIT :limit OFFSET :offset
     )
     SELECT page.*,
-           CASE WHEN first.import_id IS NULL THEN first.available_at ELSE first_import.acquired_at END AS first_retrieved,
+           CASE WHEN first.import_id IS NULL THEN COALESCE(first.retrieved_at, first.available_at)
+                ELSE first_import.acquired_at END AS first_retrieved,
+           first.available_at AS first_available,
            first_import.imported_at AS first_imported,
            last_import.source, last_import.dataset_version, last_import.start_at,
            last_import.end_at, last_import.parameters, last_import.fingerprint,
-           last_import.acquired_at, last_import.published_at,
+           last_import.acquired_at, last_import.published_at, last_import.acquisition_kind,
+           last_import.reported_ticks,
            c.body AS content, m.body AS metadata, src.received_at AS source_received,
            src.updated_at AS source_updated, src.latitude, src.longitude, src.altitude
     FROM page

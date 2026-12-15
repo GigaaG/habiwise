@@ -40,9 +40,28 @@ privacy-focused home intelligence.
   local gzip files and query their provenance offline.
   Preview or explicitly run a bounded KNMI station refresh. It reuses recent
   archived measurements and reports freshness, provider failures and when
-  another request is allowed. The refresh cycle is covered by offline tests.
+  another request is allowed. The maintainer verified this workflow with live
+  KNMI EDR data on Windows.
   [KNMI refresh guide](docs/integrations/knmi-edr.md#refresh-selected-observations)
-  [Observation archive guide](docs/observation-archive.md)
+  · [Observation archive guide](docs/observation-archive.md)
+  Preview the KNMI MQTT subscription offline or explicitly listen for a small
+  sample of file events. The maintainer received both event types on Windows
+  and verified the filename validity against the source file and EDR.
+  [KNMI notification guide](docs/integrations/knmi-notifications.md)
+  Receive KNMI file events into the archive in an explicit, bounded session,
+  then fetch only the announced windows for selected stations. Updates are
+  combined, corrections are revisited, and temporary outages leave work queued.
+  The managed `refresh-knmi`, `process-knmi` and `import-knmi` commands share
+  one request gate per archive. Tested offline and validated live on Windows
+  with one station: two broker sessions, one resumed, two genuine events, and
+  event and recovery acquisition through three EDR requests. Broker redelivery,
+  expired-session recovery and Raspberry Pi operation are not yet verified.
+  Bounded `collect-knmi` sessions reconnect with limited backoff and
+  retain reconciliation work for established selections after broker session
+  loss. `recover-knmi` previews and queues missing recent ticks and eligible
+  revisits offline. Acquisition uses the same request gate. There is no
+  background service yet.
+  [How weather data collection works](docs/weather-data-collection.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)

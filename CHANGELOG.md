@@ -2,10 +2,57 @@
 
 ## Unreleased
 
+- Add automatic gap recovery and reconciliation for KNMI collection (#44).
+  `collect-knmi` runs a bounded session with classified MQTT failures,
+  bounded reconnect backoff with jitter and persisted holds. `recover-knmi`
+  previews or admits bounded recovery work for missing ten-minute ticks within
+  the seven-day horizon, revisits partial and incomplete data with cooldowns and
+  schedules recent reconciliation for all established scopes after a lost
+  broker session. Sweeps align to the reporting grid, retain their place across
+  restarts, and respect the recovery horizon and revisit cooldowns. Both
+  commands reject configured credentials entered as station IDs. Immediate
+  MQTT disconnects retain reconnect escalation. Recovery reuses the work
+  model and shared request gate, never fabricates events or contacts the provider
+  while planning. Persistent fairness alternates priority and longest-waiting
+  work. Schema v1 evolves again (new `recovery_scopes` and `collection_state`
+  tables, acquisition kind `recovery`): earlier development archives, including
+  the Task 023B layout, are rejected unchanged and need a fresh path. Automated
+  coverage is offline. The maintainer validated the workflow live on Windows
+  within two MQTT connections and three EDR requests: a genuine event was
+  acquired, a three-hour gap was admitted offline and then fetched, a
+  resumed session received a second event that merged into pending recovery
+  work, and the archive passed integrity checks. Broker redelivery,
+  expired-session recovery, reconnect backoff, provider failures and
+  Raspberry Pi operation remain unverified (#44). Follow-ups: #65, #66, #67
+  and #68. [Gap recovery guide](docs/weather-data-recovery.md#live-validation-evidence)
+
+- Add event-driven KNMI observation collection with explicit, bounded
+  `receive-knmi`, `process-knmi` and `event-status` archive commands. Events
+  are committed before manual QoS 1 acknowledgement and deduplicated by
+  CloudEvents source and ID. Work for the selected stations and parameters is
+  coalesced into closed-tick EDR requests, prioritized, retried within bounds
+  and revisited for corrections. Only archived responses with missing ticks
+  use the data-availability budget. Event admission is bounded, and event
+  snapshots keep provenance separately from historical resume checkpoints.
+  `refresh-knmi`, `process-knmi` and `import-knmi` share one KNMI request gate per archive;
+  historical imports therefore space requests by ten seconds instead of four
+  and defer across processes. Schema v1 evolves again: earlier development
+  archives, including the initial Task 023B layout, are rejected unchanged and need a
+  fresh path. Automated coverage is offline; maintainer live validation is
+  pending (#44). [Weather data collection](docs/weather-data-collection.md)
+
+- Add a bounded MQTT diagnostic for KNMI ten-minute observation file events
+  with an offline subscription preview and an explicit live session. Automated
+  coverage is offline. The maintainer verified both event types on Windows.
+  Use the filename timestamp as the interval end for this dataset version,
+  as verified against the source NetCDF file and EDR (#44).
+  [KNMI notification guide](docs/integrations/knmi-notifications.md)
+
 - Add an explicit KNMI observation refresh cycle with offline preview and status,
   shared archive freshness, concurrent request deduplication and persistent
   spacing and backoff. The current development schema stays at v1 and requires
-  a fresh archive path (#44).
+  a fresh archive path (#44). The maintainer validated refresh on Windows with
+  live KNMI EDR data.
   [KNMI refresh guide](docs/integrations/knmi-edr.md#refresh-selected-observations)
 
 - Add resumable historical KNMI EDR imports with offline scope preview and

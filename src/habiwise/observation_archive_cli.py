@@ -4,11 +4,21 @@ import argparse
 import sys
 import time
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from habiwise import knmi_edr, knmi_refresh, provider_refresh, wow, wow_history
+from habiwise import (
+    _event_cli,
+    _recovery_cli,
+    knmi_edr,
+    knmi_notifications,
+    knmi_refresh,
+    provider_refresh,
+    wow,
+    wow_history,
+)
 from habiwise._cli import SafeArgumentParser, iso_timestamp
 from habiwise._weather_cli import safe_label, utc_timestamp
 from habiwise.observation_archive import (
@@ -32,7 +42,6 @@ _DEFAULT_REQUEST_BUDGET = 25
 _MAX_REQUEST_BUDGET = 100
 _MAX_PLANNED_REQUESTS = 2_000
 _MAX_HISTORICAL_STATIONS = 16
-_REQUEST_DELAY = 4.0
 
 
 def _page_options(parser: argparse.ArgumentParser) -> None:
@@ -210,6 +219,8 @@ def _parser() -> argparse.ArgumentParser:
     historical_wow.add_argument(
         "--execute", action="store_true", help="fingerprint and import the file"
     )
+    _event_cli.add_commands(commands)
+    _recovery_cli.add_commands(commands)
     return parser
 
 
@@ -382,10 +393,17 @@ def _import_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
     knmi_edr.configured_api_key()
     archive.initialize()
     attempted = processed = skipped = inserted = revisions = receipts = 0
+    deferred: provider_refresh.GateStatus | None = None
+    source, policy = knmi_refresh.SOURCE, knmi_refresh.POLICY
     try:
         for chunk in pending[: args.max_requests]:
-            if attempted:
-                time.sleep(_REQUEST_DELAY)
+            claim = provider_refresh.reserve_source(
+                archive, source, policy, clock=_utc_now, sleep=time.sleep
+            )
+            if not claim.reserved or claim.attempted_at is None:
+                deferred = claim
+                break
+            claimed_at = claim.attempted_at
             attempted += 1
             print(
                 safe_label(
@@ -402,13 +420,44 @@ def _import_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
                 )
             except knmi_edr.KnmiConfigurationError:
                 attempted -= 1
+                archive.release_source(
+                    source,
+                    claimed_at,
+                    provider_refresh.RefreshCompletion(
+                        "not-requested", claim.gate.health
+                    ),
+                )
                 raise
-            stats = archive.import_chunk(
-                chunk,
-                result.observations,
-                acquired_at=result.retrieved_at,
-                refresh=args.refresh,
-            )
+            except knmi_edr.KnmiProviderError as error:
+                failure = knmi_refresh.provider_failure(error)
+                archive.release_source(
+                    source,
+                    claimed_at,
+                    provider_refresh.source_failure(
+                        failure, claim.gate.failures, _utc_now(), policy
+                    )
+                    if failure.source_wide
+                    else provider_refresh.RefreshCompletion(failure.reason, "failed"),
+                )
+                raise
+            try:
+                stats = archive.import_chunk(
+                    chunk,
+                    result.observations,
+                    acquired_at=result.retrieved_at,
+                    refresh=args.refresh,
+                    source_claim=(source, claimed_at),
+                )
+            except ArchiveError:
+                with suppress(ArchiveError):
+                    archive.release_source(
+                        source,
+                        claimed_at,
+                        provider_refresh.RefreshCompletion(
+                            "archive-error", "ok", response_at=result.retrieved_at
+                        ),
+                    )
+                raise
             if stats is None:
                 skipped += 1
                 print("Another import already processed this chunk.")
@@ -430,6 +479,11 @@ def _import_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
         print(
             f"New observations {inserted}  New revisions {revisions}  New receipts {receipts}"
         )
+    if deferred is not None:
+        print(
+            f"Deferred by the shared KNMI request gate ({deferred.decision}). "
+            f"Next request allowed {_show_time(deferred.opens_at)}. Rerun to resume."
+        )
     return 0
 
 
@@ -444,6 +498,11 @@ def _print_observation(row: ArchivedObservation) -> None:
     ]
     if row.first_imported_at is not None or row.last_import is not None:
         details.append("first and last reflect archive availability")
+    elif (
+        row.last_retrieved_at is not None
+        and row.last_retrieved_at != row.last_available_at
+    ):
+        details.append(f"retrieved {utc_timestamp(row.last_retrieved_at)}")
     if row.last_import is not None:
         source = row.last_import
         acquired = (
@@ -463,6 +522,8 @@ def _print_observation(row: ArchivedObservation) -> None:
                 f"published {published}",
             )
         )
+        if source.acquisition_kind == "event":
+            details.append("acquisition event-driven")
     if row.source_record is not None:
         record = row.source_record
         details.extend(
@@ -545,6 +606,10 @@ def _import_wow_history(args: argparse.Namespace, archive: ObservationArchive) -
 
 
 def _run(args: argparse.Namespace, archive: ObservationArchive) -> int:
+    if args.command in _event_cli.COMMANDS:
+        return _event_cli.run(args, archive)
+    if args.command in _recovery_cli.COMMANDS:
+        return _recovery_cli.run(args, archive)
     if args.command in ("refresh-knmi", "refresh-status"):
         return _refresh_knmi(args, archive)
     if args.command == "import-knmi":
@@ -639,6 +704,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         return _run(args, ObservationArchive(args.database))
+    except knmi_edr.KnmiCredentialError:
+        print(
+            "Set a valid HABIWISE_KNMI_EDR_API_KEY in the local environment.",
+            file=sys.stderr,
+        )
+        return 2
     except knmi_edr.KnmiConfigurationError:
         print("Check the KNMI EDR API key and station options.", file=sys.stderr)
         return 2
@@ -663,7 +734,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     except wow_history.WowHistoryError as error:
         print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
+    except knmi_notifications.NotificationError as error:
+        print(str(error), file=sys.stderr)
     except KeyboardInterrupt:
+        if args.command == "collect-knmi":
+            print(
+                "Collection interrupted. Received notifications and admitted work "
+                "are durable. Claimed work becomes eligible again after its "
+                "reservation expires. Check event-status before retrying.",
+                file=sys.stderr,
+            )
+            return 130
+        if args.command == "process-knmi":
+            print(
+                "Processing interrupted. Claimed work becomes eligible again after "
+                "its reservation expires. Check event-status before retrying.",
+                file=sys.stderr,
+            )
+            return 130
         if args.command == "refresh-knmi":
             print("Refresh interrupted. Check status before retrying.", file=sys.stderr)
             return 130
