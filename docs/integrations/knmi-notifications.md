@@ -13,9 +13,9 @@ meteorological observations, version 1.0, in two ways:
   receipt, processing and runbook. It is tested offline and awaits maintainer
   live validation.
 
-This page documents the provider contract both rely on. Reconnection and
-recovery after an expired session are tracked in
-[issue #44](https://github.com/GigaaG/habiwise/issues/44).
+This page documents the provider contract both rely on. Bounded reconnection
+(`collect-knmi`) and recovery after an expired session are described in
+[gap recovery](../weather-data-recovery.md).
 
 ## Provider contract
 
@@ -27,7 +27,7 @@ recovery after an expired session are tracked in
 | Topics | KNMI documents a scoped wildcard ending in `/1.0/#`. The diagnostic subscribes to the two exact documented topics below in one request. |
 | Delivery | KNMI supports QoS 0 and QoS 1. The AsyncAPI binding describes file events as QoS 1 and non-retained. The diagnostic requests QoS 1 and reports both granted and actual delivery QoS, along with duplicate and retain flags. Delivery may be duplicated and can arrive out of order. |
 | Sessions and replay | MQTT 5 clean start discards prior state for the ID. A session configured with clean start off and positive expiry can resume with the same ID and recover eligible queued QoS 1 deliveries. KNMI increased the maximum storage time for sessions and undelivered messages from one hour to 24 hours on 2026-04-30. Its example requests 86,400 seconds. The diagnostic uses clean start and expiry zero and connects once. It leaves no subscription queue for a later run. The archive receiver uses clean start off and 86,400 seconds and reports whether the broker kept a session. KNMI documents no arbitrary historical replay. |
-| Limits and fair use | KNMI calls for one stable ID per client, few parallel connections, backoff on reconnect, and a recognizable client. Both receivers identify themselves as Habiwise, use one connection and have no automatic reconnect. The references give no numeric session-count, connection-rate, broker packet-size or offline queue-depth limits. The EDR request quota is a separate policy. |
+| Limits and fair use | KNMI calls for one stable ID per client, few parallel connections, backoff on reconnect, and a recognizable client. Both receivers identify themselves as Habiwise, use one connection. The diagnostic and `receive-knmi` never reconnect; `collect-knmi` reconnects with bounded backoff (5 s to 5 min, jitter, five attempts) and holds after permanent failures such as a session taken over. The references give no numeric session-count, connection-rate, broker packet-size or offline queue-depth limits. The EDR request quota is a separate policy. |
 
 ```text
 dataplatform/file/v1/10-minute-in-situ-meteorological-observations/1.0/created
@@ -290,11 +290,9 @@ and bounded event admission. `refresh-knmi`, `process-knmi` and `import-knmi`
 share one request gate per archive. [Weather data collection](../weather-data-collection.md) describes
 the implementation, its defaults and its limitations.
 
-Still planned for Task 023C:
-
-- Reconnection with bounded backoff and jitter, and long-running operation.
-- Detection of a lost or expired broker session and bounded reconciliation of
-  recent windows through EDR, with separate limits for gaps and corrections.
-- Fairness across processing cycles that stop before their oldest-work slot.
-- Verification of broker redelivery after interruption and of event ID
-  stability across redeliveries.
+Task 023C added bounded reconnection with jitter and classified failures,
+detection of a lost or expired broker session, bounded recovery of recent
+windows through EDR with separate limits for gaps and corrections, and
+persistent fairness. See [gap recovery](../weather-data-recovery.md).
+Verification against the live broker (redelivery after interruption, event ID
+stability) remains pending maintainer validation.

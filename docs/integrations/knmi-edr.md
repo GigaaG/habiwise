@@ -205,8 +205,8 @@ account for total key usage.
 
 Event-driven collection fetches the windows announced by KNMI file events and
 revisits corrected windows. See [weather data collection](../weather-data-collection.md).
-Gap recovery after missed events is future work under
-[#44](https://github.com/GigaaG/habiwise/issues/44). Forecast run-aware
+Gap recovery after missed events is described in
+[gap recovery](../weather-data-recovery.md). Forecast run-aware
 refresh is tracked by [#58](https://github.com/GigaaG/habiwise/issues/58)
 and recurring WOW access by [#51](https://github.com/GigaaG/habiwise/issues/51).
 The current workflow runs on a local Windows or Linux machine with no

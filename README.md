@@ -53,7 +53,10 @@ privacy-focused home intelligence.
   combined, corrections are revisited, and temporary outages leave work queued.
   The managed `refresh-knmi`, `process-knmi` and `import-knmi` commands share
   one request gate per archive. Tested offline. Maintainer live validation is
-  pending. Background operation, reconnection and gap recovery are planned.
+  pending. Bounded `collect-knmi` sessions reconnect with limited backoff,
+  and `recover-knmi` finds and restores missing recent ticks and revisits
+  partial data through the same request gate, with offline preview. Tested
+  offline; live validation is pending. There is no background service yet.
   [How weather data collection works](docs/weather-data-collection.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring

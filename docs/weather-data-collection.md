@@ -9,17 +9,21 @@ authoritative reference for the collection defaults. Read it in three layers:
 3. [Operational runbook](#operational-runbook), [scenarios](#scenarios),
    [glossary](#glossary) and [configuration reference](#configuration-reference)
 
+Recovery after interruptions has its own guide:
+[weather data recovery and reconciliation](weather-data-recovery.md).
 Provider details stay in the integration guides:
 [KNMI notifications](integrations/knmi-notifications.md),
 [KNMI EDR observations](integrations/knmi-edr.md) and the
 [observation archive](observation-archive.md).
 
 **Status.** Task 023B implements event-driven collection as explicit, bounded
-commands. Automated tests cover it offline with fake clocks, a fake broker and
-a fake EDR provider. Maintainer live validation of this workflow is pending.
-Nothing runs in the background: no service, no scheduler and no automatic
-reconnect. Automatic reconnection, recovery after an expired broker session and
-gap reconciliation are planned for Task 023C
+commands. The maintainer validated it live on Windows (three genuine
+notifications, one EDR request, four observations). Task 023C adds bounded
+reconnection, gap recovery, reconciliation and persistent fairness, described
+in the [recovery guide](weather-data-recovery.md). Automated tests cover both
+offline with fake clocks, a fake broker and a fake EDR provider. Live
+validation of recovery is pending. Nothing runs in the background: there is no
+service and no scheduler
 ([#44](https://github.com/GigaaG/habiwise/issues/44)).
 
 ## What happens, in plain language
@@ -97,11 +101,12 @@ with an `invalid` status so it does not keep sending requests.
 
 | Automatic within a command | Still manual |
 | --- | --- |
-| Saving notifications before confirming them to KNMI | Starting each receive session with `receive-knmi --live` |
+| Saving notifications before confirming them to KNMI | Starting each receive session with `receive-knmi --live`, or one bounded `collect-knmi` session |
 | Recognizing repeated notifications | Starting each processing cycle with `process-knmi --execute` |
-| Grouping work and choosing what to fetch first | Reconnecting after a session ends |
-| Request spacing, backoff and retry timing | Recovering windows missed while not listening (Task 023C) |
+| Grouping work and choosing what to fetch first | Importing history older than the seven-day recovery horizon |
+| Request spacing, backoff and retry timing | Fixing credentials after a permanent failure |
 | Removing old notification records | Running Habiwise as a background service |
+| Within `collect-knmi`: reconnecting, finding missing ticks and revisiting partial ones ([recovery guide](weather-data-recovery.md)) | Starting each `collect-knmi` session |
 
 ## How it works
 
@@ -129,6 +134,7 @@ flowchart TD
 | `provider_refresh` | Shared source gate rules: spacing, `Retry-After`, backoff and reservations, also used by refresh and historical imports. |
 | `observation_archive` | SQLite persistence for events, work, the gate, observations and provenance, with every transaction boundary. |
 | `_event_cli` | The `receive-knmi`, `process-knmi` and `event-status` archive subcommands. |
+| `recovery`, `collection_session`, `_recovery_cli` | Gap recovery, reconnect supervision and the `recover-knmi` and `collect-knmi` subcommands. See the [recovery guide](weather-data-recovery.md#components). |
 
 ### Notification transport
 
@@ -244,11 +250,15 @@ range of ticks. Different stations or parameter sets are never combined.
 
 A group takes the best priority of its ticks. Groups are ordered by priority,
 then by how long they have waited, then by station and time, so the order is
-deterministic. If a cycle with a budget above one reaches its last configured
-slot, that slot serves the group that has waited longest regardless of
-priority. Rate limits, backoff or competing callers can stop the cycle before
-that slot. With a budget of one, selection is by priority. A fairness
-guarantee across short cycles is planned under issue #44 for Task 023C.
+deterministic. Fairness is persistent: after four consecutive priority claims
+the next claim serves the group that has waited longest. The count lives in the
+archive (`collection_state`), advances only when a claim is reserved and
+survives restarts, so it works with a budget of one. If a cycle with a budget
+above one reaches its last configured slot, that slot also serves the
+longest-waiting group. Rate limits, backoff, an invalid scope or the gate can
+defer requests, so this is not an unconditional progress guarantee. Groups
+never mix provider events with local recovery work. See the
+[recovery guide](weather-data-recovery.md#persistent-fairness).
 
 ### Acquisition and tick outcomes
 
@@ -461,14 +471,15 @@ or household data, but keep it private like any local archive.
 
 ## Known limitations
 
-- Collection runs only while an explicit command runs. There is no service,
-  scheduler or automatic reconnect.
-- Events missed while not listening, or after the broker session expired, are
-  not recovered. Gap recovery is planned for Task 023C.
+- Collection runs only while an explicit command runs. There is no service or
+  scheduler. `collect-knmi` reconnects within explicit bounds only.
+- Missed events are recovered by comparing the archive with the ten-minute grid
+  for up to seven days. Older gaps are reported as unresolved ranges and need a
+  managed historical import. See the
+  [recovery limitations](weather-data-recovery.md#known-limitations).
 - Source outages leave work pending behind the shared gate. If receipt reaches
   either admission limit during an outage, it stops. Broker replay depends on
   the resumed session and its delivery limits.
-- Older work has no starvation guarantee across cycles that stop early.
 - KNMI's event ID stability across redeliveries and the delay between an event
   and EDR availability are unverified. Retry delays are defaults, not
   measurements.
@@ -493,6 +504,7 @@ or household data, but keep it private like any local archive.
 | Explicit bounded commands | A background service | Live validation comes first; services are out of scope |
 | Classify ticks only from the response | Diff the national file | No NetCDF downloads; partial ticks are not retried |
 | Five archived omissions then `incomplete` | Treat operational failure as missing data | Terminal state based on recorded responses |
+| Recovery as work with its own motivations and snapshot kind | A second queue or fabricated provider events | One planner and gate; local provenance stays distinguishable. More in the [recovery guide](weather-data-recovery.md#design-decisions) |
 
 ## Operational runbook
 
@@ -1034,6 +1046,19 @@ Everything else is a Habiwise engineering default, not a measurement.
 | MQTT flow | 1 unacknowledged QoS 1 delivery, 9 KiB packet, 8 KiB payload | Bounded memory |
 | Receive session | 1–1,800 s, 1–100 deliveries; default 1,800 s and 3 | Explicit sampling |
 | Selection | Up to 4 stations; parameters from `ta,dd,ff,gff` | Small explicit scope |
+| Priority streak | 4 consecutive priority claims, then the longest-waiting group | Persistent fairness; ratio of at least 1 in 5 when the gate admits requests |
+| Recovery horizon | 7 days; older ranges stay unresolved | Matches the documented correction window |
+| Publication allowance | 5 min after the tick | Tick is due at validity plus 5 min; reuses the refresh allowance |
+| Gap scan batch | 1,008 ticks per scope and call, 500 admissions, 20 reported ranges | Bounded work per transaction |
+| Recovery pending headroom | 1,000 slots kept free for notifications | Recovery admits only below 4,000 pending items |
+| Incomplete revisit | After 6 h, at most 3 times | Cooldown for ticks KNMI never answered |
+| Partial revisit | After 24 h, at most 3 times, within the horizon | Cooldown for stations that omit a parameter |
+| Lost-session sweep | 24 h before the interruption until now | About 2 to 3 requests per station |
+| Explicit sweep | `--sweep-hours` 1–168 | Operator-initiated reconciliation |
+| Recovery start | First scan time, or `--since` within the horizon | A new installation never reaches back to 2012 |
+| Reconnect | Initial 5 s, doubling to 5 min, ±20 % jitter, 5 attempts | Provisional engineering defaults, not provider requirements |
+| Failure holds | Permanent 1 h, local 5 min, transient by backoff | A restarted command does not hammer a broken endpoint |
+| Collection session | Reception 1–3,600 s (default 600), 1–1,000 deliveries (100), 1–10 connections (5), 1–10 requests (3), idle wait 0–600 s (120) | Explicit bounds for one invocation |
 
 ## Measurements
 

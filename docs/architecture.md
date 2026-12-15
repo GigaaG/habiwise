@@ -257,8 +257,11 @@ the work outcome and the gate release commit together. Event snapshot provenance
 records the response time axis without satisfying historical resume checkpoints.
 Only durably recorded absent ticks consume the availability budget. Generation
 counters keep updates that arrive during a request. Commands run explicitly and
-boundedly; there is no service, reconnect loop or gap reconciliation yet.
+boundedly; there is no service. Bounded MQTT sessions reconnect with limited
+backoff, and gap recovery plans persistent, bounded recovery work in the archive
+without contacting the provider, then reuses the same acquisition work and gate.
 [Weather data collection](weather-data-collection.md)
+· [Gap recovery](weather-data-recovery.md)
 · [KNMI notification guide](integrations/knmi-notifications.md)
 
 ## Runtime and data

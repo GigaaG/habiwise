@@ -107,8 +107,10 @@ fresh path. The earlier checkout can still read its own layout.
 `receive-knmi`, `process-knmi` and `event-status` store KNMI file events and
 fetch the announced windows for selected stations. Schema v1 adds four tables
 for the receiver session, event identities, acquisition work and their links.
-Earlier v1 archives, including the initial Task 023B layout, are rejected
-unchanged and need a fresh path. Event work uses the chunk receipt format
+Earlier v1 archives, including the Task 023B layout, are rejected
+unchanged and need a fresh path. Gap recovery adds `recovery_scopes` and
+`collection_state` tables and the snapshot acquisition kind `recovery`; see
+[gap recovery](weather-data-recovery.md). Event work uses the chunk receipt format
 with an acquisition kind and the reported tick axis. These snapshots never
 satisfy a historical import resume checkpoint.
 [Weather data collection](weather-data-collection.md) describes the workflow,

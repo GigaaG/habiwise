@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Add automatic gap recovery and reconciliation for KNMI collection (#44).
+  `collect-knmi` runs a bounded session with classified MQTT failures,
+  bounded reconnect backoff with jitter and persisted holds. `recover-knmi`
+  previews or admits bounded recovery work for missing ten-minute ticks within
+  the seven-day horizon, revisits partial and incomplete data with cooldowns and
+  reconciles recent corrections. Recovery reuses the acquisition work model and
+  shared request gate, never fabricates events and never contacts the provider
+  while planning. Persistent fairness alternates priority and longest-waiting
+  work. Schema v1 evolves again (new `recovery_scopes` and `collection_state`
+  tables, acquisition kind `recovery`): earlier development archives, including
+  the Task 023B layout, are rejected unchanged and need a fresh path. Automated
+  coverage is offline; maintainer live validation is pending.
+  [Gap recovery guide](docs/weather-data-recovery.md)
+
 - Add event-driven KNMI observation collection with explicit, bounded
   `receive-knmi`, `process-knmi` and `event-status` archive commands. Events
   are committed before manual QoS 1 acknowledgement and deduplicated by

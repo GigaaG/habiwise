@@ -49,6 +49,7 @@ choices.
 - Use the [observation archive](observation-archive.md) to save recent measurements, preview and resume historical KNMI imports, stream local WOW history, and query offline. Use a fresh path for the current development schema if you have an earlier archive.
 - With a KNMI EDR key and a known station ID, use the [KNMI refresh workflow](integrations/knmi-edr.md#refresh-selected-observations) to preview locally, explicitly run one cycle and inspect what the archive can serve.
 - Use the [KNMI notification diagnostic](integrations/knmi-notifications.md) to preview the MQTT subscription or explicitly listen with a separate KNMI Notification Service key.
+- Keep a fresh archive complete with bounded `collect-knmi` sessions and preview or run `recover-knmi`; see [gap recovery](weather-data-recovery.md).
 - Read [how weather data collection works](weather-data-collection.md), then receive KNMI file events into a fresh archive and process the announced windows with explicit, bounded commands.
 - [HVC waste collection](integrations/hvc.md): read the provider requirements and verification limitations before live use.
 
