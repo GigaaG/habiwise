@@ -264,6 +264,26 @@ without contacting the provider, then reuses the same acquisition work and gate.
 · [Gap recovery](weather-data-recovery.md)
 · [KNMI notification guide](integrations/knmi-notifications.md)
 
+### Time integrity
+
+Durable stamps come from one anchored clock per command rather than from the
+raw wall clock. `habiwise.time_integrity` is a pure policy module: a `TimeGuard`
+anchors the wall time once, advances it with the monotonic clock and classifies
+the clock as trusted, unverified or anomalous from read-only evidence (times the
+archive already recorded, provider observation times and, where the platform
+offers it, the operating system's synchronization marker). A fixed matrix says
+which operations each class permits. The command boundary in `_time_cli`
+assesses the clock before the first durable write and refuses with exit status 3
+before any archive write or provider contact. Reading and previewing always
+work. Domain and planning functions stay clock-free and take an injected `now`;
+only adapters and the command boundary read time. Nothing sets the clock,
+contacts a time service or runs a subprocess, and the archive schema is
+unchanged. [Time integrity](time-integrity.md)
+
+Provider acquisition adds one more boundary: `process-knmi --expect-group`
+confirms the previewed work group inside the reservation transaction, so a
+request is made only for the group the operator reviewed.
+
 ## Runtime and data
 
 Target a locally hosted Linux/Raspberry Pi deployment initially. A single process or modest container composition is preferred until measured needs justify alternatives. Home Assistant may provide device connectivity; Habiwise owns its own application decisions, not a duplicate device ecosystem. Choose storage, transport, API framework and scheduling mechanisms in the first relevant use case rather than now.

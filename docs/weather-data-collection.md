@@ -464,13 +464,27 @@ processing. Event snapshots never establish historical import resume checkpoints
 ### Privacy and security
 
 Keys stay in the environment: `HABIWISE_KNMI_NOTIFICATION_API_KEY` for MQTT and
-`HABIWISE_KNMI_EDR_API_KEY` for EDR. Output redacts the notification key and
-escapes provider text. Preview and status commands never connect. Station IDs
+`HABIWISE_KNMI_EDR_API_KEY` for EDR. Output escapes provider text. Preview
+and status commands never connect.
+
+Both configured KNMI keys are protected in every Habiwise command. A station
+or parameter option that contains either configured key is rejected before the
+archive or a provider is opened, with a diagnostic that does not repeat the
+value. Terminal output, diagnostics, stored provider text and error messages
+redact both keys, and an unexpected exception is reported by type only.
+Habiwise cannot protect what it does not control: a key typed on a command line
+is still visible to the operating system's process list and shell history, and
+a key placed in any other file, tool or log is outside the application. Keep
+keys in the environment only.
+
+Station IDs
 and timestamps are public provider data. The archive contains no Home Profile
 or household data, but keep it private like any local archive.
 
 ## Known limitations
 
+- Commands refuse to write time-dependent state when the system clock is not
+  trustworthy. See [Time integrity](time-integrity.md).
 - Collection runs only while an explicit command runs. There is no service or
   scheduler. `collect-knmi` reconnects within explicit bounds only.
 - Missed events are recovered by comparing the archive with the ten-minute grid
@@ -602,6 +616,24 @@ The preview opens the archive read-only and shows planned groups alongside the
 gate state. `fairness slot` marks the planned longest-waiting group if the
 cycle reaches that slot. Work receipts, other processes and the gate can
 change the plan.
+
+### Confirm the group before executing
+
+Each planned line ends with its `origin` (`event` or `recovery`) and a `group`
+identifier: 16 hexadecimal digits derived from the planned ticks and their
+generations. To make a request only for the group you reviewed, pass it back:
+
+```powershell
+uv run --locked python -m habiwise.observation_archive_cli --database $db process-knmi --execute --max-requests 1 --expect-group <group>
+```
+
+`--expect-group` requires `--execute` and `--max-requests 1`. The confirmation
+is checked in the same transaction that reserves the work. If the next group
+changed since the preview, for example because a new event arrived or another
+process claimed the work, the command prints `Confirmation refused`, makes no
+request, reserves nothing and exits with status 1. Run the preview again and
+confirm the new group. Without `--expect-group` the cycle serves whatever is
+next, as before.
 
 ### Execute a cycle
 
@@ -1060,7 +1092,7 @@ Everything else is a Habiwise engineering default, not a measurement.
 | Recovery start | First scan time, or `--since` within the horizon | A new installation never reaches back to 2012 |
 | Reconnect | Initial 5 s, doubling to 5 min, ±20 % jitter, 5 attempts by default | Resets after useful durable reception or 60 s connected |
 | Failure holds | Permanent 1 h, local 5 min, transient by backoff | A restarted command does not hammer a broken endpoint |
-| Collection session | Reception 1–3,600 s (default 600), 1–1,000 deliveries (100), 1–10 connections (5). Acquisition 1–10 requests (3), idle wait 0–600 s (120) | Separate phases and budgets, with no hard end-to-end deadline |
+| Collection session | Reception 1–3,600 s (default 600), 1–100 deliveries (100), 1–10 connections (5). Acquisition 1–10 requests (3), idle wait 0–600 s (120) | Separate phases and budgets, with no hard end-to-end deadline |
 
 ## Measurements
 

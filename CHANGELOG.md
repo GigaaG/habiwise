@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Add operational hardening and time integrity (Task 023D, #65, #66, #67, #68).
+  Each command now stamps durable state from one anchored clock and classifies
+  the system clock as trusted, unverified or anomalous from archive history,
+  provider observation times and, on Linux with `systemd-timesyncd`, the
+  operating system's synchronization marker. Anomalous clocks refuse reception,
+  admission, acquisition and pruning with exit status 3 before anything is
+  written. Reading and previewing always work. New `time-status` command and
+  per-run `--trust-clock` override (new CLI surface). A step of the clock during
+  a run stops later phases. Hosts without evidence behave as before, except
+  that an absence of more than seven days needs `--trust-clock` once (#66).
+  `process-knmi --expect-group` confirms the previewed group inside the
+  reservation transaction and refuses without requesting when it changed;
+  previews show `origin` and `group` (#68). Both configured KNMI keys are
+  rejected as station or parameter values and redacted in every command, and
+  unexpected exceptions print only their type (#65). One MQTT message limit of
+  100 now applies to every reception path; the former 1,000 bound for sessions
+  is reduced (#67). Behavior change: a station option that contains a
+  configured key is now rejected in preview and status commands instead of
+  being redacted. The archive schema stays at version 1. Automated coverage is
+  offline with injected clocks and no network access. No Raspberry Pi or live
+  validation was performed and #50 remains open. Awaiting independent review.
+  [Time integrity](docs/time-integrity.md)
+
 - Add automatic gap recovery and reconciliation for KNMI collection (#44).
   `collect-knmi` runs a bounded session with classified MQTT failures,
   bounded reconnect backoff with jitter and persisted holds. `recover-knmi`

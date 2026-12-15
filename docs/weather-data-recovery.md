@@ -433,7 +433,7 @@ publication time from recovery time.
 | Work per planning call | 500, and never above `5,000 − 1,000 − pending` |
 | Ticks examined per scan window | 1,008 per scope for the forward pass and up to 1,008 for the sweep pass |
 | Reported missing ranges | 20 |
-| Reception | 1–3,600 s, 1–1,000 deliveries, 1–10 connection attempts, each attempt at most 1,800 s |
+| Reception | 1–3,600 s, 1–100 deliveries, 1–10 connection attempts, each attempt at most 1,800 s |
 | Acquisition | 1–10 provider requests and at most 600 s idle wait |
 | Added storage | About 1.8 MB for 4,000 recovery work rows (desktop measurement) |
 | Retention | Recovery rows follow the eight-day work retention. Scope rows persist |
@@ -640,17 +640,37 @@ function Invoke-Archive {
 }
 
 function Invoke-ValidationRequest {
+    # Print the complete preview, verify the one planned group is the intended
+    # one, then pass its identifier so the request is made only for that group.
+    param(
+        [Parameter(Mandatory)][string]$Station,
+        [Parameter(Mandatory)][string]$Parameters,
+        [Parameter(Mandatory)][ValidateSet("event", "recovery")][string]$Origin
+    )
     $preview = Invoke-Archive process-knmi --max-requests 1
-    if (-not ($preview -match '^Shared KNMI request gate eligible\b') -or
-        -not ($preview -match '^Planned request 1 \(')) {
-        throw "The shared gate or work is ineligible. Stop this validation step."
+    $preview | ForEach-Object { Write-Host $_ }
+    if (-not ($preview -match '^Shared KNMI request gate eligible\b')) {
+        throw "The shared gate is ineligible. Stop this validation step."
     }
-    & uv @cli process-knmi --execute --max-requests 1 | Tee-Object -Variable result
-    if ($LASTEXITCODE -ne 0) { throw "EDR acquisition failed. Stop validation." }
+    $planned = @($preview | Where-Object { $_ -match '^Planned request \d+ \(' })
+    if ($planned.Count -ne 1) { throw "Expected exactly one planned request." }
+    $line = $planned[0]
+    $station = [regex]::Escape($Station)
+    $parameters = [regex]::Escape($Parameters)
+    if ($line -notmatch "\s$station\s+$parameters\s" -or $line -notmatch "\sorigin $Origin\s") {
+        throw "The planned group is not the intended station, parameters and origin."
+    }
+    if ($line -notmatch '\sgroup ([0-9a-f]{16})\s*$') { throw "No group identifier in the preview." }
+    $group = $Matches[1]
+    & uv @cli process-knmi --execute --max-requests 1 --expect-group $group | Tee-Object -Variable result
+    if ($LASTEXITCODE -ne 0) { throw "EDR acquisition failed or the group changed. Stop validation." }
     if (-not ($result -match '^Provider requests 1$')) {
         throw "Expected one EDR request. This validation step is incomplete."
     }
 }
+
+# 0. Clock check: offline and read-only. Stop unless the clock is trusted or unverified.
+Invoke-Archive time-status
 
 # 1. Offline recovery and session previews: no file, no connection.
 Invoke-Archive recover-knmi @selection
@@ -664,7 +684,8 @@ Invoke-Archive event-status
 
 # 3. One EDR request for the received event work.
 Invoke-Archive process-knmi --max-requests 1
-# After confirming the intended group and gate, run: Invoke-ValidationRequest
+# After confirming the intended event group and gate, run:
+# Invoke-ValidationRequest -Station 0-20000-0-06249 -Parameters ta,ff -Origin event
 
 # 4. A naturally incomplete selection: the fresh archive lacks the ticks before
 #    reception. Declare coverage from three hours ago and identify the gap locally.
@@ -681,7 +702,8 @@ Invoke-Archive recover-knmi @selection
 
 # 6. Recovery through the shared gate: one request for the missing window.
 Invoke-Archive process-knmi --max-requests 1
-# After confirming the intended recovery group and gate, run: Invoke-ValidationRequest
+# After confirming the intended recovery group and gate, run:
+# Invoke-ValidationRequest -Station 0-20000-0-06249 -Parameters ta,ff -Origin recovery
 
 # 7. Recovered validity and provenance.
 $start = $since
@@ -694,7 +716,8 @@ Invoke-Archive recover-knmi @selection
 Invoke-Archive event-status
 # Optional third EDR request, only if the preview identifies an intended group.
 Invoke-Archive process-knmi --max-requests 1
-# If there is an intended eligible group, run: Invoke-ValidationRequest
+# If the preview shows an intended eligible group, run Invoke-ValidationRequest
+# with its station, parameters and origin (event or recovery).
 
 # 9. SQLite integrity, foreign keys, provenance and stored columns.
 @'
@@ -807,7 +830,11 @@ offset against an NTP server was about 0.4 s.
 ([#65](https://github.com/GigaaG/habiwise/issues/65)), system clock validity
 ([#66](https://github.com/GigaaG/habiwise/issues/66)), one MQTT message limit
 ([#67](https://github.com/GigaaG/habiwise/issues/67)) and explicit acquisition
-group confirmation ([#68](https://github.com/GigaaG/habiwise/issues/68)).
+group confirmation ([#68](https://github.com/GigaaG/habiwise/issues/68)) are
+implemented in Task 023D and await independent offline review. Their live
+behavior is not validated. The clock design is in
+[Time integrity](time-integrity.md); acquisition confirmation is described in
+[Weather data collection](weather-data-collection.md).
 
 ## Measurements
 

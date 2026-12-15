@@ -192,6 +192,11 @@ sample. The broker may send fewer and the sample may contain one event type
 only. Rejected and duplicate deliveries count toward the limit. On an error,
 keep the safe diagnostic and leave time before intentionally connecting again.
 
+Every command that accepts a station or parameter option rejects a value that
+contains either configured KNMI key before it opens an archive or provider, and
+redacts both keys in its output. A key typed on a command line stays visible to
+the operating system and shell history, so keep keys in the environment.
+
 ## Separate EDR availability probe
 
 After MQTT validation, choose one successfully parsed event. Prefer a recent
