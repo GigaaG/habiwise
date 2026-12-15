@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 from habiwise import knmi_edr, knmi_refresh
 from habiwise import knmi_notifications as notifications
-from habiwise._cli import SafeArgumentParser, bounded_whole_number
+from habiwise._cli import SafeArgumentParser, bounded_whole_number, group_id
 from habiwise._weather_cli import safe_label, utc_timestamp
 from habiwise.event_collection import (
     PRIORITIES,
@@ -17,9 +17,9 @@ from habiwise.event_collection import (
     WorkGroup,
     WorkItem,
     WorkOutcome,
-    choose,
     plan_groups,
     run_cycle,
+    select_group,
 )
 from habiwise.observation_archive import ObservationArchive
 
@@ -78,6 +78,11 @@ def add_commands(commands: "argparse._SubParsersAction[SafeArgumentParser]") -> 
         type=int,
         default=_POLICY.request_budget,
         help=f"request budget (default {_POLICY.request_budget}, maximum {_MAX_BUDGET})",
+    )
+    process.add_argument(
+        "--expect-group",
+        type=group_id,
+        help="with --execute and one request: run only if the preview's group is still next",
     )
     status = commands.add_parser(
         "event-status", help="inspect durable KNMI events and work offline"
@@ -246,6 +251,7 @@ def _group_line(group: WorkGroup, prefix: str) -> str:
         f"{prefix}  {group.station_id}  {','.join(group.parameters)}  {span}"
         f"  ticks {ticks}  priority {PRIORITIES[group.priority]}"
         f"  waiting since {_time(group.waiting_since)}"
+        f"  origin {group.origin}  group {group.fingerprint}"
     )
 
 
@@ -253,6 +259,13 @@ def _process(args: argparse.Namespace, archive: ObservationArchive) -> int:
     budget = args.max_requests
     if type(budget) is not int or not 1 <= budget <= _MAX_BUDGET:
         print(f"Choose a request budget from 1 to {_MAX_BUDGET}.", file=sys.stderr)
+        return 2
+    expected = args.expect_group
+    if expected is not None and (not args.execute or budget != 1):
+        print(
+            "Use --expect-group together with --execute and --max-requests 1.",
+            file=sys.stderr,
+        )
         return 2
     if not args.execute:
         return _preview(archive, budget)
@@ -266,6 +279,7 @@ def _process(args: argparse.Namespace, archive: ObservationArchive) -> int:
         clock=_utc_now,
         sleep=time.sleep,
         budget=budget,
+        expected_group=expected,
     )
     print(f"Provider requests {result.requests}")
     for outcome in result.outcomes:
@@ -274,7 +288,13 @@ def _process(args: argparse.Namespace, archive: ObservationArchive) -> int:
         _print_stop(result.stopped)
     print(f"Pruned records {result.pruned}")
     _print_counts(archive, _utc_now())
-    return int(any(outcome.result != "stored" for outcome in result.outcomes))
+    refused = result.stopped is not None and result.stopped.decision in (
+        "group-mismatch",
+        "group-unavailable",
+    )
+    return int(
+        refused or any(outcome.result != "stored" for outcome in result.outcomes)
+    )
 
 
 def _print_outcome(outcome: WorkOutcome) -> None:
@@ -308,6 +328,17 @@ def _print_stop(stopped: ClaimResult) -> None:
     if stopped.decision == "idle":
         print(f"No eligible work.  Next work due {_time(stopped.next_due)}")
         return
+    if stopped.decision in ("group-mismatch", "group-unavailable"):
+        reason = (
+            "another group would be served now"
+            if stopped.decision == "group-mismatch"
+            else "no work is eligible now"
+        )
+        print(
+            f"Confirmation refused: {reason}. Nothing was requested or reserved."
+            "  Run the preview again and confirm the new group."
+        )
+        return
     opens = stopped.gate.opens_at if stopped.gate is not None else None
     health = stopped.gate.health if stopped.gate is not None else "unknown"
     print(
@@ -332,14 +363,15 @@ def _preview(archive: ObservationArchive, budget: int) -> int:
     remaining = list(groups)
     streak = archive.priority_streak(knmi_refresh.SOURCE)
     for slot in range(budget):
-        longest = choose(remaining, oldest=True)
-        by_streak = streak >= _POLICY.priority_streak
-        last_slot = budget > 1 and slot == budget - 1
-        group = longest if by_streak or last_slot else choose(remaining, oldest=False)
-        if group is None:
+        if not remaining:
             break
+        last_slot = budget > 1 and slot == budget - 1
+        by_streak = streak >= _POLICY.priority_streak
+        group, served_longest = select_group(
+            remaining, streak, _POLICY, oldest=last_slot
+        )
         remaining.remove(group)
-        streak = 0 if group == longest else streak + 1
+        streak = 0 if served_longest else streak + 1
         reason = (
             "fairness slot"
             if last_slot

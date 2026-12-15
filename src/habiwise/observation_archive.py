@@ -22,9 +22,9 @@ from habiwise.event_collection import (
     TickAcquisition,
     WorkItem,
     WorkOutcome,
-    choose,
     next_due,
     plan_groups,
+    select_group,
 )
 from habiwise.home import Coordinates
 from habiwise.provider_refresh import (
@@ -1470,8 +1470,15 @@ class ObservationArchive:
         gate_policy: RefreshPolicy,
         *,
         oldest: bool,
+        expected_group: str | None = None,
     ) -> ClaimResult:
-        """Atomically select the next group, claim the source gate and fence its rows."""
+        """Atomically select the next group, claim the source gate and fence its rows.
+
+        With `expected_group`, the normally selected group must have that
+        fingerprint, checked in this transaction before the shared gate is
+        touched. A different or missing group reserves nothing, so a stale
+        confirmation can neither substitute another group nor bypass priority.
+        """
         with self._connect(write=True) as db:
             clock = now
             now = clock() if callable(clock) else clock
@@ -1479,13 +1486,15 @@ class ObservationArchive:
             groups = plan_groups(items, now, policy)
             due = next_due(items, now)
             if not groups:
-                return ClaimResult("idle", next_due=due)
+                return ClaimResult(
+                    "idle" if expected_group is None else "group-unavailable",
+                    next_due=due,
+                )
             source = groups[0].items[0].source
             streak = _priority_streak(db, source)
-            longest = choose(groups, oldest=True)
-            serve_oldest = oldest or streak >= policy.priority_streak
-            group = longest if serve_oldest else choose(groups, oldest=False)
-            assert group is not None
+            group, served_longest = select_group(groups, streak, policy, oldest=oldest)
+            if expected_group is not None and group.fingerprint != expected_group:
+                return ClaimResult("group-mismatch", next_due=due)
             now = clock() if callable(clock) else clock
             gate = _claim_source(db, source, now, gate_policy)
             if not gate.reserved:
@@ -1497,7 +1506,7 @@ class ObservationArchive:
                 INSERT INTO collection_state VALUES (?, ?)
                 ON CONFLICT (source) DO UPDATE SET priority_streak = excluded.priority_streak
                 """,
-                (source, 0 if group == longest else streak + 1),
+                (source, 0 if served_longest else streak + 1),
             )
             db.executemany(
                 """

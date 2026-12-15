@@ -6,6 +6,7 @@ selected station, parameter set and reporting tick, and later acquires due work
 in coalesced requests through the shared provider gate.
 """
 
+import hashlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -178,6 +179,34 @@ class WorkGroup:
     def parameters(self) -> tuple[str, ...]:
         return self.items[0].parameters
 
+    @property
+    def fingerprint(self) -> str:
+        """A deterministic, credential-free identity of exactly this request.
+
+        It covers the source, acquisition origin, station, parameters and the
+        exact ticks with the generation each currently has, so a changed
+        membership, a new correction or another origin yields another value.
+        Priority and waiting time are not part of it: they decide when a group is
+        served, not what is requested. Sixteen hexadecimal digits of SHA-256
+        identify a group among the few that can be eligible at once. This is
+        a confirmation aid, not a security boundary.
+        """
+        ticks = ",".join(
+            f"{item.valid_at.astimezone(UTC):%Y%m%dT%H%M%SZ}.{item.generation}"
+            for item in self.items
+        )
+        text = "|".join(
+            (
+                "group1",
+                self.items[0].source,
+                self.origin,
+                self.station_id,
+                ",".join(self.parameters),
+                ticks,
+            )
+        )
+        return hashlib.sha256(text.encode()).hexdigest()[:16]
+
 
 def plan_groups(
     items: Sequence[WorkItem], now: datetime, policy: CollectionPolicy
@@ -239,6 +268,23 @@ def choose(groups: Sequence[WorkGroup], *, oldest: bool) -> WorkGroup | None:
     return groups[0]
 
 
+def select_group(
+    groups: Sequence[WorkGroup], streak: int, policy: CollectionPolicy, *, oldest: bool
+) -> tuple[WorkGroup, bool]:
+    """Apply the priority and fairness rules once for claims and previews.
+
+    Return the chosen group and whether it is the longest-waiting one, which
+    resets the persisted priority streak.
+    """
+    longest = choose(groups, oldest=True)
+    assert longest is not None
+    if oldest or streak >= policy.priority_streak:
+        return longest, True
+    group = choose(groups, oldest=False)
+    assert group is not None
+    return group, group == longest
+
+
 @dataclass(frozen=True, slots=True)
 class Claim:
     source: str
@@ -249,7 +295,12 @@ class Claim:
 
 @dataclass(frozen=True, slots=True)
 class ClaimResult:
-    """A reserved group, or why no request may start now."""
+    """A reserved group, or why no request may start now.
+
+    A confirmed claim can also end as `group-mismatch` (another group would be
+    served now) or `group-unavailable` (nothing is eligible). Both reserve
+    nothing and leave the work and fairness accounting untouched.
+    """
 
     decision: str
     claim: Claim | None = None
@@ -361,6 +412,7 @@ class WorkStore(Protocol):
         gate_policy: RefreshPolicy,
         *,
         oldest: bool,
+        expected_group: str | None = None,
     ) -> ClaimResult: ...
 
     def finish_work(
@@ -402,8 +454,12 @@ def run_cycle(
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     sleep: Callable[[float], None],
     budget: int | None = None,
+    expected_group: str | None = None,
 ) -> CycleResult:
     """Run at most a budget of requests. Wait only for one source spacing.
+
+    With `expected_group`, the single permitted request is made only if that
+    group is the one the normal rules select inside the reservation transaction.
 
     A multi-request cycle serves the longest-waiting eligible group in its final
     slot. Independently, the store counts consecutive priority claims across
@@ -411,17 +467,27 @@ def run_cycle(
     bound, so a budget of one cannot starve older work indefinitely.
     """
     limit = policy.request_budget if budget is None else budget
+    if expected_group is not None and limit != 1:
+        raise ValueError("A confirmed group needs a budget of exactly one request.")
     outcomes: list[WorkOutcome] = []
     stopped: ClaimResult | None = None
     for slot in range(limit):
         oldest = limit > 1 and slot == limit - 1
-        result = store.claim_work(clock, policy, gate_policy, oldest=oldest)
+        result = store.claim_work(
+            clock, policy, gate_policy, oldest=oldest, expected_group=expected_group
+        )
         gate = result.gate
         if result.decision == "spacing" and gate is not None and gate.opens_at:
             delay = gate.opens_at - clock()
             if delay <= gate_policy.request_spacing:
                 sleep(max(delay.total_seconds(), 0.0))
-                result = store.claim_work(clock, policy, gate_policy, oldest=oldest)
+                result = store.claim_work(
+                    clock,
+                    policy,
+                    gate_policy,
+                    oldest=oldest,
+                    expected_group=expected_group,
+                )
         if result.claim is None:
             stopped = result
             break
