@@ -236,7 +236,9 @@ archive file. [KNMI refresh guide](integrations/knmi-edr.md#refresh-selected-obs
 ### KNMI notification diagnostics
 
 The KNMI MQTT adapter owns broker authentication, the scoped subscription and
-the translation of file events to structured diagnostics. The CLI starts one
+the translation of file events to structured diagnostics. For the supported
+KNMI ten-minute dataset v1.0, the file timestamp is the reporting interval
+end and EDR validity. The CLI starts one
 bounded session on explicit request. This path is independent of the EDR
 acquisition and SQLite archive. Durable receipt, EDR scheduling and gap
 reconciliation are future work.

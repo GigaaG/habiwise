@@ -132,8 +132,8 @@ def parse_notification(topic: str, payload: bytes | bytearray) -> FileNotificati
     if match is None:
         raise NotificationError("Unexpected notification filename.")
     try:
-        start = datetime.strptime(match[1], "%Y%m%d%H%M").replace(tzinfo=UTC)
-        valid_at = start + timedelta(minutes=10)
+        valid_at = datetime.strptime(match[1], "%Y%m%d%H%M").replace(tzinfo=UTC)
+        start = valid_at - timedelta(minutes=10)
     except (ValueError, OverflowError):
         raise NotificationError("Invalid timestamp in notification filename.") from None
     return FileNotification(

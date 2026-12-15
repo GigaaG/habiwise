@@ -45,8 +45,9 @@ privacy-focused home intelligence.
   [KNMI refresh guide](docs/integrations/knmi-edr.md#refresh-selected-observations)
   · [Observation archive guide](docs/observation-archive.md)
   Preview the KNMI MQTT subscription offline or explicitly listen for a small
-  sample of file events. Live MQTT validation is pending. Automatic collection
-  and gap recovery are planned.
+  sample of file events. The maintainer received both event types on Windows
+  and verified the filename validity against the source file and EDR.
+  Automatic collection and gap recovery are planned.
   [KNMI notification guide](docs/integrations/knmi-notifications.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring

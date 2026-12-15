@@ -4,14 +4,14 @@ Task 023A can preview or explicitly listen for file events for KNMI's
 ten-minute in-situ meteorological observations, version 1.0. The receiver
 reports what arrives on MQTT. Automatic EDR collection, corrections and gap
 recovery are tracked in [issue #44](https://github.com/GigaaG/habiwise/issues/44).
-The diagnostic has offline coverage. Maintainer MQTT and paired EDR evidence
-are pending.
+The maintainer validated MQTT on Windows and compared one source file
+with EDR. See the [live evidence](#windows-live-evidence).
 
 ## Provider contract
 
 | Item | Documentation and diagnostic behavior |
 | --- | --- |
-| Broker | KNMI specifies `mqtt.dataplatform.knmi.nl:443` over WebSockets and recommends MQTT 5.0. It also supports MQTT 3.1.1. The published Paho example uses Paho's default `/mqtt` path implicitly. Habiwise configures it explicitly and uses the system trust store, hostname verification, and TLS 1.2 or newer. The exact TLS versions offered by the broker and live interoperability remain untested here. |
+| Broker | KNMI specifies `mqtt.dataplatform.knmi.nl:443` over WebSockets and recommends MQTT 5.0. It also supports MQTT 3.1.1. The published Paho example uses Paho's default `/mqtt` path implicitly. Habiwise configures it explicitly and uses the system trust store, hostname verification, and TLS 1.2 or newer. The maintainer verified this endpoint on Windows. The full range of TLS versions offered by the broker remains unverified. |
 | Authentication | KNMI authenticates using the Notification API key as the MQTT password. The username is unused, and the diagnostic sends the example's `token` placeholder. Set `HABIWISE_KNMI_NOTIFICATION_API_KEY` privately. EDR uses its own key. |
 | Client identity | KNMI calls for a stable, unique, self-generated ID per client. The diagnostic takes a locally generated UUID4 to reuse across runs. Reuse it for sequential diagnostics only. A second connection with the same ID displaces the first. Keep diagnostic and future production IDs distinct. |
 | Topics | KNMI documents a scoped wildcard ending in `/1.0/#`. The diagnostic subscribes to the two exact documented topics below in one request. |
@@ -42,8 +42,8 @@ accepts standard CloudEvents `specversion` `1.0` and KNMI's documented
 show `datacontenttype` and `data.url`. The diagnostic ignores the URL and
 other fields it does not need. Both generated examples use a previous dataset
 and show the creation type. The update operation and the shared schema
-explicitly define the update type. Live evidence for either target topic
-is still needed.
+explicitly define the update type. The Windows run received both event types
+with CloudEvents version `1.0`.
 
 The documented `source` and `id` identify an event. In CloudEvents a
 duplicate can share the same source and ID. The CLI shows a fingerprint of
@@ -57,19 +57,69 @@ the event. The diagnostic accepts UTC `Z` and `+00:00` and emits UTC.
 `received_at` is the local UTC callback time. Future processing should track
 its own completion time independently.
 
-For version 1.0 of this dataset, KNMI identifies the reporting interval start
-in the filename and uses the interval end for NetCDF and EDR validity.
-For example, the file suffix `202501022350.nc` represents the interval
-starting at `2025-01-02T23:50:00Z`, with EDR validity
-`2025-01-03T00:00:00Z`. The receiver reports both times and validates the
-calendar date and ten-minute grid. The reporting interval is independent
-of each parameter's aggregation period. KNMI describes file publication
+KNMI's dataset guide shows the filename timestamp as the interval start and
+the NetCDF and EDR timestamps as its end. The maintainer's direct source check
+for this dataset v1.0 found that the filename matched the internal interval
+end and EDR validity. Habiwise uses the filename timestamp as `valid_at` and
+subtracts ten minutes for `interval_start` for this dataset version. For
+example, `202612151500.nc` represents 14:50 to 15:00 UTC on 2026-12-15, with
+validity at 15:00 UTC. Individual parameters retain their own aggregation
+periods. KNMI describes file publication
 a few minutes after the interval and allows updates for missing readings
 up to seven days later. The sources give no bound relating an MQTT event
 to availability of the matching reading or correction in EDR.
 [KNMI dataset](https://dataplatform.knmi.nl/dataset/10-minute-in-situ-meteorological-observations-1-0)
 · [KNMI dataset technical guide](https://dataplatform.knmi.nl/dataset/docs/10-minute-in-situ-meteorological-observations-1-0)
 · [CloudEvents 1.0 specification](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md)
+
+## Windows live evidence
+
+On 2026-12-15 the maintainer ran the diagnostic at
+`d24d461bbfc7383eee93066552239c66cb21cf5f`. Both subscriptions granted QoS 1.
+The session stopped at its three-delivery limit. All three messages were
+CloudEvents `1.0`, 561 bytes, delivered at QoS 1 with duplicate and retain
+flags both false. All timestamps below are UTC on that date.
+
+| Event | Filename | Event time | Received | Reporting interval | Validity |
+| --- | --- | --- | --- | --- | --- |
+| Updated | `KMDS__OPER_P___10M_OBS_L2_202612151450.nc` | 15:03:38 | 15:03:39.192929 | 14:40–14:50 | 14:50 |
+| Created | `KMDS__OPER_P___10M_OBS_L2_202612151500.nc` | 15:03:39 | 15:03:40.884818 | 14:50–15:00 | 15:00 |
+| Updated | `KMDS__OPER_P___10M_OBS_L2_202612151500.nc` | 15:04:09 | 15:04:10.821462 | 14:50–15:00 | 15:00 |
+
+Event fingerprints in receipt order
+
+1. `fdff412931e438e1978d85711206b0d4114bfec1b468e3441a2ff0e3a6e2bf87`
+2. `9cf48b6a86a94a2d6e580bd2974c9dde6ff7cc2789feda08498a20df8c7512a7`
+3. `b3b52f04f48981a3921b6b4591610fae50d2c612120e038cd57d514dc7c602b7`
+
+The creation and update of the 15:00 file arrived about 29.94 seconds apart
+with distinct fingerprints. Deduplicating on filename alone would discard
+a distinct event. Identity stability during genuine broker redelivery remains
+unverified.
+
+The maintainer independently inspected the original file
+`KMDS__OPER_P___10M_OBS_L2_202612151500.nc` from the official Open Data API
+outside Habiwise. It was 156175 bytes, with SHA-256
+`f61517fbdaa123dc109e1bfcc9ff3f8b69ccc845cfe5feef5747e0c96202e96c`.
+It declared CF-1.12 and contained 57 stations. Its time coordinate was
+`2428498800` in `seconds since 1950-01-01` on the `proleptic_gregorian`
+calendar, which decodes to `2026-12-15T15:00:00Z`. Its exact `long_name` was
+`Time (in UTC) indicating the end of the 10-minute measurement interval`.
+
+The maintainer separately queried EDR for Berkhout (`0-20000-0-06249`),
+selecting `ta,ff`.
+
+| Requested half-open window | Retrieved | Returned validity | Temperature | Wind speed |
+| --- | --- | --- | --- | --- |
+| [14:50, 15:00) | 15:06:44.492702 | 14:50 | 10.9 °C | 27.54 km/h |
+| [15:00, 15:10) | 15:19:07.654183 | 15:00 | 11.0 °C | 28.944 km/h |
+
+The second response matches the file's validity and both station readings
+after wind speed unit conversion. Local historical range validation rejected
+an earlier attempt with a future end boundary before provider access.
+The probes establish EDR availability at the stated retrieval times.
+The earliest publication time and any guaranteed MQTT-to-EDR delay remain
+unknown.
 
 ### Client implementation
 
@@ -260,6 +310,7 @@ prior snapshot for comparison.
   readings informs that window. Prune terminal event records under explicit
   age and size limits and preserve actionable pending work.
 
-Confirm the live envelope, granted and delivered QoS, identity behavior,
-and plausible EDR delay before choosing retry and retention values. Task
+The Windows sample confirms the envelope and QoS for both event types.
+Use further evidence on redelivery and EDR timing when choosing retry and
+retention values. Task
 023A leaves the archive schema at version 1.

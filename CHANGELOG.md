@@ -4,7 +4,9 @@
 
 - Add a bounded MQTT diagnostic for KNMI ten-minute observation file events
   with an offline subscription preview and an explicit live session. Automated
-  coverage is offline and live notification validation is pending (#44).
+  coverage is offline. The maintainer verified both event types on Windows.
+  Use the filename timestamp as the interval end for this dataset version,
+  as verified against the source NetCDF file and EDR (#44).
   [KNMI notification guide](docs/integrations/knmi-notifications.md)
 
 - Add an explicit KNMI observation refresh cycle with offline preview and status,

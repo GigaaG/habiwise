@@ -40,26 +40,65 @@ def payload(kind: str = "created", stamp: str = "202501022350") -> bytes:
 
 
 @pytest.mark.parametrize(
-    ("stamp", "end"),
+    ("stamp", "start", "end"),
     [
-        ("202501031310", "2025-01-03T13:20:00+00:00"),
-        ("202501022350", "2025-01-03T00:00:00+00:00"),
-        ("202501312350", "2025-02-01T00:00:00+00:00"),
-        ("202512312350", "2026-01-01T00:00:00+00:00"),
-        ("202402282350", "2024-02-29T00:00:00+00:00"),
-        ("202402292350", "2024-03-01T00:00:00+00:00"),
+        ("202501031310", "2025-01-03T13:00", "2025-01-03T13:10"),
+        ("202501030000", "2025-01-02T23:50", "2025-01-03T00:00"),
+        ("202502010000", "2025-01-31T23:50", "2025-02-01T00:00"),
+        ("202701010000", "2026-12-31T23:50", "2027-01-01T00:00"),
+        ("202402290000", "2024-02-28T23:50", "2024-02-29T00:00"),
+        ("202403010000", "2024-02-29T23:50", "2024-03-01T00:00"),
+        ("202612151450", "2026-12-15T14:40", "2026-12-15T14:50"),
+        ("202612151500", "2026-12-15T14:50", "2026-12-15T15:00"),
     ],
 )
-def test_documented_reporting_interval(stamp: str, end: str) -> None:
+def test_reporting_interval_ends_at_filename_timestamp(
+    stamp: str, start: str, end: str
+) -> None:
     notification = knmi.parse_notification(knmi.TOPICS[1], payload("updated", stamp))
     assert notification.event_type == "updated"
-    assert notification.valid_at.isoformat() == end
+    assert notification.interval_start == datetime.fromisoformat(start + "+00:00")
+    assert notification.valid_at == datetime.fromisoformat(end + "+00:00")
     assert notification.event_time == datetime(2025, 1, 3, 0, 3, tzinfo=UTC)
     assert notification.event_id == "fictional-event-1"
 
 
+def test_same_file_events_keep_distinct_identity_and_timestamps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    received = datetime.fromisoformat("2026-12-15T15:04:10.821462+00:00")
+    monkeypatch.setattr(knmi, "_utc_now", lambda: received)
+    summaries = []
+    for kind, topic in zip(("created", "updated"), knmi.TOPICS, strict=True):
+        document = event(kind, "202612151500") | {
+            "id": f"fictional-{kind}",
+            "specversion": "1.0",
+            "time": "2026-12-15T15:04:09Z",
+        }
+        summaries.append(
+            knmi._summarize(
+                Mock(
+                    topic=topic,
+                    payload=json.dumps(document).encode(),
+                    qos=1,
+                    dup=False,
+                    retain=False,
+                )
+            )
+        )
+    created, updated = summaries
+    assert created["event_type"] == "created"
+    assert updated["event_type"] == "updated"
+    assert created["event_fingerprint"] != updated["event_fingerprint"]
+    for summary in summaries:
+        assert summary["filename"] == "KMDS__OPER_P___10M_OBS_L2_202612151500.nc"
+        assert summary["event_time"] == "2026-12-15T15:04:09+00:00"
+        assert summary["received_at"] == received.isoformat()
+        assert summary["valid_at"] == "2026-12-15T15:00:00+00:00"
+
+
 @pytest.mark.parametrize(
-    "stamp", ["202502291230", "202502032360", "202502031231", "999912312350", "extra"]
+    "stamp", ["202502291230", "202502032360", "202502031231", "000101010000", "extra"]
 )
 def test_invalid_filename_or_timestamp(stamp: str) -> None:
     with pytest.raises(knmi.NotificationError, match="filename"):
@@ -113,7 +152,7 @@ def test_missing_event_time_stays_unknown() -> None:
     data["specversion"] = "1.0"
     notification = knmi.parse_notification(knmi.TOPICS[0], json.dumps(data).encode())
     assert notification.event_time is None
-    assert notification.valid_at == datetime(2025, 1, 3, 0, 0, tzinfo=UTC)
+    assert notification.valid_at == datetime(2025, 1, 2, 23, 50, tzinfo=UTC)
 
 
 @pytest.mark.parametrize("seconds, messages", [(0, 3), (1801, 3), (30, 0), (30, 101)])
