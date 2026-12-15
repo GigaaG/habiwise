@@ -2,14 +2,17 @@
 
 import hashlib
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Event
 
 import pytest
 
-from habiwise import knmi_edr, knmi_notifications, knmi_refresh
+from habiwise import _recovery_cli, knmi_edr, knmi_notifications, knmi_refresh
 from habiwise.event_collection import (
     Claim,
     ProviderEvent,
@@ -18,6 +21,7 @@ from habiwise.event_collection import (
     plan_groups,
 )
 from habiwise.observation_archive import ArchiveError, ObservationArchive
+from habiwise.observation_archive_cli import main
 from habiwise.provider_refresh import RefreshScope
 from habiwise.recovery import RecoveryPlan
 from habiwise.weather_observations import (
@@ -599,6 +603,196 @@ def test_a_sweep_is_resumable_and_respects_the_admission_bound(
     second = plan(archive, policy=small).scopes[0]
     assert second.reconciled == 2 and second.sweep_remaining == 0
     assert raw(archive, "SELECT sweep_cursor FROM recovery_scopes") == [(None,)]
+
+
+@pytest.mark.parametrize("offset_us", [0, 1, 1_000_001])
+def test_sweep_aligns_up_and_resumes_at_first_unadmitted_tick(
+    archive: ObservationArchive, offset_us: int
+) -> None:
+    first = min(finish_ticks(archive, 6, {"ta": 1.0, "ff": 1.0}))
+    plan(archive, since=first)
+    small = replace(RECOVERY, admit_limit=2)
+    result = plan(
+        archive, policy=small, sweep_from=first + timedelta(microseconds=offset_us)
+    ).scopes[0]
+    included = first + (STEP if offset_us else timedelta())
+    assert result.reconciled == 2
+    reopened = ObservationArchive(archive.path)
+    (progress,) = reopened.recovery_progress(knmi_refresh.SOURCE)
+    assert progress.sweep == (included + 2 * STEP, LAST_DUE + STEP)
+    assert plan(reopened, policy=small).scopes[0].reconciled == 2
+    assert plan(reopened, policy=small).scopes[0].reconciled == (1 if offset_us else 2)
+
+
+@pytest.mark.parametrize("age", [timedelta(days=7), timedelta(days=9)])
+def test_persisted_sweep_expires_even_after_terminal_rows_are_pruned(
+    archive: ObservationArchive, age: timedelta
+) -> None:
+    first = min(finish_ticks(archive, 6, {"ta": 1.0, "ff": 1.0}))
+    plan(archive, since=first)
+    small = replace(RECOVERY, admit_limit=1)
+    assert plan(archive, policy=small, sweep_from=first).scopes[0].sweep_remaining == 5
+    later = NOW + age
+    archive.prune_notifications(later, EVENTS)
+    assert bool(
+        raw(archive, "SELECT id FROM notification_work WHERE state = 'completed'")
+    ) == (age < EVENTS.retention)
+    reopened = ObservationArchive(archive.path)
+    for _ in range(3):
+        result = plan(reopened, later).scopes[0]
+        assert result.reconciled == 0 and result.sweep_remaining == 0
+    (progress,) = reopened.recovery_progress(knmi_refresh.SOURCE)
+    assert progress.sweep is None
+    assert progress.unresolved is not None
+    assert raw(
+        reopened,
+        "SELECT COUNT(*) FROM notification_work WHERE motivation = 'reconciliation'",
+    ) == [(1,)]
+
+
+def test_lost_session_records_all_established_selections_before_clearing_marker(
+    archive: ObservationArchive,
+) -> None:
+    first = min(finish_ticks(archive, 2, {"ta": 1.0, "ff": 1.0}))
+    plan(archive, since=first)
+    other_parameters = scopes("A", parameters=("ta",))
+    plan(archive, since=first, selection=other_parameters)
+    plan(archive, since=first, selection=scopes("B"))
+    archive.notification_session(SOURCE, NOW, connected=True)
+    later = NOW + timedelta(minutes=1)
+    archive.notification_session(SOURCE, later, connected=False)
+    assert plan(archive, NOW).sweep_since is None
+    session = archive.collection_summary(SOURCE, later, EVENTS).session
+    assert session is not None and session.gap_since == NOW
+    plan(archive, later, admit=False)
+    assert all(s.sweep is None for s in archive.recovery_progress(knmi_refresh.SOURCE))
+    plan(archive, later, selection=(*scopes("A"), *scopes("C")))
+    reopened = ObservationArchive(archive.path)
+    progress = {
+        (s.station_id, s.parameters): s.sweep
+        for s in reopened.recovery_progress(knmi_refresh.SOURCE)
+    }
+    assert progress["B", ("ff", "ta")] == (first, LAST_DUE + STEP)
+    assert progress["A", ("ta",)] == (first, LAST_DUE + STEP)
+    assert progress["C", ("ff", "ta")] is None
+    assert plan(reopened, later, selection=other_parameters).scopes[0].reconciled == 2
+    assert plan(reopened, later, selection=other_parameters).scopes[0].reconciled == 0
+    assert plan(reopened, later, selection=scopes("B")).scopes[0].sweep_remaining == 0
+
+
+@pytest.mark.parametrize("established_with_history", [False, True])
+def test_stale_plan_keeps_cursor_and_explicit_extension_still_works(
+    archive: ObservationArchive, established_with_history: bool
+) -> None:
+    initial = LAST_DUE - STEP if established_with_history else None
+    advanced = plan(archive, since=initial).scopes[0]
+    for stamp in (NOW, NOW - STEP):
+        stale = plan(archive, stamp).scopes[0]
+        assert stale.examined == 0 and stale.cursor_after == advanced.cursor_after
+    extended = plan(archive, NOW - STEP, since=LAST_DUE - 2 * STEP).scopes[0]
+    assert extended.coverage_start == LAST_DUE - 2 * STEP
+    assert extended.new >= 1
+
+
+def test_concurrent_stale_planning_cannot_rewind_a_newly_established_scope(
+    archive: ObservationArchive,
+) -> None:
+    waiting = Event()
+    release = Event()
+
+    class DelayedArchive(ObservationArchive):
+        @contextmanager
+        def _connect(
+            self, *, write: bool = False, create: bool = False
+        ) -> Iterator[sqlite3.Connection]:
+            waiting.set()
+            assert release.wait(timeout=5)
+            with super()._connect(write=write, create=create) as db:
+                yield db
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        stale = pool.submit(plan, DelayedArchive(archive.path), NOW - STEP)
+        try:
+            assert waiting.wait(timeout=5)
+            committed = plan(archive).scopes[0]
+        finally:
+            release.set()
+        assert stale.result(timeout=5).scopes[0].cursor_after == committed.cursor_after
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_sweeps_honor_cooldown_and_persisted_revisit_limit(
+    archive: ObservationArchive, partial: bool
+) -> None:
+    if partial:
+        finish_ticks(archive, 1, {"ta": 1.0})
+    else:
+        exhaust(archive, LAST_DUE)
+    (finished, state) = raw(
+        archive, "SELECT finished_at, state FROM notification_work"
+    )[0]
+    finished_at = datetime.fromisoformat(str(finished))
+    cooldown = RECOVERY.partial_cooldown if partial else RECOVERY.incomplete_cooldown
+    with closing(sqlite3.connect(archive.path)) as db, db:
+        db.execute(
+            "UPDATE notification_work SET recovery_count = ?",
+            (RECOVERY.max_revisits - 1,),
+        )
+    plan(archive, since=LAST_DUE)
+    early = plan(
+        archive, finished_at + cooldown - timedelta(microseconds=1), sweep_from=LAST_DUE
+    ).scopes[0]
+    assert early.revisited == early.reconciled == 0
+    reopened = ObservationArchive(archive.path)
+    late = plan(reopened, finished_at + cooldown, sweep_from=LAST_DUE).scopes[0]
+    assert late.reconciled == 1
+    with closing(sqlite3.connect(reopened.path)) as db, db:
+        db.execute(
+            "UPDATE notification_work SET state = ?, result = ?, finished_at = ? WHERE valid_at = ?",
+            (
+                state,
+                "partial" if partial else "incomplete",
+                _stored(finished_at + cooldown),
+                _stored(LAST_DUE),
+            ),
+        )
+    capped = plan(reopened, finished_at + 2 * cooldown, sweep_from=LAST_DUE).scopes[0]
+    assert capped.revisited == capped.reconciled == 0
+    assert raw(
+        reopened,
+        "SELECT recovery_count FROM notification_work WHERE valid_at = "
+        f"'{_stored(LAST_DUE)}'",
+    ) == [(RECOVERY.max_revisits,)]
+
+
+def test_cli_sweep_aligns_its_wall_clock_timestamp(
+    archive: ObservationArchive,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    first = min(finish_ticks(archive, 6, {"ta": 1.0, "ff": 1.0}))
+    plan(archive, since=first)
+    monkeypatch.setattr(
+        _recovery_cli, "_utc_now", lambda: NOW + timedelta(microseconds=1)
+    )
+    assert (
+        main(
+            [
+                "--database",
+                str(archive.path),
+                "recover-knmi",
+                "--station",
+                "A",
+                "--parameters",
+                "ta,ff",
+                "--sweep-hours",
+                "1",
+                "--admit",
+            ]
+        )
+        == 0
+    )
+    assert "Reconciled 5" in capsys.readouterr().out
 
 
 def test_reconciled_unchanged_responses_keep_revision_semantics(

@@ -27,7 +27,7 @@ class RecoveryPolicy:
     incomplete_cooldown: timedelta  # before an incomplete tick is requested again
     partial_cooldown: timedelta  # before a partial tick is requested again
     max_revisits: int  # reactivations of one tick by recovery or reconciliation
-    sweep_lookback: timedelta  # a lost-session sweep never reaches back further
+    sweep_lookback: timedelta  # look back this far before the interruption
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +40,7 @@ class ReconnectPolicy:
     max_attempts: int  # connection attempts in one collection session
     permanent_hold: timedelta  # before another session retries a permanent failure
     local_hold: timedelta  # before another session retries after a local failure
+    stable_after: timedelta = timedelta(minutes=1)
 
     def delay(self, failures: int, rng: random.Random) -> float:
         """Seconds to wait after the given number of consecutive failures (at least one)."""

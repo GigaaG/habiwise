@@ -17,7 +17,13 @@ from habiwise.collection_session import (
     acquire_within_budget,
     receive_with_reconnect,
 )
-from habiwise.event_collection import Claim, ProviderEvent, TickAcquisition
+from habiwise.event_collection import (
+    Claim,
+    ClaimResult,
+    CycleResult,
+    ProviderEvent,
+    TickAcquisition,
+)
 from habiwise.knmi_notifications import (
     NotificationError,
     ReceiptError,
@@ -169,7 +175,7 @@ def test_a_wait_that_cannot_finish_in_the_runtime_stops_the_session() -> None:
     assert result.stop == "out-of-time" and script.sleeps == []
 
 
-def test_deliveries_and_runtime_carry_across_a_reconnect_and_failures_reset_after_a_connect() -> (
+def test_deliveries_and_runtime_carry_across_a_reconnect_and_useful_reception_resets_backoff() -> (
     None
 ):
     script = Script(
@@ -181,9 +187,36 @@ def test_deliveries_and_runtime_carry_across_a_reconnect_and_failures_reset_afte
     assert result.delivered == 4 and result.resumed == [True, True, True]
     assert [limit.messages for limit in script.limits] == [5, 3, 2]
     assert script.limits[1].seconds < 600
-    # Each failure followed a successful connection, so the delay stays at the first step.
+    # Each failure followed a durable delivery, so the delay stays at the first step.
     assert [count for _, count in script.failures] == [1, 1]
     assert all(4 <= delay <= 6 for delay in script.sleeps)
+
+
+def test_immediate_disconnects_escalate_after_connack_until_the_attempt_limit() -> None:
+    script = Script(*[lost_after_connect()] * 4)
+    result = script.run(SessionBudget(connections=4))
+    assert result.stop == "attempts-exhausted" and result.resumed == [True] * 4
+    assert script.failures == [(TRANSIENT, count) for count in range(1, 5)]
+    for delay, base in zip(script.sleeps, (5, 10, 20), strict=True):
+        assert base * 0.8 <= delay <= base * 1.2
+
+
+@pytest.mark.parametrize("useful_delivery", [False, True])
+def test_connection_stability_or_durable_reception_resets_escalated_backoff(
+    useful_delivery: bool,
+) -> None:
+    def progressed(emit: Emit) -> None:
+        emit({"status": "connected", "session_present": True})
+        emit({"status": "resumed"})
+        if useful_delivery:
+            emit({"status": "duplicate", "qos": 1})
+        else:
+            script.clock += 60
+        raise TransientError("test disconnect")
+
+    script = Script(lost_after_connect(), lost_after_connect(), progressed, connected())
+    assert script.run(SessionBudget()).stop == "timed_out"
+    assert script.failures == [(TRANSIENT, 1), (TRANSIENT, 2), (TRANSIENT, 1)]
 
 
 def test_the_message_limit_ends_reception_after_a_failed_attempt_delivered_enough() -> (
@@ -255,6 +288,7 @@ class FakeTime:
     def __init__(self, now: datetime) -> None:
         self.now = now
         self.sleeps: list[float] = []
+        self.elapsed = 0.0
 
     def __call__(self) -> datetime:
         return self.now
@@ -262,6 +296,10 @@ class FakeTime:
     def sleep(self, seconds: float) -> None:
         self.sleeps.append(seconds)
         self.now += timedelta(seconds=seconds)
+        self.elapsed += seconds
+
+    def monotonic(self) -> float:
+        return self.elapsed
 
 
 def respond(claim: Claim) -> TickAcquisition:
@@ -330,6 +368,113 @@ def test_acquisition_does_not_wait_longer_than_the_idle_limit(
     )
     assert result.requests == 0 and clock.sleeps == []
     assert result.stopped is not None and result.stopped.next_due is not None
+
+
+@pytest.mark.parametrize("due_seconds", [-1, 0, 1])
+def test_acquisition_stops_without_spinning_or_exceeding_remaining_idle_budget(
+    archive: ObservationArchive, monkeypatch: pytest.MonkeyPatch, due_seconds: int
+) -> None:
+    clock = FakeTime(NOW)
+    due = NOW + timedelta(seconds=due_seconds)
+    cycles = 0
+
+    def idle(*args: object, **kwargs: object) -> CycleResult:
+        nonlocal cycles
+        cycles += 1
+        return CycleResult(0, (), ClaimResult("idle", next_due=due), 0)
+
+    monkeypatch.setattr("habiwise.collection_session.run_cycle", idle)
+    result = acquire_within_budget(
+        archive,
+        EVENTS,
+        GATE,
+        knmi_refresh.variables,
+        respond,
+        SessionBudget(idle_wait=1),
+        clock=clock,
+        sleep=clock.sleep,
+        monotonic=clock.monotonic,
+    )
+    assert result.waited == sum(clock.sleeps) <= 1
+    assert cycles <= 2
+    assert clock.sleeps == ([1] if due_seconds == 1 else [])
+
+
+def test_acquisition_charges_monotonic_sleep_elapsed_to_later_waits(
+    archive: ObservationArchive, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = FakeTime(NOW)
+    due_times = iter((NOW + timedelta(seconds=4), NOW + timedelta(seconds=7)))
+
+    def idle(*args: object, **kwargs: object) -> CycleResult:
+        return CycleResult(0, (), ClaimResult("idle", next_due=next(due_times)), 0)
+
+    def sleep(seconds: float) -> None:
+        clock.sleep(seconds)
+        clock.elapsed += 1  # Scheduling delay or wall clock adjustment.
+
+    monkeypatch.setattr("habiwise.collection_session.run_cycle", idle)
+    result = acquire_within_budget(
+        archive,
+        EVENTS,
+        GATE,
+        knmi_refresh.variables,
+        respond,
+        SessionBudget(idle_wait=7),
+        clock=clock,
+        sleep=sleep,
+        monotonic=clock.monotonic,
+    )
+    assert result.waited == 5 and clock.sleeps == [4]
+
+
+@pytest.mark.parametrize(
+    "credential_env", [knmi_edr.API_KEY_ENV, knmi_notifications.API_KEY_ENV]
+)
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("recover-knmi",),
+        ("recover-knmi", "--admit"),
+        ("collect-knmi",),
+        ("collect-knmi", "--live"),
+        ("collect-knmi", "--execute"),
+        ("collect-knmi", "--live", "--execute"),
+    ],
+)
+def test_credentials_in_station_ids_are_rejected_before_output_or_archive_access(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    credential_env: str,
+    command: tuple[str, ...],
+) -> None:
+    secret = "dummy-key-for-station-regression"
+    monkeypatch.setenv(credential_env, secret)
+    path = tmp_path / "existing.sqlite3"
+    archive = ObservationArchive(path)
+    archive.initialize()
+    before = path.read_bytes()
+    for database in (path, tmp_path / "missing.sqlite3"):
+        assert (
+            observation_archive_cli.main(
+                [
+                    "--database",
+                    str(database),
+                    *command,
+                    "--station",
+                    f"prefix-{secret}-suffix",
+                    "--parameters",
+                    "ta",
+                ]
+            )
+            == 2
+        )
+        output = capsys.readouterr()
+        assert "station options" in output.err
+        assert output.out == "" and secret not in output.err
+    assert path.read_bytes() == before and secret.encode() not in before
+    assert not (tmp_path / "missing.sqlite3").exists()
 
 
 def test_acquisition_with_nothing_pending_ends_immediately(
@@ -542,7 +687,7 @@ def test_a_session_receives_plans_and_acquires_within_its_limits(
     assert summary.work == {"completed": 1} and summary.pending_events == 0
 
 
-def test_a_failed_session_holds_later_sessions_and_a_connect_clears_the_hold(
+def test_a_failed_session_holds_later_sessions_and_durable_reception_clears_the_hold(
     session_env: tuple[Path, FakeTime, list[str]],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -572,6 +717,48 @@ def test_a_failed_session_holds_later_sessions_and_a_connect_clears_the_hold(
         ObservationArchive(path).collection_summary(SOURCE, clock(), EVENTS).session
     )
     assert session is not None and session.failures == 0 and session.hold_until is None
+
+
+def test_restarted_collector_keeps_flap_streak_until_reception_makes_progress(
+    session_env: tuple[Path, FakeTime, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path, clock, _ = session_env
+    disconnects = iter((True, True, False))
+
+    def collect(
+        limits: SessionLimits,
+        client_id: str,
+        api_key: str,
+        sink: knmi_notifications.NotificationSink,
+        emit: Emit,
+    ) -> None:
+        sink.connected(True)
+        emit({"status": "connected", "session_present": True})
+        if next(disconnects):
+            raise TransientError("test disconnect")
+        emit({"status": "timed_out", "received": 0})
+
+    monkeypatch.setattr(knmi_notifications, "collect", collect)
+    command = [
+        "--database",
+        str(path),
+        "collect-knmi",
+        "--station",
+        "A",
+        "--parameters",
+        "ta",
+        "--live",
+        "--seconds",
+        "30",
+        "--max-connections",
+        "1",
+    ]
+    for exit_code, failures in ((1, 1), (1, 2), (0, 2)):
+        assert observation_archive_cli.main(command) == exit_code
+        summary = ObservationArchive(path).collection_summary(SOURCE, clock(), EVENTS)
+        assert summary.session is not None and summary.session.failures == failures
+        clock.now += timedelta(minutes=10)
 
 
 def test_an_expired_broker_session_triggers_one_bounded_reconciliation(

@@ -443,7 +443,12 @@ def run_cycle(
 
 class ReceiptStore(Protocol):
     def notification_session(
-        self, source: str, now: datetime, *, connected: bool | None = None
+        self,
+        source: str,
+        now: datetime,
+        *,
+        connected: bool | None = None,
+        retain_backoff: bool = False,
     ) -> tuple[str, bool]: ...
 
     def record_subscription(self, source: str, now: datetime) -> None: ...
@@ -469,14 +474,20 @@ class ArchiveReceiver:
         scopes: Sequence[RefreshScope],
         policy: CollectionPolicy,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        *,
+        retain_backoff: bool = False,
     ) -> None:
         self.store, self.source, self.scopes = store, source, tuple(scopes)
         self.policy, self.clock = policy, clock
+        self.retain_backoff = retain_backoff
 
     def connected(self, session_present: bool) -> bool:
         """Record the broker session and return whether to (re)subscribe."""
         _, subscribed = self.store.notification_session(
-            self.source, self.clock(), connected=session_present
+            self.source,
+            self.clock(),
+            connected=session_present,
+            retain_backoff=self.retain_backoff,
         )
         return not (session_present and subscribed)
 

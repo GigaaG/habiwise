@@ -66,6 +66,7 @@ class Reception:
     failures: list[str] = field(default_factory=list)  # failure kinds, in order
     waits: list[float] = field(default_factory=list)
     stop: str = "not-started"
+    stabilized: bool = False
 
     @property
     def failed(self) -> bool:
@@ -73,6 +74,7 @@ class Reception:
 
 
 DELIVERY_STATUSES = ("new", "duplicate", "conflict", "rejected")
+USEFUL_DELIVERIES = ("new", "duplicate")
 
 
 def receive_with_reconnect(
@@ -85,17 +87,18 @@ def receive_with_reconnect(
     rng: random.Random,
     sleep: Callable[[float], None],
     monotonic: Callable[[], float] = _monotonic,
+    initial_failures: int = 0,
 ) -> Reception:
     """Run connection attempts within the runtime, delivery and attempt budgets.
 
     Only transient failures reconnect, after a bounded exponential delay with
     jitter. Permanent, configuration and local failures stop immediately, so
-    they cannot produce an uncontrolled loop. A successful connection resets the
-    consecutive failure count.
+    they cannot produce an uncontrolled loop. Reset the streak only after
+    useful durable reception or a stable connection.
     """
     result = Reception()
     deadline = monotonic() + budget.seconds
-    failures = 0
+    failures = initial_failures
     while True:
         remaining = deadline - monotonic()
         if result.delivered >= budget.messages:
@@ -109,15 +112,18 @@ def receive_with_reconnect(
             return result
         result.attempts += 1
         ended: list[str] = []
-        connected: list[bool] = []
+        connected_at: float | None = None
+        useful_delivery = False
 
         def observe(record: dict[str, object]) -> None:
+            nonlocal connected_at, useful_delivery
             status = str(record["status"])
             if status == "connected":
-                connected.append(True)
+                connected_at = monotonic()
                 result.resumed.append(bool(record["session_present"]))
             elif status in DELIVERY_STATUSES:
                 result.delivered += 1
+                useful_delivery |= status in USEFUL_DELIVERIES
             elif status in ("message_limit", "timed_out", "interrupted"):
                 ended.append(status)
             emit(record)
@@ -126,10 +132,17 @@ def receive_with_reconnect(
             min(_MAX_ATTEMPT_SECONDS, int(remaining)),
             budget.messages - result.delivered,
         )
+
+        def made_progress() -> bool:
+            return useful_delivery or (
+                connected_at is not None
+                and monotonic() - connected_at >= policy.stable_after.total_seconds()
+            )
+
         try:
             attempt(limits, observe)
         except NotificationError as error:
-            failures = 1 if connected else failures + 1
+            failures = 1 if made_progress() else failures + 1
             result.failures.append(error.kind)
             record_failure(error.kind, failures)
             emit({"status": "failed", "kind": error.kind, "reason": str(error)})
@@ -150,6 +163,7 @@ def receive_with_reconnect(
                 result.stop = "interrupted"
                 return result
             continue
+        result.stabilized = made_progress()
         result.stop = ended[-1] if ended else "timed_out"
         return result
 
@@ -172,6 +186,7 @@ def acquire_within_budget(
     *,
     clock: Callable[[], datetime],
     sleep: Callable[[float], None],
+    monotonic: Callable[[], float] = _monotonic,
 ) -> Acquisition:
     """Serve due work within the request budget, waiting only briefly for coalescing.
 
@@ -199,11 +214,11 @@ def acquire_within_budget(
         if stopped is None or stopped.decision != "idle" or stopped.next_due is None:
             break
         wait = (stopped.next_due - clock()).total_seconds()
-        if wait > budget.idle_wait - waited:
+        if not 0 < wait <= budget.idle_wait - waited:
             break
-        pause = max(wait, 0.0) + 1.0
-        sleep(pause)
-        waited += pause
+        started = monotonic()
+        sleep(wait)
+        waited += max(wait, monotonic() - started)
     return Acquisition(requests, tuple(cycles), stopped, waited)
 
 

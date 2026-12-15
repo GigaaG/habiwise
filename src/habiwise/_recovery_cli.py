@@ -30,7 +30,7 @@ from habiwise.collection_session import (
 from habiwise.event_collection import ArchiveReceiver
 from habiwise.observation_archive import ObservationArchive
 from habiwise.provider_refresh import RefreshScope
-from habiwise.recovery import RecoveryPlan, ScopeRecovery
+from habiwise.recovery import TRANSIENT, RecoveryPlan, ScopeRecovery
 
 COMMANDS = ("recover-knmi", "collect-knmi")
 _EVENTS = knmi_refresh.EVENT_POLICY
@@ -186,6 +186,12 @@ def _print_plan(plan: RecoveryPlan, *, admitted: bool) -> None:
 
 
 def _selection(args: argparse.Namespace) -> tuple[RefreshScope, ...]:
+    for name in (knmi_edr.API_KEY_ENV, notifications.API_KEY_ENV):
+        key = os.environ.get(name)
+        if key and any(key in station for station in args.station):
+            raise knmi_edr.KnmiConfigurationError(
+                "Provide station IDs separately from the API keys."
+            )
     return knmi_refresh.scopes(
         args.station, tuple(part.strip() for part in args.parameters.split(","))
     )
@@ -201,7 +207,8 @@ def _print_policy(selection: Sequence[RefreshScope]) -> None:
     print(
         f"Recovery horizon {_RECOVERY.horizon.days} days"
         f"  Publication allowance {int(_RECOVERY.allowance.total_seconds() // 60)} min"
-        f"  Per call {_RECOVERY.admit_limit} admissions, {_RECOVERY.scan_ticks} ticks per scope"
+        f"  Per call {_RECOVERY.admit_limit} admissions"
+        f"  Per scan window {_RECOVERY.scan_ticks} ticks per scope"
         f"  Pending headroom {_RECOVERY.pending_headroom}"
     )
     print(
@@ -307,33 +314,31 @@ def _collect(args: argparse.Namespace, archive: ObservationArchive) -> int:
     notification_key = os.environ.get(notifications.API_KEY_ENV, "")
     if args.execute:
         knmi_edr.configured_api_key()
-    if (
-        args.live
-        and notification_key
-        and any(notification_key in scope.station.station_id for scope in selection)
-    ):
-        print("Provide station IDs separately from the API key.", file=sys.stderr)
-        return 2
     archive.initialize()
     failed = False
     rng = random.Random()
     if args.live:
         client_id, _ = archive.notification_session(notifications.SOURCE, now)
         summary = archive.collection_summary(notifications.SOURCE, now, _EVENTS)
-        held = hold_remaining(
-            summary.session.hold_until if summary.session else None, now
-        )
+        session = summary.session
+        held = hold_remaining(session.hold_until if session else None, now)
         if held is not None and not args.ignore_hold:
             until = _time(now + held)
             print(
-                f"Reception held until {until} after a {summary.session.failure_kind if summary.session else ''}"
+                f"Reception held until {until} after a {session.failure_kind if session else ''}"
                 " connection failure. Use --ignore-hold to try anyway."
             )
         else:
             printer = ReceptionPrinter()
             receiver = ArchiveReceiver(
-                archive, notifications.SOURCE, selection, _EVENTS, _utc_now
+                archive,
+                notifications.SOURCE,
+                selection,
+                _EVENTS,
+                _utc_now,
+                retain_backoff=True,
             )
+            failed_at = session.failed_at if session else None
 
             def attempt(limits, emit):  # type: ignore[no-untyped-def]
                 notifications.collect(
@@ -341,11 +346,14 @@ def _collect(args: argparse.Namespace, archive: ObservationArchive) -> int:
                 )
 
             def record_failure(kind: str, failures: int) -> None:
+                nonlocal failed_at
+                failed_at = _utc_now()
                 archive.record_connection_failure(
                     notifications.SOURCE,
-                    _utc_now(),
+                    failed_at,
                     kind,
                     _RECONNECT.hold(kind, failures, rng),
+                    failures=failures,
                 )
 
             reception = receive_with_reconnect(
@@ -356,7 +364,14 @@ def _collect(args: argparse.Namespace, archive: ObservationArchive) -> int:
                 emit=printer,
                 rng=rng,
                 sleep=time.sleep,
+                initial_failures=(
+                    session.failures
+                    if session and session.failure_kind == TRANSIENT
+                    else 0
+                ),
             )
+            if reception.stabilized and failed_at is not None:
+                archive.clear_connection_hold(notifications.SOURCE, failed_at)
             printer.summary()
             present = ", ".join("yes" if item else "no" for item in reception.resumed)
             print(
