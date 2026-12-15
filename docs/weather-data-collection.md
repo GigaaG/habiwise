@@ -59,8 +59,9 @@ downloading the national file.
 
 - It writes each notification to the local archive first and recognizes the
   same notification when it arrives again.
-- It waits one minute before fetching. KNMI often sends an update about 30
-  seconds after the original. Both can then be served by one request.
+- It waits one minute before fetching. In the maintainer's live sample, an
+  update followed the original about 30 seconds later. Both can then be served
+  by one request.
 - It combines adjacent ten-minute windows for one station into one request.
 - All KNMI requests from this archive share one request gate. It enforces a
   pause between requests and a longer pause after errors.
@@ -413,6 +414,26 @@ escapes provider text. Preview and status commands never connect. Station IDs
 and timestamps are public provider data. The archive contains no Home Profile
 or household data, but keep it private like any local archive.
 
+## Known limitations
+
+- Collection runs only while an explicit command runs. There is no service,
+  scheduler or automatic reconnect.
+- Events missed while not listening, or after the broker session expired, are
+  not recovered. Gap recovery is planned for Task 023C.
+- Source-wide failures count as work attempts. A provider outage or rate limit
+  lasting more than about two hours can make current work `incomplete` until a
+  later event for the same window arrives.
+- KNMI's event ID stability across redeliveries and the delay between an event
+  and EDR availability are unverified. Retry delays are defaults, not
+  measurements.
+- The request gate coordinates one archive file. `ingest-knmi`, other archives
+  and other applications using the same key are not coordinated.
+- One receiver run selects up to four stations and one parameter set.
+- An update that arrives after a cycle has passed its window costs an extra
+  request in a later cycle.
+- Maintainer live validation of this workflow is pending. Raspberry Pi
+  execution is unverified.
+
 ## Design decisions
 
 | Decision | Rejected alternative | Reason |
@@ -547,14 +568,33 @@ No eligible work.  Next work due 2026-12-15T15:15:30Z
 
 ### Deferred work and rate limiting
 
+A request that EDR answers with HTTP 429 and a `Retry-After` of 30 minutes:
+
 ```text
-Deferred by the shared KNMI request gate (rate-limited).  Source health rate-limited  Next request allowed 2026-12-15T16:05:30Z
+Provider requests 1
+Request  0-20000-0-06249  2026-12-15T15:00:00Z  priority current  result rate-limited  ticks retry 1
+No eligible work.  Next work due 2026-12-15T15:15:00Z
+```
+
+`event-status` then shows the gate:
+
+```text
+Shared KNMI request gate rate-limited  Source health rate-limited  Next request allowed 2026-12-15T15:35:00Z
+retry-wait   0-20000-0-06249  ff,ta  valid 2026-12-15T15:00:00Z  publication  priority current  attempts 1  last result rate-limited  due 2026-12-15T15:15:00Z
+```
+
+The failed request counted as one attempt. The next request happens at the
+later of the work's due time and the gate time, here 15:35. A cycle started
+earlier sends nothing. Once work is due but the gate is closed, it reports:
+
+```text
+Deferred by the shared KNMI request gate (rate-limited).  Source health rate-limited  Next request allowed 2026-12-15T15:35:00Z
 ```
 
 The decision names the gate rule from the
-[coordination table](#shared-request-coordination). Work stays pending and no
-attempt is counted. Run the cycle again after the time shown. Requests from
-`refresh-knmi` and `import-knmi` on the same archive see the same gate.
+[coordination table](#shared-request-coordination). A deferral does not count
+as an attempt. Requests from `refresh-knmi` and `import-knmi` on the same
+archive see the same gate.
 
 ### Stale or unavailable observations
 
@@ -634,7 +674,7 @@ uv @cli event-status
 # 6. Offline plan. Rerun after "Next work due" if everything is still coalescing.
 uv @cli process-knmi
 
-# 7. One explicit request.
+# 7. One explicit request, after the "Next work due" time from step 5 or 6.
 uv @cli process-knmi --execute --max-requests 1
 
 # 8. Observation validity and provenance.
@@ -685,6 +725,8 @@ What to check:
 - `event-status` in the new process shows the same events and work, the
   receiver session and the gate `eligible` with health `unknown`.
 - The plan names Berkhout, `ff,ta` and the tick range of the received events.
+  If it shows only `coalescing` work, wait until `Next work due` has passed,
+  then preview again before executing.
 - The execution prints `Provider requests 1` and a `Request` line with
   `result stored`. The query shows rows valid on the ten-minute grid matching
   the event validity, with the KNMI collection as source and the retrieval time
@@ -805,6 +847,7 @@ stateDiagram-v2
     in_progress --> incomplete: fifth unsuccessful attempt
     in_progress --> coalescing: updated during request
     retry_wait --> eligible: retry due
+    retry_wait --> coalescing: new event resets attempts
     completed --> coalescing: later event reactivates
     incomplete --> coalescing: later event reactivates
     completed --> [*]: pruned after retention
@@ -882,7 +925,7 @@ Everything else is a Habiwise engineering default, not a measurement.
 
 | Setting | Value | Rationale |
 | --- | --- | --- |
-| Coalescing window | 60 s from the first event | Covers the update seen about 30 s after creation |
+| Coalescing window | 60 s from the first event | Covers the update seen about 30 s after creation in one live sample |
 | Reporting grid | 10 min | Dataset interval |
 | Ticks per request | Up to 72 (12 h) | Existing historical request size |
 | Source request spacing | 10 s | Well below the hourly quota |
@@ -899,7 +942,7 @@ Everything else is a Habiwise engineering default, not a measurement.
 | Retention | 8 days | Seven-day correction window plus the 24 h session horizon |
 | Retained events | 10,000 | Bounded storage |
 | Pending work | 5,000 | Bounded planning and backpressure |
-| Prune batch | 1,000 records per cycle | Short transactions |
+| Prune batch | 1,000 events and 1,000 finished work items per cycle | Short transactions |
 | MQTT session | Clean start off, 86,400 s expiry, QoS 1, manual acknowledgement | Durable receipt |
 | MQTT flow | 1 unacknowledged delivery, 9 KiB packet, 8 KiB payload | Bounded memory |
 | Receive session | 1–1,800 s, 1–100 deliveries; default 1,800 s and 3 | Explicit sampling |
@@ -914,7 +957,8 @@ estimates.
 
 | Measurement | Result |
 | --- | --- |
-| Streaming day: 311 events (created, update after 30 s, late update of the previous file every sixth tick) | 576 requests, one per tick and station, instead of 1,244 for one per event and station |
+| Streaming day, late update of the previous file arriving 1 s before the next created event, as in the live sample | 576 requests for 311 events: one per tick and station, against 1,244 for one per event and station |
+| Same day, late update arriving 40 s after the created event | 668 requests: the 23 late updates are not yet due at the cycle and cost one extra request per station in the next cycle |
 | Receipt of a new event | Median 10.1 ms, p95 12.8 ms, mostly the commit to disk |
 | Duplicate receipt | Median 9.4 ms |
 | Storage of event and work rows | About 2.4 KB per event with four stations |
@@ -929,5 +973,5 @@ index for merges. The backlog check at receipt and claims scan the partial
 pending index, which the 5,000 limit bounds. Status scans retained events and
 work, bounded by retention and the event limit. Archive ingestion and query
 benchmarks at 10,000 and 100,000 observations showed no difference beyond
-run-to-run noise compared with the starting commit. The empty archive grew by
-36 KB for the new tables.
+run-to-run noise compared with the starting commit. The new tables and indexes
+add a constant 36,864 bytes to the archive file.

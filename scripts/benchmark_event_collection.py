@@ -224,17 +224,21 @@ def collection(directory: Path, days: int, updates: int) -> dict[str, object]:
     }
 
 
-def streaming(directory: Path, days: int) -> dict[str, object]:
-    """Process each tick after its coalescing deadline, as an explicit loop would.
+def streaming(directory: Path, days: int, late: timedelta) -> dict[str, object]:
+    """Run one cycle per tick after the coalescing deadline, as an explicit loop would.
 
     Per tick a created event arrives, followed 30 seconds later by an update of
-    the same file, matching the spacing seen live. Every sixth tick also gets a
-    late update of the previous file.
+    the same file, as in the maintainer's live sample. Every sixth tick also gets
+    an update of the previous file, offset by `late` from the created event.
     """
-    archive = ObservationArchive(directory / "streaming.sqlite3")
+    archive = ObservationArchive(
+        directory / f"streaming-{late.total_seconds():+.0f}.sqlite3"
+    )
     archive.initialize()
     clock = Clock(START)
-    events = requests = single = ticks = 0
+    events = requests = ticks = 0
+    per_cycle: list[int] = []
+    left: list[int] = []
 
     def receive(kind: str, valid: datetime, at: datetime) -> None:
         nonlocal events
@@ -254,10 +258,14 @@ def streaming(directory: Path, days: int) -> dict[str, object]:
     for tick in range(days * 24 * 6):
         valid = START + (tick + 1) * STEP
         created = valid + timedelta(minutes=3)
-        receive("created", valid, created)
-        receive("updated", valid, created + timedelta(seconds=30))
+        arrivals = [
+            ("created", valid, created),
+            ("updated", valid, created + timedelta(seconds=30)),
+        ]
         if tick and tick % 6 == 0:
-            receive("updated", valid - STEP, created + timedelta(seconds=40))
+            arrivals.append(("updated", valid - STEP, created + late))
+        for kind, window, at in sorted(arrivals, key=lambda arrival: arrival[2]):
+            receive(kind, window, at)
         clock.now = created + POLICY.coalesce + timedelta(seconds=1)
         result = run_cycle(
             archive,
@@ -267,20 +275,24 @@ def streaming(directory: Path, days: int) -> dict[str, object]:
             lambda claim: acquisition(claim, clock()),
             clock=clock,
             sleep=clock.sleep,
-            budget=len(STATIONS),
+            budget=10,
         )
         requests += result.requests
-        single += result.requests == len(STATIONS)
+        per_cycle.append(result.requests)
+        left.append(len(archive.pending_work(POLICY.max_pending_work)))
         ticks += 1
     status = archive.collection_summary(knmi_refresh.SOURCE, clock(), POLICY)
     return {
+        "late_update_offset_s": late.total_seconds(),
         "ticks": ticks,
         "events": events,
         "stations": len(STATIONS),
         "requests": requests,
         "requests_one_per_event_and_station": events * len(STATIONS),
         "requests_per_tick_and_station": requests / (ticks * len(STATIONS)),
-        "ticks_with_one_request_per_station": single,
+        "max_requests_per_cycle": max(per_cycle),
+        "cycles_by_requests": {n: per_cycle.count(n) for n in sorted(set(per_cycle))},
+        "max_pending_after_cycle": max(left),
         "work_after": status.work,
     }
 
@@ -383,7 +395,8 @@ def main() -> None:
     )
     with TemporaryDirectory(prefix="habiwise-event-benchmark-") as temporary:
         directory = Path(temporary)
-        print(json.dumps(streaming(directory, args.days)), flush=True)
+        for late in (timedelta(seconds=-1), timedelta(seconds=40)):
+            print(json.dumps(streaming(directory, args.days, late)), flush=True)
         print(json.dumps(collection(directory, args.days, args.updates)), flush=True)
         print(
             json.dumps(backlog(directory, args.backlog_days, args.repeats)), flush=True
