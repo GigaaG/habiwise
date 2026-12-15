@@ -2,7 +2,8 @@
 
 import sqlite3
 from collections.abc import Iterator
-from dataclasses import replace
+from contextlib import contextmanager
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -10,7 +11,12 @@ import pytest
 
 from habiwise import observation_archive
 from habiwise.home import Coordinates
-from habiwise.observation_archive import ArchiveError, ObservationArchive
+from habiwise.observation_archive import (
+    ArchivedObservation,
+    ArchivedStationMetadata,
+    ArchiveError,
+    ObservationArchive,
+)
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
     MeasurementInterval,
@@ -74,6 +80,58 @@ def test_initialize_reopen_and_reject_newer_schema(
     with sqlite3.connect(archive.path) as connection:
         assert connection.execute("PRAGMA user_version").fetchone() == (2,)
         assert connection.execute("SELECT COUNT(*) FROM stations").fetchone() == (1,)
+
+
+def test_lightweight_stats_match_full_counts_without_reading_revision_content(
+    archive: ObservationArchive, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def check_counts() -> None:
+        full = archive.stats()
+        with monkeypatch.context() as patch:
+            connect = archive._connect
+
+            def authorize(
+                action: int,
+                table: str | None,
+                column: str | None,
+                database: str | None,
+                source: str | None,
+            ) -> int:
+                if (
+                    action == sqlite3.SQLITE_READ
+                    and table == "observation_retrievals"
+                    and column == "content_id"
+                ):
+                    return sqlite3.SQLITE_DENY
+                return sqlite3.SQLITE_OK
+
+            @contextmanager
+            def guarded_connect() -> Iterator[sqlite3.Connection]:
+                with connect() as db:
+                    db.set_authorizer(authorize)
+                    yield db
+
+            patch.setattr(archive, "_connect", guarded_connect)
+            with pytest.raises(ArchiveError):
+                archive.stats()
+            counts = archive.lightweight_stats()
+
+        expected = asdict(full)
+        del expected["observation_revisions"]
+        assert asdict(counts) == expected
+
+    check_counts()
+    restored = replace(READING, retrieved_at=LAST)
+    revised = replace(READING, value=1, retrieved_at=LATER)
+    archive.ingest([STATION], [restored, READING, READING], station_retrieved_at=FIRST)
+    archive.ingest([], [revised, revised])
+    full = archive.stats()
+    assert (
+        full.observations,
+        full.observation_revisions,
+        full.observation_retrievals,
+    ) == (1, 3, 3)
+    check_counts()
 
 
 def test_full_domain_round_trip(archive: ObservationArchive) -> None:
@@ -266,6 +324,114 @@ def test_provider_identity_range_order_and_pagination(
         archive.query_observations(STATION.identity, start=VALID, end=VALID)
     with pytest.raises(ArchiveError, match="timezone-aware"):
         archive.query_observations(STATION.identity, as_of=FIRST.replace(tzinfo=None))
+
+
+@pytest.mark.parametrize("history", [False, True])
+def test_pages_preserve_revision_boundaries_and_historical_eligibility(
+    archive: ObservationArchive, history: bool
+) -> None:
+    repeated = replace(READING, retrieved_at=FIRST + timedelta(minutes=1))
+    changed = replace(
+        READING,
+        retrieved_at=LATER,
+        quality=ObservationQuality.PROVISIONAL,
+        provider_quality_flags=(("flag", True),),
+    )
+    restored = replace(READING, retrieved_at=LAST)
+    missing = replace(
+        restored,
+        variable=WeatherVariable.RELATIVE_HUMIDITY,
+        value=None,
+        quality=ObservationQuality.MISSING,
+    )
+    short = replace(
+        READING, interval=MeasurementInterval(duration=timedelta(minutes=1))
+    )
+    long = replace(READING, interval=MeasurementInterval(duration=timedelta(minutes=5)))
+    instant = replace(READING, aggregation=ObservationAggregation.INSTANT)
+    updated = replace(STATION, display_name="Later fictional snapshot")
+    backfilled = replace(STATION, display_name="Backfilled fictional snapshot")
+    other = replace(
+        STATION, identity=StationIdentity("another", STATION.identity.station_id)
+    )
+    end = VALID + timedelta(minutes=1)
+    archive.ingest(
+        [STATION, other],
+        [
+            READING,
+            repeated,
+            short,
+            long,
+            instant,
+            replace(READING, valid_at=end),
+            replace(READING, valid_at=VALID - timedelta(minutes=1)),
+            replace(READING, station=other.identity),
+        ],
+        station_retrieved_at=FIRST,
+    )
+    archive.ingest([updated], [restored, missing], station_retrieved_at=LAST)
+    archive.ingest([], [changed])
+    archive.ingest([backfilled], [changed, restored], station_retrieved_at=LATER)
+
+    initial = ArchivedStationMetadata(STATION, FIRST)
+    final = ArchivedStationMetadata(updated, LAST)
+    tied = [
+        ArchivedObservation(item, FIRST, initial) for item in (instant, long, short)
+    ]
+    first_a = ArchivedObservation(READING, FIRST, initial)
+    extended_a = ArchivedObservation(repeated, FIRST, initial)
+    run_b = ArchivedObservation(changed, LATER, initial)
+    last_a = ArchivedObservation(restored, LAST, final)
+    missing_row = ArchivedObservation(missing, LAST, final)
+    for cutoff, expected in (
+        (FIRST - timedelta(microseconds=1), []),
+        (FIRST, [*tied, first_a]),
+        (FIRST + timedelta(minutes=2), [*tied, extended_a]),
+        (LATER, [*tied, extended_a, run_b] if history else [*tied, run_b]),
+        (
+            LAST - timedelta(microseconds=1),
+            [*tied, extended_a, run_b] if history else [*tied, run_b],
+        ),
+        (
+            LAST,
+            [missing_row, *tied, extended_a, run_b, last_a]
+            if history
+            else [missing_row, *tied, last_a],
+        ),
+        (
+            None,
+            [missing_row, *tied, extended_a, run_b, last_a]
+            if history
+            else [missing_row, *tied, last_a],
+        ),
+    ):
+        for variable in (None, WeatherVariable.TEMPERATURE):
+            matching = [
+                row
+                for row in expected
+                if variable is None or row.observation.variable is variable
+            ]
+            for offset in range(len(matching) + 2):
+                assert (
+                    archive.query_observations(
+                        STATION.identity,
+                        variable=variable,
+                        start=VALID,
+                        end=end,
+                        history=history,
+                        as_of=cutoff,
+                        limit=2,
+                        offset=offset,
+                    )
+                    == matching[offset : offset + 2]
+                )
+
+    assert (
+        archive.query_observations(
+            STATION.identity, start=end + timedelta(minutes=1), history=history, limit=1
+        )
+        == []
+    )
 
 
 def test_measurement_semantics_are_distinct_logical_observations(
