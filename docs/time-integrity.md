@@ -179,8 +179,10 @@ the behavior matrix.
 | Prune (retention) | allowed | allowed | refused | refused |
 
 The matrix printed by `time-status` is generated from the same policy that
-enforces it. A host that gives no evidence (`unknown`) behaves exactly as before
-this feature, so a platform without a probe is not locked out. A host that
+enforces it. A host that gives no evidence (`unknown`) keeps its previous
+permissions, so a platform without a probe is not locked out. The anomaly
+checks still apply to it, including the seven-day forward-step check
+([section 12](#12-platforms-validation-and-limits)). A host that
 positively reports an unsynchronized clock may still receive and queue events,
 which preserves what the broker delivers, but does not make requests or delete
 history.

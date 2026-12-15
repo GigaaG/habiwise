@@ -645,3 +645,72 @@ def test_a_provider_hold_survives_a_clock_jump_and_a_confirmation(
             == 3
         )
     assert providers["edr"].call_count == 0 and state(database) == held
+
+
+# The unrelated-test fixture replaces the guard factory, so these tests restore
+# the production factory to prove it never writes or creates an archive file.
+@pytest.fixture
+def production_guard() -> None:
+    _time_cli.use_guard_factory(_time_cli.default_guard)
+
+
+def _files(directory: Path) -> list[tuple[str, str]]:
+    return sorted(
+        (path.name, hashlib.sha256(path.read_bytes()).hexdigest())
+        for path in directory.iterdir()
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["time-status"],
+        ["recover-knmi", *SELECTION],
+        ["collect-knmi", *SELECTION],
+        ["process-knmi"],
+    ],
+)
+def test_the_production_guard_creates_no_archive_for_reads_and_previews(
+    tmp_path: Path, production_guard: None, command: list[str]
+) -> None:
+    database = tmp_path / "absent.sqlite3"
+
+    assert observation_archive_cli.main(["--database", str(database), *command]) == 0
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["time-status"],
+        ["recover-knmi", *SELECTION],
+        ["collect-knmi", *SELECTION],
+        ["process-knmi"],
+        ["event-status"],
+    ],
+)
+def test_the_production_guard_leaves_a_valid_archive_byte_identical(
+    tmp_path: Path, production_guard: None, command: list[str]
+) -> None:
+    database = tmp_path / "archive.sqlite3"
+    ObservationArchive(database).initialize()
+    before = _files(tmp_path)
+
+    assert observation_archive_cli.main(["--database", str(database), *command]) == 0
+    assert _files(tmp_path) == before
+
+
+def test_the_production_guard_rejects_an_incompatible_archive_unchanged(
+    tmp_path: Path, production_guard: None
+) -> None:
+    database = tmp_path / "newer.sqlite3"
+    with closing(sqlite3.connect(database)) as db:
+        db.execute("CREATE TABLE other (value)")
+        db.execute("PRAGMA user_version = 7")
+        db.commit()
+    before = _files(tmp_path)
+
+    status = observation_archive_cli.main(["--database", str(database), "process-knmi"])
+
+    assert status == 1
+    assert _files(tmp_path) == before

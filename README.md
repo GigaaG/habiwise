@@ -93,8 +93,11 @@ reasoning and uncertainty, and energy and comfort timing. See the
 | Capability | Status |
 | --- | --- |
 | Station catalogue, nine Berkhout parameters, WOW snapshot (1,282 stations) | Verified live by the maintainer on Windows, 2026-12-14 |
+| Combined KNMI EDR and WOW station discovery | Verified live on Windows at the pre-hardening baseline |
+| KNMI notification sample | Both event types received on Windows; filename validity matched the source file and EDR |
 | Local archive (KNMI and WOW), historical KNMI import, bounded refresh | Verified live on Windows; the original archive on 2026-12-14 |
-| KNMI notification sample, event collection and gap recovery | Verified live on Windows with one station: two broker sessions, two genuine events, three EDR requests |
+| KNMI event collection and gap recovery | Verified live on Windows with one station: two broker sessions, two genuine events, three EDR requests |
+| Reconnect backoff and session-loss reconciliation in `collect-knmi` | Offline tests only |
 | Time integrity, group confirmation, credential protection, one message limit | Offline tests only. Awaiting independent review |
 | Broker redelivery, expired-session recovery, provider rate limits, Raspberry Pi operation | Not verified |
 
