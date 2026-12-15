@@ -139,6 +139,7 @@ class StationObservations:
     observations: tuple[WeatherObservation, ...]
     unavailable_parameters: tuple[str, ...]
     reported_times: int = 0
+    reported: tuple[datetime, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -573,7 +574,13 @@ def _series(
         for name, definition, values in series
     )
     return StationObservations(
-        station, coordinates, retrieved_at, observations, unavailable, len(times)
+        station,
+        coordinates,
+        retrieved_at,
+        observations,
+        unavailable,
+        len(times),
+        tuple(sorted(times)),
     )
 
 
@@ -644,6 +651,32 @@ def fetch_history(
     if end - start > HISTORY_WINDOW:
         raise KnmiConfigurationError("Choose at most 12 hours per historical request.")
     return _fetch_series(station_id, names, start, end - HISTORY_STEP, historical=True)
+
+
+def fetch_ticks(
+    station_id: str, first: datetime, last: datetime, *, parameters: Sequence[str]
+) -> StationObservations:
+    """Read a closed range of published reporting ticks in one location query.
+
+    Unlike a historical [start, end) chunk, the newest tick may be the latest
+    validity, whose exclusive end would still lie in the future.
+    """
+    names = validate_selection(station_id, parameters)
+    diagnostic = "Use published KNMI reporting ticks within one 12-hour request."
+    if first.utcoffset() is None or last.utcoffset() is None:
+        raise KnmiConfigurationError(diagnostic)
+    try:
+        first, last = first.astimezone(UTC), last.astimezone(UTC)
+    except OverflowError:
+        raise KnmiConfigurationError(diagnostic) from None
+    if (
+        not HISTORY_START <= first <= last <= _utc_now()
+        or last - first >= HISTORY_WINDOW
+        or (first - HISTORY_START) % HISTORY_STEP
+        or (last - HISTORY_START) % HISTORY_STEP
+    ):
+        raise KnmiConfigurationError(diagnostic)
+    return _fetch_series(station_id, names, first, last, historical=True)
 
 
 def _check_complete_coverage(document: dict[str, object], count: int) -> None:

@@ -12,6 +12,7 @@ from typing import TypedDict, cast
 from habiwise.home import Coordinates
 from habiwise.provider_refresh import (
     Acquisition,
+    GateStatus,
     LocalReading,
     RefreshCompletion,
     RefreshPolicy,
@@ -19,6 +20,8 @@ from habiwise.provider_refresh import (
     RefreshState,
     RefreshStatus,
     RefreshWriteError,
+    SourceGate,
+    gate_status,
     plan,
 )
 from habiwise.weather import WeatherVariable
@@ -666,19 +669,7 @@ class ObservationArchive:
             status = plan(scope, state, now, policy)
             if status.decision != "eligible":
                 return status
-            db.execute(
-                """
-                INSERT INTO refresh_sources VALUES (?, ?, ?, ?, 'unknown', 0)
-                ON CONFLICT (source) DO UPDATE SET attempted_at = excluded.attempted_at,
-                    next_attempt = excluded.next_attempt, reserved_until = excluded.reserved_until
-                """,
-                (
-                    scope.source,
-                    _timestamp(now),
-                    _timestamp(now + policy.request_spacing),
-                    _timestamp(now + policy.reservation_time),
-                ),
-            )
+            _claim_source(db, scope.source, now, policy)
             db.execute(
                 """
                 INSERT INTO refresh_scopes VALUES (?, ?, ?, ?, NULL, 'pending', NULL, 0)
@@ -716,27 +707,32 @@ class ObservationArchive:
                         _timestamp(attempted_at),
                     ),
                 )
-                source_update = db.execute(
-                    """
-                    UPDATE refresh_sources SET reserved_until = NULL, health = ?,
-                        next_attempt = MAX(next_attempt, COALESCE(?, next_attempt)),
-                        failures = CASE WHEN ? IS NULL THEN 0 ELSE failures + 1 END
-                    WHERE source = ? AND attempted_at = ? AND reserved_until IS NOT NULL
-                    """,
-                    (
-                        completion.source_health,
-                        _optional_timestamp_key(completion.next_source_attempt),
-                        _optional_timestamp_key(completion.next_source_attempt),
-                        scope.source,
-                        _timestamp(attempted_at),
-                    ),
-                )
-                if scope_update.rowcount != 1 or source_update.rowcount != 1:
+                if scope_update.rowcount != 1:
                     raise ArchiveError("The refresh reservation was superseded.")
+                _release_source(db, scope.source, attempted_at, completion)
                 if acquisition is not None and acquisition.observations:
                     _record_refresh_observations(db, scope, acquisition)
         except ArchiveError as error:
             raise RefreshWriteError(str(error)) from None
+
+    def source_gate(self, source: str, now: datetime) -> GateStatus:
+        """Read the shared request gate for a source without claiming it."""
+        with self._connect() as db:
+            return gate_status(_source_gate(db, source), now)
+
+    def reserve_source(
+        self, source: str, now: datetime, policy: RefreshPolicy
+    ) -> GateStatus:
+        """Claim the shared source gate for a request outside refresh scope state."""
+        with self._connect(write=True) as db:
+            return _claim_source(db, source, now, policy)
+
+    def release_source(
+        self, source: str, attempted_at: datetime, completion: RefreshCompletion
+    ) -> None:
+        """Record a request outcome for a source claim, fenced by its attempt time."""
+        with self._connect(write=True) as db:
+            _release_source(db, source, attempted_at, completion)
 
     def ingest(
         self,
@@ -837,103 +833,30 @@ class ObservationArchive:
         imported_at: datetime | None = None,
         metadata: ArchivedStationMetadata | None = None,
         refresh: bool = False,
+        source_claim: tuple[str, datetime] | None = None,
     ) -> IngestionStats | None:
-        """Commit a successful historical response and its checkpoint together."""
-        if fingerprint is not None and (
-            len(fingerprint) != 64
-            or any(char not in "0123456789abcdef" for char in fingerprint)
-        ):
-            raise ArchiveError(
-                "Use a lowercase SHA-256 fingerprint for a source artifact."
-            )
-        scope = _scope_values(chunk)
-        acquired = _timestamp(acquired_at) if acquired_at is not None else None
-        published = _timestamp(published_at) if published_at is not None else None
+        """Commit a successful historical response and its checkpoint together.
+
+        A source claim releases the shared request gate in the same transaction.
+        """
         with self._connect(write=True) as db:
-            completed = f"SELECT 1 FROM historical_imports WHERE {_IMPORT_SCOPE}"
-            if not refresh and db.execute(completed + " LIMIT 1", scope).fetchone():
-                return None
-            if (
-                fingerprint is not None
-                and db.execute(
-                    completed + " AND fingerprint = ? LIMIT 1", (*scope, fingerprint)
-                ).fetchone()
-            ):
-                return None
-            imported = _timestamp(imported_at or datetime.now(UTC))
-            if acquired is not None and acquired > imported:
-                raise ArchiveError("The historical acquisition time is after import.")
-            station_time = None
-            stations_updated = metadata_versions = 0
-            if metadata is None:
-                station_inserted = _ensure_station(db, chunk.station)
-            else:
-                station_time = _timestamp(metadata.retrieved_at)
-                if (
-                    metadata.station.identity != chunk.station
-                    or station_time > imported
-                ):
-                    raise ArchiveError(
-                        "Station metadata is outside the historical import scope."
-                    )
-                station_inserted, stations_updated, metadata_versions = _record_station(
-                    db, metadata.station, station_time
-                )
-            station_key = _station_key(db, chunk.station)
-            assert station_key is not None
-            import_id = _register_import(
-                db, station_key, chunk, fingerprint, acquired, published, imported
-            )
-            inserted_observations = revisions = unchanged = retrievals = 0
-            artifact = (
-                (chunk.source, fingerprint, chunk.dataset_version)
-                if fingerprint is not None
-                else None
-            )
-            for observation in observations:
-                valid = _timestamp(observation.valid_at)
-                if (
-                    observation.station != chunk.station
-                    or not chunk.start <= observation.valid_at < chunk.end
-                ):
-                    raise ArchiveError(
-                        "An observation is outside the historical import scope."
-                    )
-                retrieved = (
-                    _timestamp(observation.retrieved_at)
-                    if observation.retrieved_at is not None
-                    else None
-                )
-                if retrieved != acquired or valid > (acquired or imported):
-                    raise ArchiveError(
-                        "An observation has an inconsistent historical acquisition time."
-                    )
-                inserted, added, recorded = _record_observation(
+            if source_claim is not None:
+                _release_source(
                     db,
-                    station_key,
-                    observation,
-                    imported,
-                    import_id=import_id,
-                    station_time=station_time,
-                    artifact=artifact,
+                    *source_claim,
+                    RefreshCompletion("stored", "ok", response_at=acquired_at),
                 )
-                inserted_observations += inserted
-                revisions += added
-                unchanged += added == 0
-                retrievals += recorded
-            db.execute(
-                "UPDATE historical_imports SET observation_count = ? WHERE id = ?",
-                (retrievals, import_id),
+            return _import_chunk(
+                db,
+                chunk,
+                observations,
+                acquired_at=acquired_at,
+                published_at=published_at,
+                fingerprint=fingerprint,
+                imported_at=imported_at,
+                metadata=metadata,
+                refresh=refresh,
             )
-        return IngestionStats(
-            int(station_inserted),
-            stations_updated,
-            metadata_versions,
-            inserted_observations,
-            revisions,
-            unchanged,
-            retrievals,
-        )
 
     def import_source_artifact(
         self,
@@ -1245,6 +1168,69 @@ def _refresh_state(
         if source
         else None,
     )
+
+
+def _source_gate(db: sqlite3.Connection, source: str) -> SourceGate:
+    row = db.execute(
+        "SELECT * FROM refresh_sources WHERE source = ?", (source,)
+    ).fetchone()
+    if row is None:
+        return SourceGate()
+    return SourceGate(
+        datetime.fromisoformat(row["attempted_at"]),
+        datetime.fromisoformat(row["next_attempt"]),
+        _optional_timestamp(row["reserved_until"]),
+        row["health"],
+        row["failures"],
+    )
+
+
+def _claim_source(
+    db: sqlite3.Connection, source: str, now: datetime, policy: RefreshPolicy
+) -> GateStatus:
+    """Claim the shared gate when eligible: spacing, Retry-After, backoff and fencing."""
+    status = gate_status(_source_gate(db, source), now)
+    if status.decision != "eligible":
+        return status
+    db.execute(
+        """
+        INSERT INTO refresh_sources VALUES (?, ?, ?, ?, 'unknown', 0)
+        ON CONFLICT (source) DO UPDATE SET attempted_at = excluded.attempted_at,
+            next_attempt = excluded.next_attempt, reserved_until = excluded.reserved_until
+        """,
+        (
+            source,
+            _timestamp(now),
+            _timestamp(now + policy.request_spacing),
+            _timestamp(now + policy.reservation_time),
+        ),
+    )
+    return replace(status, decision="reserved", attempted_at=now)
+
+
+def _release_source(
+    db: sqlite3.Connection,
+    source: str,
+    attempted_at: datetime,
+    completion: RefreshCompletion,
+) -> None:
+    update = db.execute(
+        """
+        UPDATE refresh_sources SET reserved_until = NULL, health = ?,
+            next_attempt = MAX(next_attempt, COALESCE(?, next_attempt)),
+            failures = CASE WHEN ? IS NULL THEN 0 ELSE failures + 1 END
+        WHERE source = ? AND attempted_at = ? AND reserved_until IS NOT NULL
+        """,
+        (
+            completion.source_health,
+            _optional_timestamp_key(completion.next_source_attempt),
+            _optional_timestamp_key(completion.next_source_attempt),
+            source,
+            _timestamp(attempted_at),
+        ),
+    )
+    if update.rowcount != 1:
+        raise ArchiveError("The request reservation was superseded.")
 
 
 def _record_refresh_observations(
@@ -1565,6 +1551,107 @@ def _record_observation(
     if following_id is not None:
         added += int(content_id != following_id) - int(previous_id != following_id)
     return inserted, added, True
+
+
+def _import_chunk(
+    db: sqlite3.Connection,
+    chunk: HistoricalChunk,
+    observations: Iterable[WeatherObservation],
+    *,
+    acquired_at: datetime | None,
+    published_at: datetime | None,
+    fingerprint: str | None,
+    imported_at: datetime | None,
+    metadata: ArchivedStationMetadata | None,
+    refresh: bool,
+) -> IngestionStats | None:
+    if fingerprint is not None and (
+        len(fingerprint) != 64
+        or any(char not in "0123456789abcdef" for char in fingerprint)
+    ):
+        raise ArchiveError("Use a lowercase SHA-256 fingerprint for a source artifact.")
+    scope = _scope_values(chunk)
+    acquired = _timestamp(acquired_at) if acquired_at is not None else None
+    published = _timestamp(published_at) if published_at is not None else None
+    completed = f"SELECT 1 FROM historical_imports WHERE {_IMPORT_SCOPE}"
+    if not refresh and db.execute(completed + " LIMIT 1", scope).fetchone():
+        return None
+    if (
+        fingerprint is not None
+        and db.execute(
+            completed + " AND fingerprint = ? LIMIT 1", (*scope, fingerprint)
+        ).fetchone()
+    ):
+        return None
+    imported = _timestamp(imported_at or datetime.now(UTC))
+    if acquired is not None and acquired > imported:
+        raise ArchiveError("The historical acquisition time is after import.")
+    station_time = None
+    stations_updated = metadata_versions = 0
+    if metadata is None:
+        station_inserted = _ensure_station(db, chunk.station)
+    else:
+        station_time = _timestamp(metadata.retrieved_at)
+        if metadata.station.identity != chunk.station or station_time > imported:
+            raise ArchiveError(
+                "Station metadata is outside the historical import scope."
+            )
+        station_inserted, stations_updated, metadata_versions = _record_station(
+            db, metadata.station, station_time
+        )
+    station_key = _station_key(db, chunk.station)
+    assert station_key is not None
+    import_id = _register_import(
+        db, station_key, chunk, fingerprint, acquired, published, imported
+    )
+    inserted_observations = revisions = unchanged = retrievals = 0
+    artifact = (
+        (chunk.source, fingerprint, chunk.dataset_version)
+        if fingerprint is not None
+        else None
+    )
+    for observation in observations:
+        valid = _timestamp(observation.valid_at)
+        if (
+            observation.station != chunk.station
+            or not chunk.start <= observation.valid_at < chunk.end
+        ):
+            raise ArchiveError("An observation is outside the historical import scope.")
+        retrieved = (
+            _timestamp(observation.retrieved_at)
+            if observation.retrieved_at is not None
+            else None
+        )
+        if retrieved != acquired or valid > (acquired or imported):
+            raise ArchiveError(
+                "An observation has an inconsistent historical acquisition time."
+            )
+        inserted, added, recorded = _record_observation(
+            db,
+            station_key,
+            observation,
+            imported,
+            import_id=import_id,
+            station_time=station_time,
+            artifact=artifact,
+        )
+        inserted_observations += inserted
+        revisions += added
+        unchanged += added == 0
+        retrievals += recorded
+    db.execute(
+        "UPDATE historical_imports SET observation_count = ? WHERE id = ?",
+        (retrievals, import_id),
+    )
+    return IngestionStats(
+        int(station_inserted),
+        stations_updated,
+        metadata_versions,
+        inserted_observations,
+        revisions,
+        unchanged,
+        retrievals,
+    )
 
 
 def _register_import(

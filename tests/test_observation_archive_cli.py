@@ -270,7 +270,14 @@ def test_historical_preview_budget_failure_resume_and_refresh(
     cut = first + timedelta(hours=12)
     end = cut + timedelta(minutes=10)
     monkeypatch.setattr(knmi_edr, "_utc_now", lambda: NOW)
-    sleep = Mock()
+    clock = [NOW]
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        clock[0] += timedelta(seconds=seconds)
+
+    monkeypatch.setattr(observation_archive_cli, "_utc_now", lambda: clock[0])
     monkeypatch.setattr(time, "sleep", sleep)
     reading = WeatherObservation(
         STATION.identity, WeatherVariable.TEMPERATURE, 0, cut, NOW
@@ -307,7 +314,8 @@ def test_historical_preview_budget_failure_resume_and_refresh(
     assert not path.exists()
     monkeypatch.setenv(knmi_edr.API_KEY_ENV, "fictional-key")
     assert observation_archive_cli.main([*command, "--execute"]) == 1
-    sleep.assert_called_once_with(4.0)
+    # The second request waits once for the shared ten-second source spacing.
+    assert waits == [10.0]
     output = capsys.readouterr()
     assert "Retry after 9 seconds." in output.err
     assert "private" not in output.out + output.err

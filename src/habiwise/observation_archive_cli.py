@@ -4,6 +4,7 @@ import argparse
 import sys
 import time
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,7 +33,6 @@ _DEFAULT_REQUEST_BUDGET = 25
 _MAX_REQUEST_BUDGET = 100
 _MAX_PLANNED_REQUESTS = 2_000
 _MAX_HISTORICAL_STATIONS = 16
-_REQUEST_DELAY = 4.0
 
 
 def _page_options(parser: argparse.ArgumentParser) -> None:
@@ -382,10 +382,17 @@ def _import_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
     knmi_edr.configured_api_key()
     archive.initialize()
     attempted = processed = skipped = inserted = revisions = receipts = 0
+    deferred: provider_refresh.GateStatus | None = None
+    source, policy = knmi_refresh.SOURCE, knmi_refresh.POLICY
     try:
         for chunk in pending[: args.max_requests]:
-            if attempted:
-                time.sleep(_REQUEST_DELAY)
+            claim = provider_refresh.reserve_source(
+                archive, source, policy, clock=_utc_now, sleep=time.sleep
+            )
+            if not claim.reserved or claim.attempted_at is None:
+                deferred = claim
+                break
+            claimed_at = claim.attempted_at
             attempted += 1
             print(
                 safe_label(
@@ -402,13 +409,44 @@ def _import_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
                 )
             except knmi_edr.KnmiConfigurationError:
                 attempted -= 1
+                archive.release_source(
+                    source,
+                    claimed_at,
+                    provider_refresh.RefreshCompletion(
+                        "not-requested", claim.gate.health
+                    ),
+                )
                 raise
-            stats = archive.import_chunk(
-                chunk,
-                result.observations,
-                acquired_at=result.retrieved_at,
-                refresh=args.refresh,
-            )
+            except knmi_edr.KnmiProviderError as error:
+                failure = knmi_refresh.provider_failure(error)
+                archive.release_source(
+                    source,
+                    claimed_at,
+                    provider_refresh.source_failure(
+                        failure, claim.gate.failures, _utc_now(), policy
+                    )
+                    if failure.source_wide
+                    else provider_refresh.RefreshCompletion(failure.reason, "failed"),
+                )
+                raise
+            try:
+                stats = archive.import_chunk(
+                    chunk,
+                    result.observations,
+                    acquired_at=result.retrieved_at,
+                    refresh=args.refresh,
+                    source_claim=(source, claimed_at),
+                )
+            except ArchiveError:
+                with suppress(ArchiveError):
+                    archive.release_source(
+                        source,
+                        claimed_at,
+                        provider_refresh.RefreshCompletion(
+                            "archive-error", "ok", response_at=result.retrieved_at
+                        ),
+                    )
+                raise
             if stats is None:
                 skipped += 1
                 print("Another import already processed this chunk.")
@@ -429,6 +467,11 @@ def _import_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
         )
         print(
             f"New observations {inserted}  New revisions {revisions}  New receipts {receipts}"
+        )
+    if deferred is not None:
+        print(
+            f"Deferred by the shared KNMI request gate ({deferred.decision}). "
+            f"Next request allowed {_show_time(deferred.opens_at)}. Rerun to resume."
         )
     return 0
 

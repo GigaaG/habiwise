@@ -60,6 +60,96 @@ class RefreshState:
     source_failures: int = 0
     reserved_until: datetime | None = None
 
+    @property
+    def gate(self) -> "SourceGate":
+        return SourceGate(
+            self.source_attempt,
+            self.source_next,
+            self.reserved_until,
+            self.source_health,
+            self.source_failures,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SourceGate:
+    """Persistent request coordination shared by every managed source caller."""
+
+    attempted_at: datetime | None = None
+    next_attempt: datetime | None = None
+    reserved_until: datetime | None = None
+    health: str = "unknown"
+    failures: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class GateStatus:
+    decision: str
+    opens_at: datetime | None
+    health: str
+    gate: SourceGate
+    attempted_at: datetime | None = None
+
+    @property
+    def reserved(self) -> bool:
+        return self.decision == "reserved"
+
+
+def gate_status(gate: SourceGate, now: datetime) -> GateStatus:
+    """Decide whether the source gate permits a request now, for any motivation.
+
+    The decision is one of in-progress, rate-limited, backoff, spacing or eligible.
+    """
+    in_progress = gate.reserved_until is not None and now < gate.reserved_until
+    health = gate.health
+    if gate.reserved_until is not None and not in_progress:
+        health = "interrupted"
+    if health == "rate-limited" and gate.next_attempt and now >= gate.next_attempt:
+        health = "retry-eligible"
+    opens_at = max(
+        (time for time in (gate.next_attempt, gate.reserved_until) if time),
+        default=None,
+    )
+    waiting = gate.next_attempt is not None and now < gate.next_attempt
+    if in_progress:
+        decision = "in-progress"
+    elif waiting and health == "rate-limited":
+        decision = "rate-limited"
+    elif waiting and gate.failures:
+        decision = "backoff"
+    elif opens_at and now < opens_at:
+        decision = "spacing"
+    else:
+        decision = "eligible"
+    return GateStatus(decision, opens_at, health, gate)
+
+
+class SourceStore(Protocol):
+    def reserve_source(
+        self, source: str, now: datetime, policy: RefreshPolicy
+    ) -> GateStatus: ...
+
+
+def reserve_source(
+    store: SourceStore,
+    source: str,
+    policy: RefreshPolicy,
+    *,
+    clock: Callable[[], datetime],
+    sleep: Callable[[float], None],
+) -> GateStatus:
+    """Claim the shared gate, waiting at most one request spacing for it to open.
+
+    Backoff, Retry-After and another caller's active reservation are never waited for.
+    """
+    status = store.reserve_source(source, clock(), policy)
+    if status.decision == "spacing" and status.opens_at is not None:
+        delay = status.opens_at - clock()
+        if delay <= policy.request_spacing:
+            sleep(max(delay.total_seconds(), 0.0))
+            status = store.reserve_source(source, clock(), policy)
+    return status
+
 
 @dataclass(frozen=True, slots=True)
 class RefreshStatus:
@@ -147,43 +237,30 @@ def plan(
     else:
         freshness = "delayed"
 
-    in_progress = state.reserved_until is not None and now < state.reserved_until
+    gate = gate_status(state.gate, now)
     last_result = state.result
     if last_result == "pending":
         last_result = (
             "in-progress"
-            if in_progress and state.last_attempt == state.source_attempt
+            if gate.decision == "in-progress"
+            and state.last_attempt == state.source_attempt
             else "interrupted"
         )
-    health = state.source_health
-    if state.reserved_until is not None and not in_progress:
-        health = "interrupted"
-    if health == "rate-limited" and state.source_next and now >= state.source_next:
-        health = "retry-eligible"
-
+    health = gate.health
     station_next = (
         state.last_station_attempt + policy.station_interval
         if state.last_station_attempt
         else None
     )
-    deadlines = (
-        station_next,
-        state.scope_next,
-        state.source_next,
-        state.reserved_until,
-    )
+    deadlines = (station_next, state.scope_next, gate.opens_at)
     next_request = max((deadline for deadline in deadlines if deadline), default=None)
     if not enabled:
         decision = health = "disabled"
     elif freshness == "fresh":
         decision = "fresh"
-    elif in_progress:
-        decision = "in-progress"
-    elif state.source_next and now < state.source_next and health == "rate-limited":
-        decision = "rate-limited"
-    elif (state.scope_next and now < state.scope_next) or (
-        state.source_next and now < state.source_next and state.source_failures
-    ):
+    elif gate.decision in ("in-progress", "rate-limited"):
+        decision = gate.decision
+    elif (state.scope_next and now < state.scope_next) or gate.decision == "backoff":
         decision = "backoff"
     elif next_request and now < next_request:
         decision = "spacing"
@@ -208,6 +285,25 @@ def inspect(
     )
 
 
+def source_failure(
+    failure: AcquisitionFailure,
+    source_failures: int,
+    now: datetime,
+    policy: RefreshPolicy,
+) -> RefreshCompletion:
+    """Translate a source-wide failure into shared gate backoff and Retry-After."""
+    delay = failure.retry_after
+    retry_at = now + delay if isinstance(delay, timedelta) else delay
+    next_attempt = now + policy.backoff(source_failures)
+    if retry_at is not None:
+        next_attempt = max(next_attempt, retry_at)
+    return RefreshCompletion(
+        failure.reason,
+        "rate-limited" if failure.reason == "rate-limited" else "failed",
+        next_source_attempt=next_attempt,
+    )
+
+
 def _failure(
     failure: AcquisitionFailure,
     state: RefreshState,
@@ -215,16 +311,7 @@ def _failure(
     policy: RefreshPolicy,
 ) -> RefreshCompletion:
     if failure.source_wide:
-        delay = failure.retry_after
-        retry_at = now + delay if isinstance(delay, timedelta) else delay
-        next_attempt = now + policy.backoff(state.source_failures)
-        if retry_at is not None:
-            next_attempt = max(next_attempt, retry_at)
-        return RefreshCompletion(
-            failure.reason,
-            "rate-limited" if failure.reason == "rate-limited" else "failed",
-            next_source_attempt=next_attempt,
-        )
+        return source_failure(failure, state.source_failures, now, policy)
     return RefreshCompletion(
         failure.reason,
         "failed",

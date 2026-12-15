@@ -1,14 +1,16 @@
 import sqlite3
 import subprocess
 import sys
+import time
 from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
-from habiwise import knmi_edr, knmi_refresh, observation_archive_cli
+from habiwise import knmi_edr, knmi_refresh, observation_archive_cli, provider_refresh
 from habiwise.home import Coordinates
 from habiwise.observation_archive import (
     ArchiveError,
@@ -431,6 +433,49 @@ def test_historical_availability_and_live_revisions_feed_refresh(
     [latest] = archive.query_observations(scope.station)
     assert latest.last_import is None and latest.last_retrieved_at == clock()
     assert archive.list_stations()[0].display_name == "Example station"
+
+
+def test_historical_import_and_refresh_share_the_source_gate(
+    archive: ObservationArchive,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (scope,) = knmi_refresh.scopes(["A"], ["ta"])
+    clock = Clock()
+    monkeypatch.setattr(observation_archive_cli, "_utc_now", clock)
+    monkeypatch.setattr(knmi_edr, "_utc_now", clock)
+    monkeypatch.setenv(knmi_edr.API_KEY_ENV, "fictional-key")
+    monkeypatch.setattr(time, "sleep", Mock(side_effect=AssertionError("no wait")))
+    assert archive.reserve_refresh(scope, NOW, POLICY).decision == "reserved"
+    assert archive.reserve_source(scope.source, NOW, POLICY).decision == "in-progress"
+    limited = AcquisitionFailure(
+        "rate-limited", source_wide=True, retry_after=timedelta(minutes=75)
+    )
+    archive.finish_refresh(
+        scope, NOW, provider_refresh.source_failure(limited, 0, NOW, POLICY)
+    )
+    fetch = Mock(side_effect=AssertionError("unexpected provider request"))
+    monkeypatch.setattr(knmi_edr, "fetch_history", fetch)
+    command = [
+        *("--database", str(archive.path), "import-knmi", "--station", "A"),
+        *("--parameters", "ta", "--start", "2026-12-15T00:00:00Z"),
+        *("--end", "2026-12-15T01:00:00Z", "--execute"),
+    ]
+    assert observation_archive_cli.main(command) == 0
+    output = capsys.readouterr().out
+    assert "Attempts 0  Processed 0  Skipped 0  Remaining 1" in output
+    assert "gate (rate-limited)" in output and "2026-12-15T13:15:00Z" in output
+    fetch.assert_not_called()
+
+    clock.advance(minutes=75)
+    fetch.side_effect = knmi_edr.KnmiProviderError(
+        "private", reason="rate-limited", retry_delay=timedelta(minutes=90)
+    )
+    assert observation_archive_cli.main(command) == 1
+    assert fetch.call_count == 1
+    (status,) = inspect(archive, (scope,), POLICY, now=clock())
+    assert status.decision == "rate-limited"
+    assert status.next_request == clock() + timedelta(minutes=90)
 
 
 def test_prior_v1_archive_is_preserved_and_rejected(

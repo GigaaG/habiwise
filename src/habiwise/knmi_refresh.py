@@ -71,6 +71,25 @@ def enabled(selection: Sequence[RefreshScope] = ()) -> bool:
     return True
 
 
+_SOURCE_WIDE = (
+    "rate-limited",
+    "server-error",
+    "network-error",
+    "timeout",
+    "credentials-rejected",
+    "access-denied",
+)
+
+
+def provider_failure(error: knmi_edr.KnmiProviderError) -> AcquisitionFailure:
+    """Classify an EDR failure for the shared source gate."""
+    return AcquisitionFailure(
+        error.reason,
+        source_wide=error.retry_delay is not None or error.reason in _SOURCE_WIDE,
+        retry_after=error.retry_delay,
+    )
+
+
 def acquire(scope: RefreshScope) -> Acquisition:
     """Use one location request and minimal metadata from its public station position."""
     try:
@@ -81,20 +100,7 @@ def acquire(scope: RefreshScope) -> Acquisition:
             require_complete=True,
         )
     except knmi_edr.KnmiProviderError as error:
-        raise AcquisitionFailure(
-            error.reason,
-            source_wide=error.retry_delay is not None
-            or error.reason
-            in (
-                "rate-limited",
-                "server-error",
-                "network-error",
-                "timeout",
-                "credentials-rejected",
-                "access-denied",
-            ),
-            retry_after=error.retry_delay,
-        ) from None
+        raise provider_failure(error) from None
     station = (
         WeatherStation(result.station, result.station.station_id, result.coordinates)
         if result.coordinates is not None
