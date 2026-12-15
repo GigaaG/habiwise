@@ -7,7 +7,7 @@ import ssl
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from time import monotonic
 from typing import Protocol
 from uuid import UUID
@@ -18,7 +18,8 @@ from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
 from paho.mqtt.reasoncodes import ReasonCode
 
-from habiwise.event_collection import ProviderEvent, Receipt
+from habiwise.event_collection import ProviderEvent, Receipt, ReceiptDeferred
+from habiwise.knmi_edr import HISTORY_START, HISTORY_STEP
 
 API_KEY_ENV = "HABIWISE_KNMI_NOTIFICATION_API_KEY"
 DATASET = "10-minute-in-situ-meteorological-observations"
@@ -100,7 +101,9 @@ def _provider_time(event: dict[str, object]) -> datetime | None:
     raise NotificationError("Invalid provider event timestamp.")
 
 
-def parse_notification(topic: str, payload: bytes | bytearray) -> FileNotification:
+def parse_notification(
+    topic: str, payload: bytes | bytearray, *, received_at: datetime | None = None
+) -> FileNotification:
     """Read the documented FileEvent fields for the one supported dataset."""
     kind = _TYPES_BY_TOPIC.get(topic)
     if kind is None:
@@ -143,9 +146,14 @@ def parse_notification(topic: str, payload: bytes | bytearray) -> FileNotificati
         raise NotificationError("Unexpected notification filename.")
     try:
         valid_at = datetime.strptime(match[1], "%Y%m%d%H%M").replace(tzinfo=UTC)
-        start = valid_at - timedelta(minutes=10)
+        start = valid_at - HISTORY_STEP
     except (ValueError, OverflowError):
         raise NotificationError("Invalid timestamp in notification filename.") from None
+    received_at = received_at if received_at is not None else _utc_now()
+    if valid_at < HISTORY_START or valid_at - received_at > HISTORY_STEP:
+        raise NotificationError(
+            "Notification validity is outside the KNMI collection window."
+        )
     return FileNotification(
         kind,
         spec_version,
@@ -480,6 +488,8 @@ def collect(
             )
 
     def acknowledge(delivery: _Delivery) -> None:
+        if delivery.qos == 0:
+            return
         if client.ack(delivery.mid, delivery.qos) != mqtt.MQTT_ERR_SUCCESS:
             raise NotificationError(
                 "KNMI MQTT acknowledgement could not be sent after durable receipt."
@@ -498,9 +508,9 @@ def collect(
                 present = connections[0]
                 try:
                     resubscribe = sink.connected(present)
-                except ValueError:
-                    raise ReceiptError(
-                        "The archive could not record the MQTT session."
+                except ValueError as error:
+                    raise _receipt_error(
+                        error, "The archive could not record the MQTT session."
                     ) from None
                 emit({"status": "connected", "session_present": present})
                 if resubscribe:
@@ -519,9 +529,9 @@ def collect(
             if phase == "subscription" and granted:
                 try:
                     sink.subscribed()
-                except ValueError:
-                    raise ReceiptError(
-                        "The archive could not record the MQTT subscription."
+                except ValueError as error:
+                    raise _receipt_error(
+                        error, "The archive could not record the MQTT subscription."
                     ) from None
                 phase, phase_deadline = "receiving", deadline
                 emit(
@@ -541,14 +551,17 @@ def collect(
                     "duplicate": delivery.duplicate,
                 }
                 try:
-                    notification = parse_notification(delivery.topic, delivery.payload)
+                    notification = parse_notification(
+                        delivery.topic, delivery.payload, received_at=received_at
+                    )
                 except NotificationError as error:
                     try:
                         sink.reject(received_at)
-                    except ValueError:
-                        raise ReceiptError(
+                    except ValueError as failure:
+                        raise _receipt_error(
+                            failure,
                             "The archive could not record a rejected delivery. "
-                            "It was not acknowledged."
+                            "It was not acknowledged.",
                         ) from None
                     acknowledge(delivery)
                     emit({"status": "rejected", **record, "reason": str(error)})
@@ -557,10 +570,11 @@ def collect(
                         receipt = sink.persist(
                             provider_event(notification), received_at
                         )
-                    except ValueError:
-                        raise ReceiptError(
+                    except ValueError as error:
+                        raise _receipt_error(
+                            error,
                             "The archive could not record a notification. "
-                            "It was not acknowledged and can be redelivered."
+                            "It was not acknowledged and can be redelivered.",
                         ) from None
                     acknowledge(delivery)
                     emit(
@@ -573,6 +587,7 @@ def collect(
                             "new_work": receipt.new_work,
                             "reactivated_work": receipt.reactivated_work,
                             "merged_work": receipt.merged_work,
+                            "invalid_work": receipt.invalid_work,
                         }
                     )
                 stored += 1
@@ -595,3 +610,11 @@ def collect(
         raise NotificationError(f"KNMI MQTT transport failed during {phase}.") from None
     finally:
         _close(client)
+
+
+def _receipt_error(error: ValueError, fallback: str) -> ReceiptError:
+    if isinstance(error, ReceiptDeferred):
+        return ReceiptError(
+            f"{error.diagnostic} No PUBACK was sent for uncommitted deliveries."
+        )
+    return ReceiptError(fallback)

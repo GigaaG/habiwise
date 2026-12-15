@@ -54,10 +54,12 @@ EVENT_POLICY = CollectionPolicy(
     initial_retry=timedelta(minutes=10),
     maximum_retry=timedelta(hours=1),
     max_attempts=5,
+    persistence_retry=timedelta(minutes=5),
     current_horizon=timedelta(hours=1),
     recent_horizon=timedelta(hours=24),
     retention=timedelta(days=8),
     max_retained_events=10_000,
+    event_admission_limit=12_000,
     max_pending_work=5_000,
     prune_batch=1_000,
 )
@@ -106,6 +108,7 @@ _SOURCE_WIDE = (
     "timeout",
     "credentials-rejected",
     "access-denied",
+    "configuration-required",
 )
 
 
@@ -115,6 +118,7 @@ def provider_failure(error: knmi_edr.KnmiProviderError) -> AcquisitionFailure:
         error.reason,
         source_wide=error.retry_delay is not None or error.reason in _SOURCE_WIDE,
         retry_after=error.retry_delay,
+        permanent_scope=error.reason == "invalid-scope" and error.retry_delay is None,
     )
 
 
@@ -150,8 +154,10 @@ def acquire_ticks(claim: Claim) -> TickAcquisition:
         )
     except knmi_edr.KnmiProviderError as error:
         raise provider_failure(error) from None
+    except knmi_edr.KnmiCredentialError:
+        raise AcquisitionFailure("configuration-required", source_wide=True) from None
     except knmi_edr.KnmiConfigurationError:
-        raise AcquisitionFailure("invalid-request") from None
+        raise AcquisitionFailure("invalid-scope", permanent_scope=True) from None
     return TickAcquisition(
         result.station,
         knmi_edr.COLLECTION,

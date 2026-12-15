@@ -126,7 +126,7 @@ def gate_status(gate: SourceGate, now: datetime) -> GateStatus:
 
 class SourceStore(Protocol):
     def reserve_source(
-        self, source: str, now: datetime, policy: RefreshPolicy
+        self, source: str, now: datetime | Callable[[], datetime], policy: RefreshPolicy
     ) -> GateStatus: ...
 
 
@@ -142,12 +142,12 @@ def reserve_source(
 
     Backoff, Retry-After and another caller's active reservation are never waited for.
     """
-    status = store.reserve_source(source, clock(), policy)
+    status = store.reserve_source(source, clock, policy)
     if status.decision == "spacing" and status.opens_at is not None:
         delay = status.opens_at - clock()
         if delay <= policy.request_spacing:
             sleep(max(delay.total_seconds(), 0.0))
-            status = store.reserve_source(source, clock(), policy)
+            status = store.reserve_source(source, clock, policy)
     return status
 
 
@@ -161,6 +161,7 @@ class RefreshStatus:
     source_health: str
     last_result: str
     attempted: bool = False
+    reserved_at: datetime | None = None
 
     @property
     def last_response(self) -> datetime | None:
@@ -183,11 +184,13 @@ class AcquisitionFailure(Exception):
         *,
         source_wide: bool = False,
         retry_after: timedelta | datetime | None = None,
+        permanent_scope: bool = False,
     ) -> None:
         super().__init__(reason)
         self.reason = reason
         self.source_wide = source_wide
         self.retry_after = retry_after
+        self.permanent_scope = permanent_scope
 
 
 class RefreshWriteError(ValueError):
@@ -207,7 +210,10 @@ class RefreshStore(Protocol):
     def refresh_state(self, scope: RefreshScope, now: datetime) -> RefreshState: ...
 
     def reserve_refresh(
-        self, scope: RefreshScope, now: datetime, policy: RefreshPolicy
+        self,
+        scope: RefreshScope,
+        now: datetime | Callable[[], datetime],
+        policy: RefreshPolicy,
     ) -> RefreshStatus: ...
 
     def finish_refresh(
@@ -216,6 +222,8 @@ class RefreshStore(Protocol):
         attempted_at: datetime,
         completion: RefreshCompletion,
         acquisition: Acquisition | None = None,
+        *,
+        clock: Callable[[], datetime] | None = None,
     ) -> None: ...
 
 
@@ -299,7 +307,15 @@ def source_failure(
         next_attempt = max(next_attempt, retry_at)
     return RefreshCompletion(
         failure.reason,
-        "rate-limited" if failure.reason == "rate-limited" else "failed",
+        failure.reason
+        if failure.reason
+        in (
+            "rate-limited",
+            "credentials-rejected",
+            "access-denied",
+            "configuration-required",
+        )
+        else "failed",
         next_source_attempt=next_attempt,
     )
 
@@ -344,9 +360,9 @@ def run_cycle(
             break
         if previous.decision == "fresh":
             continue
-        attempted_at = clock()
-        reservation = store.reserve_refresh(scope, attempted_at, policy)
-        if reservation.decision != "reserved":
+        reservation = store.reserve_refresh(scope, clock, policy)
+        attempted_at = reservation.reserved_at
+        if attempted_at is None:
             continue
         budget -= 1
         acquisition = None
@@ -361,7 +377,9 @@ def run_cycle(
                 response_at=acquisition.retrieved_at,
             )
         try:
-            store.finish_refresh(scope, attempted_at, completion, acquisition)
+            store.finish_refresh(
+                scope, attempted_at, completion, acquisition, clock=clock
+            )
         except RefreshWriteError:
             if acquisition is None:
                 raise

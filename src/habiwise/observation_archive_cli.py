@@ -496,6 +496,11 @@ def _print_observation(row: ArchivedObservation) -> None:
     ]
     if row.first_imported_at is not None or row.last_import is not None:
         details.append("first and last reflect archive availability")
+    elif (
+        row.last_retrieved_at is not None
+        and row.last_retrieved_at != row.last_available_at
+    ):
+        details.append(f"retrieved {utc_timestamp(row.last_retrieved_at)}")
     if row.last_import is not None:
         source = row.last_import
         acquired = (
@@ -515,6 +520,8 @@ def _print_observation(row: ArchivedObservation) -> None:
                 f"published {published}",
             )
         )
+        if source.acquisition_kind == "event":
+            details.append("acquisition event-driven")
     if row.source_record is not None:
         record = row.source_record
         details.extend(
@@ -693,6 +700,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         return _run(args, ObservationArchive(args.database))
+    except knmi_edr.KnmiCredentialError:
+        print(
+            f"Set a valid {knmi_edr.API_KEY_ENV} in the local environment.",
+            file=sys.stderr,
+        )
+        return 2
     except knmi_edr.KnmiConfigurationError:
         print("Check the KNMI EDR API key and station options.", file=sys.stderr)
         return 2

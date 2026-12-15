@@ -152,6 +152,9 @@ def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
     def emit(record: dict[str, object]) -> None:
         status = str(record["status"])
         counts[status] = counts.get(status, 0) + 1
+        if status in ("new", "duplicate", "conflict", "rejected"):
+            delivery = "qos0" if record["qos"] == 0 else "acknowledged"
+            counts[delivery] = counts.get(delivery, 0) + 1
         for name in ("new_work", "merged_work", "reactivated_work"):
             value = record.get(name, 0)
             counts[name] = counts.get(name, 0) + (
@@ -175,10 +178,12 @@ def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
             )
             print(f"Subscribed  granted QoS {qos}  durable {durable}", flush=True)
         elif status in ("new", "duplicate", "conflict"):
+            invalid = record.get("invalid_work", 0)
+            skipped = f"  invalid work {invalid}" if invalid else ""
             print(
                 f"Notification {status}  {record['event_type']}  valid {_iso(record['valid_at'])}"
                 f"  new work {record['new_work']}  merged {record['merged_work']}"
-                f"  reactivated {record['reactivated_work']}",
+                f"  reactivated {record['reactivated_work']}{skipped}",
                 flush=True,
             )
         elif status == "rejected":
@@ -200,18 +205,19 @@ def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
             emit,
         )
     finally:
-        acknowledged = sum(
+        received = sum(
             counts.get(name, 0) for name in ("new", "duplicate", "conflict", "rejected")
         )
         print(
-            f"Received {acknowledged}  New events {counts.get('new', 0)}"
+            f"Received {received}  New events {counts.get('new', 0)}"
             f"  Duplicates {counts.get('duplicate', 0)}  Conflicts {counts.get('conflict', 0)}"
             f"  Rejected {counts.get('rejected', 0)}"
         )
         print(
             f"New work {counts.get('new_work', 0)}  Merged work {counts.get('merged_work', 0)}"
             f"  Reactivated work {counts.get('reactivated_work', 0)}"
-            f"  Acknowledged {acknowledged}  Provider requests 0"
+            f"  Acknowledged {counts.get('acknowledged', 0)}  Provider requests 0"
+            f"  QoS 0 deliveries {counts.get('qos0', 0)}"
         )
     return 0
 
@@ -275,6 +281,18 @@ def _print_outcome(outcome: WorkOutcome) -> None:
             f"  result {outcome.result}  ticks {ticks or 'none'}"
         )
     )
+    if outcome.result in (
+        "credentials-rejected",
+        "access-denied",
+        "configuration-required",
+    ):
+        print(
+            "Intervention required. Correct the KNMI EDR key or access, then rerun after backoff."
+        )
+    elif outcome.result == "invalid-scope":
+        print(
+            "Intervention required. Check the station and parameters for future receipts."
+        )
 
 
 def _print_stop(stopped: ClaimResult) -> None:
@@ -329,6 +347,7 @@ def _print_counts(archive: ObservationArchive, now: datetime) -> None:
         "future",
         "completed",
         "incomplete",
+        "invalid",
     )
     pending = sum(work.get(name, 0) for name in order[:6])
     print(
@@ -369,6 +388,7 @@ def _status(args: argparse.Namespace, archive: ObservationArchive) -> int:
     _print_counts(archive, now)
     print(
         f"Retention {_POLICY.retention.days} days  Prunable events {summary.prunable_events}"
+        f"  Event target {_POLICY.max_retained_events}  Admission limit {_POLICY.event_admission_limit}"
     )
     pending = archive.pending_work(args.limit)
     for item in pending:

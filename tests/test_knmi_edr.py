@@ -402,6 +402,7 @@ def test_refresh_classifies_transport_and_invalid_response_failures(
 @pytest.mark.parametrize(
     ("code", "header", "reason", "retry"),
     [
+        (400, None, "invalid-scope", None),
         (404, None, "http-error", None),
         (401, None, "credentials-rejected", None),
         (403, None, "access-denied", None),
@@ -432,7 +433,8 @@ def test_refresh_uses_structured_http_failures_and_safe_retry_after(
     (scope,) = knmi_refresh.scopes([STATION], ["ta"])
     with pytest.raises(AcquisitionFailure, match=reason) as error:
         knmi_refresh.acquire(scope)
-    assert error.value.source_wide is (code != 404)
+    assert error.value.source_wide is (code not in (400, 404))
+    assert error.value.permanent_scope is (code == 400)
     assert error.value.retry_after == retry
     assert KEY not in str(error.value)
     assert len(calls) == 1

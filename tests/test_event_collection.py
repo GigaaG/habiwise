@@ -6,10 +6,13 @@ import subprocess
 import sys
 import time
 import uuid
-from contextlib import closing
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Event
 from unittest.mock import Mock
 
 import paho.mqtt.client as mqtt
@@ -33,6 +36,7 @@ from habiwise.event_collection import (
     plan_groups,
     run_cycle,
 )
+from habiwise.home import Coordinates
 from habiwise.observation_archive import (
     ArchiveError,
     HistoricalChunk,
@@ -41,6 +45,7 @@ from habiwise.observation_archive import (
 from habiwise.provider_refresh import (
     Acquisition,
     AcquisitionFailure,
+    RefreshCompletion,
     RefreshScope,
     inspect,
 )
@@ -51,6 +56,7 @@ from habiwise.weather_observations import (
     ObservationQuality,
     StationIdentity,
     WeatherObservation,
+    WeatherStation,
 )
 
 TICK = datetime(2026, 12, 15, 15, 0, tzinfo=UTC)
@@ -401,6 +407,41 @@ def test_cycle_never_waits_for_backoff_and_reports_idle_next_due(
     assert failed.stopped.gate.opens_at == clock() + GATE.initial_backoff
 
 
+def test_short_cycles_do_not_reach_the_oldest_work_slot(
+    archive: ObservationArchive,
+) -> None:
+    old = TICK - timedelta(days=2)
+    archive.record_event(event("updated", old), NOW - STEP, scopes("B"), POLICY)
+    clock = Clock(NOW)
+    calls = []
+
+    def limited(reserved: Claim) -> TickAcquisition:
+        calls.append(reserved.group.station_id)
+        raise AcquisitionFailure("rate-limited", source_wide=True)
+
+    for index in range(4):
+        created = TICK + STEP * index
+        archive.record_event(event(valid=created), clock(), scopes("A"), POLICY)
+        clock.now = max(clock() + POLICY.coalesce, created)
+        result = run_cycle(
+            archive,
+            POLICY,
+            GATE,
+            knmi_refresh.variables,
+            limited,
+            clock=clock,
+            sleep=clock.sleep,
+        )
+        assert result.requests == 1
+        assert result.stopped is not None and result.stopped.decision == "rate-limited"
+        assert (
+            result.stopped.gate is not None and result.stopped.gate.opens_at is not None
+        )
+        clock.now = result.stopped.gate.opens_at
+    assert calls == ["A"] * 4
+    assert any(item.valid_at == old for item in archive.pending_work(10))
+
+
 # Corrections, revisions and acquisition outcomes
 
 
@@ -463,6 +504,37 @@ def test_update_during_acquisition_is_not_consumed_by_the_older_claim(
     assert (summary.events, summary.pending_events) == (2, 1)
     second = claim(archive, arrival + POLICY.coalesce)
     assert finish(archive, second, arrival + POLICY.coalesce) == {"complete": 1}
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_in_flight_update_burst_keeps_first_new_deadline(
+    archive: ObservationArchive, fails: bool
+) -> None:
+    archive.record_event(event(), NOW, scopes(), POLICY)
+    start = NOW + POLICY.coalesce
+    reserved = claim(archive, start)
+    for offset in (10, 55, 100):
+        archive.record_event(
+            event("updated", identity=str(offset)),
+            start + timedelta(seconds=offset),
+            scopes(),
+            POLICY,
+        )
+    done = start + timedelta(seconds=105)
+    if fails:
+        failure = AcquisitionFailure("http-error")
+        outcome = archive.fail_work(reserved, done, POLICY, GATE, failure)
+        assert outcome.ticks == {"updated": 1}
+    else:
+        assert finish(archive, reserved, done) == {"updated": 1}
+    (pending,) = archive.pending_work(1)
+    assert pending.due_at == start + timedelta(seconds=10) + POLICY.coalesce
+    assert (pending.generation, pending.settled_generation, pending.attempts) == (
+        4,
+        0 if fails else 1,
+        0,
+    )
+    assert claim(archive, done).group.items[0].generation == 4
 
 
 def test_partial_station_coverage_keeps_the_remaining_work_and_event_open(
@@ -541,6 +613,163 @@ def test_missing_tick_retries_are_bounded_and_a_later_event_reactivates(
     assert receipt.reactivated_work == 1
     (item,) = archive.pending_work(1)
     assert (item.attempts, item.generation, item.motivation) == (0, 2, "correction")
+
+
+@pytest.mark.parametrize(
+    ("reason", "source_wide"),
+    [
+        ("rate-limited", True),
+        ("server-error", True),
+        ("credentials-rejected", True),
+        ("configuration-required", True),
+        ("http-error", False),
+        ("archive-error", False),
+    ],
+)
+def test_operational_failure_keeps_data_attempts_and_recovers(
+    archive: ObservationArchive, reason: str, source_wide: bool
+) -> None:
+    clock = Clock(NOW + POLICY.coalesce)
+    archive.record_event(event(), NOW, scopes(), POLICY)
+    assert finish(archive, claim(archive, clock()), clock(), {}) == {"retry": 1}
+    clock.advance(minutes=10)
+    for _ in range(5):
+        archive = ObservationArchive(archive.path)
+        reserved = claim(archive, clock())
+        if reason == "archive-error":
+            result = archive.finish_work(
+                reserved,
+                clock(),
+                POLICY,
+                replace(
+                    answer(reserved, clock()), station=StationIdentity("KNMI", "B")
+                ),
+                {TICK: "complete"},
+            )
+        else:
+            result = archive.fail_work(
+                reserved,
+                clock(),
+                POLICY,
+                GATE,
+                AcquisitionFailure(
+                    reason,
+                    source_wide=source_wide,
+                    retry_after=timedelta(minutes=75)
+                    if reason == "rate-limited"
+                    else None,
+                ),
+            )
+        assert result.result == reason
+        (pending,) = archive.pending_work(1)
+        assert (pending.attempts, pending.result) == (1, reason)
+        gate = archive.source_gate(knmi_refresh.SOURCE, clock())
+        assert gate.opens_at is not None
+        if reason == "rate-limited":
+            assert gate.opens_at == clock() + timedelta(minutes=75)
+        if reason in ("credentials-rejected", "configuration-required"):
+            assert gate.health == reason
+        assert not archive.claim_work(clock(), POLICY, GATE, oldest=False).claim
+        clock.now = max(pending.due_at, gate.opens_at)
+    assert finish(archive, claim(archive, clock()), clock()) == {"complete": 1}
+
+
+@pytest.mark.parametrize(
+    "values", [{}, {TICK: {"ff": 2.0}}, {TICK: {"ta": 1.0, "ff": 2.0}}]
+)
+def test_event_snapshots_never_satisfy_historical_checkpoints(
+    archive: ObservationArchive, values: dict[datetime, dict[str, float | None]]
+) -> None:
+    (scope,) = scopes()
+    archive.record_event(event(), NOW, (scope,), POLICY)
+    at = NOW + POLICY.coalesce
+    reserved = claim(archive, at)
+    finish(archive, reserved, at, values)
+    chunk = HistoricalChunk(
+        knmi_edr.COLLECTION,
+        knmi_edr.DATASET_VERSION,
+        scope.station,
+        TICK,
+        TICK + STEP,
+        scope.parameters,
+    )
+    assert archive.completed_chunks((chunk,)) == set()
+    with closing(sqlite3.connect(archive.path)) as db:
+        assert db.execute(
+            "SELECT acquisition_kind, observation_count, reported_ticks FROM historical_imports"
+        ).fetchone() == (
+            "event",
+            sum(map(len, values.values())),
+            '["2026-12-15T15:00:00.000000+00:00"]' if values else "[]",
+        )
+    history = answer(reserved, at + STEP)
+    stats = archive.import_chunk(
+        chunk,
+        history.observations,
+        acquired_at=history.retrieved_at,
+        imported_at=history.retrieved_at,
+    )
+    assert stats is not None
+    reopened = ObservationArchive(archive.path)
+    assert reopened.completed_chunks((chunk,)) == {chunk}
+    assert reopened.import_chunk(chunk, ()) is None
+
+
+@pytest.mark.parametrize("values", [{"ff": None}, {}], ids=["null", "omitted"])
+def test_partial_snapshot_does_not_claim_earlier_values(
+    archive: ObservationArchive, values: dict[str, float | None]
+) -> None:
+    archive.record_event(event(), NOW, scopes(), POLICY)
+    first = NOW + POLICY.coalesce
+    station = scopes()[0].station
+    finish(archive, claim(archive, first), first)
+    archive.record_event(event("updated"), first, scopes(), POLICY)
+    second = first + POLICY.coalesce
+    assert finish(
+        archive, claim(archive, second), second, {TICK: {"ta": 2.0, **values}}
+    ) == {"partial": 1}
+    (item,) = archive.recent_work(1)
+    assert (item.state, item.result) == ("completed", "partial")
+    (temperature, wind) = archive.query_observations(station)
+    assert temperature.last_import is not None
+    assert temperature.last_import.acquired_at == second
+    assert wind.last_import is not None
+    assert temperature.last_import.reported_ticks == (TICK,)
+    assert temperature.last_import.acquisition_kind == "event"
+    if values:
+        assert wind.observation.value is None and wind.last_import.acquired_at == second
+    else:
+        assert wind.observation.value == 1.0 and wind.last_import.acquired_at == first
+
+
+def test_invalid_scope_is_terminal_without_claiming_absence(
+    archive: ObservationArchive,
+) -> None:
+    archive.record_event(event(), NOW, scopes(), POLICY)
+    at = NOW + POLICY.coalesce
+    result = archive.fail_work(
+        claim(archive, at),
+        at,
+        POLICY,
+        GATE,
+        AcquisitionFailure("invalid-scope", permanent_scope=True),
+    )
+    assert result.ticks == {"invalid": 1}
+    (work,) = archive.recent_work(1)
+    assert (work.state, work.result, work.attempts) == ("invalid", "invalid-scope", 0)
+    later = at + timedelta(days=1)
+    reopened = ObservationArchive(archive.path)
+    repeat = reopened.record_event(event("updated"), later, scopes(), POLICY)
+    assert (repeat.invalid_work, repeat.reactivated_work) == (1, 0)
+    assert reopened.claim_work(later, POLICY, GATE, oldest=False).decision == "idle"
+    assert (
+        reopened.collection_summary(
+            knmi_notifications.SOURCE, later, POLICY
+        ).pending_events
+        == 0
+    )
+    corrected = event("updated", identity="corrected-selection")
+    assert reopened.record_event(corrected, later, scopes("B"), POLICY).new_work == 1
 
 
 def test_configuration_change_creates_new_work_without_reinterpreting_completed_work(
@@ -629,6 +858,161 @@ def test_concurrent_process_cannot_claim_the_same_work(
     assert child.stdout.split() == ["idle", "True"]
 
 
+class ContendingArchive(ObservationArchive):
+    """Signal before trying to take an already held SQLite writer lock."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(path)
+        self.started = Event()
+
+    @contextmanager
+    def _connect(
+        self, *, write: bool = False, create: bool = False
+    ) -> Iterator[sqlite3.Connection]:
+        if write:
+            self.started.set()
+        with super()._connect(write=write, create=create) as db:
+            yield db
+
+
+@pytest.mark.parametrize("route", ["event", "refresh", "import"])
+def test_all_managed_reservations_sample_after_waiting_for_write_lock(
+    archive: ObservationArchive, route: str
+) -> None:
+    (scope,) = scopes()
+    archive.record_event(event(), NOW, (scope,), POLICY)
+    clock = Clock(NOW + POLICY.coalesce)
+    started_at = clock()
+    writer = ContendingArchive(archive.path)
+
+    def reserve() -> datetime | None:
+        if route == "refresh":
+            return writer.reserve_refresh(scope, clock, GATE).reserved_at
+        if route == "import":
+            return writer.reserve_source(scope.source, clock, GATE).attempted_at
+        result = writer.claim_work(clock, POLICY, GATE, oldest=False)
+        assert result.claim is not None
+        return result.claim.attempted_at
+
+    with closing(sqlite3.connect(archive.path, isolation_level=None)) as lock:
+        lock.execute("BEGIN IMMEDIATE")
+        with ThreadPoolExecutor(1) as pool:
+            future = pool.submit(reserve)
+            try:
+                assert writer.started.wait(2)
+                assert not future.done()
+                clock.advance(seconds=4)
+            finally:
+                lock.rollback()
+            assert future.result(timeout=5) == clock()
+
+    archive.release_source(scope.source, clock(), RefreshCompletion("stored", "ok"))
+    early = started_at + GATE.request_spacing
+    blocked = archive.reserve_source(scope.source, early, GATE)
+    assert (blocked.decision, blocked.opens_at) == (
+        "spacing",
+        clock() + GATE.request_spacing,
+    )
+    assert archive.reserve_source(
+        scope.source, clock() + GATE.request_spacing, GATE
+    ).reserved
+
+
+@pytest.mark.parametrize("route", ["event", "refresh", "import"])
+def test_contended_publish_does_not_backdate_readings(
+    archive: ObservationArchive, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    (scope,) = scopes()
+    archive.record_event(event(), NOW, (scope,), POLICY)
+    clock = Clock(NOW + POLICY.coalesce)
+    if route == "event":
+        reserved = claim(archive, clock())
+        acquired = answer(reserved, clock())
+        readings = acquired.observations
+    else:
+        readings = tuple(
+            WeatherObservation(scope.station, variable, 1.0, TICK, clock())
+            for variable in scope.variables
+        )
+    retrieved_at = clock()
+    if route == "refresh":
+        assert archive.reserve_refresh(scope, clock(), GATE).decision == "reserved"
+    if route == "import":
+        assert archive.reserve_source(scope.source, clock(), GATE).reserved
+
+        # The historical importer already samples its default inside the transaction.
+        class FakeDateTime(datetime):
+            @classmethod
+            def now(cls, tz: object = None) -> "FakeDateTime":
+                return cls.fromisoformat(clock().isoformat())
+
+        monkeypatch.setattr("habiwise.observation_archive.datetime", FakeDateTime)
+    writer = ContendingArchive(archive.path)
+
+    def publish() -> None:
+        if route == "event":
+            result = writer.finish_work(
+                reserved, clock, POLICY, acquired, {TICK: "complete"}
+            )
+            assert result.result == "stored"
+        elif route == "refresh":
+            writer.finish_refresh(
+                scope,
+                retrieved_at,
+                RefreshCompletion("stored", "ok", response_at=retrieved_at),
+                Acquisition(
+                    retrieved_at,
+                    WeatherStation(
+                        scope.station, "Example station", Coordinates(52, 5)
+                    ),
+                    readings,
+                ),
+                clock=clock,
+            )
+        else:
+            chunk = HistoricalChunk(
+                knmi_edr.COLLECTION,
+                knmi_edr.DATASET_VERSION,
+                scope.station,
+                TICK,
+                TICK + STEP,
+                scope.parameters,
+            )
+            assert (
+                writer.import_chunk(
+                    chunk,
+                    readings,
+                    acquired_at=retrieved_at,
+                    source_claim=(scope.source, retrieved_at),
+                )
+                is not None
+            )
+
+    with closing(sqlite3.connect(archive.path, isolation_level=None)) as lock:
+        lock.execute("BEGIN IMMEDIATE")
+        with ThreadPoolExecutor(1) as pool:
+            future = pool.submit(publish)
+            try:
+                assert writer.started.wait(2)
+                assert not future.done()
+                clock.advance(seconds=1)
+                cutoff = clock()
+                assert archive.query_observations(scope.station, as_of=cutoff) == []
+                clock.advance(seconds=1)
+            finally:
+                lock.rollback()
+            future.result(timeout=5)
+
+    assert archive.query_observations(scope.station, as_of=cutoff) == []
+    rows = archive.query_observations(scope.station, as_of=clock())
+    assert len(rows) == len(readings)
+    assert all(
+        row.first_available_at == row.last_available_at == clock()
+        and row.first_retrieved_at == row.last_retrieved_at == retrieved_at
+        for row in rows
+    )
+
+
 def test_superseded_claim_cannot_publish_and_interrupted_work_recovers(
     archive: ObservationArchive,
 ) -> None:
@@ -666,8 +1050,8 @@ def test_archive_write_failure_rolls_back_and_keeps_work_pending(
     (item,) = archive.pending_work(1)
     assert (item.result, item.attempts, item.due_at) == (
         "archive-error",
-        1,
-        at + POLICY.initial_retry,
+        0,
+        at + POLICY.persistence_retry,
     )
     gate = archive.source_gate(knmi_refresh.SOURCE, at)
     assert (gate.decision, gate.health) == ("spacing", "ok")
@@ -740,6 +1124,38 @@ def test_storage_bound_prunes_oldest_settled_events_before_retention(
     assert (summary.events, summary.pending_events) == (2, 1)
 
 
+def test_event_admission_preserves_pending_events_and_recovers(
+    archive: ObservationArchive,
+) -> None:
+    bounded = replace(
+        POLICY, max_retained_events=2, event_admission_limit=3, max_pending_work=1
+    )
+    events = [event("updated", identity=str(index)) for index in range(4)]
+    for notification in events[:3]:
+        archive.record_event(notification, NOW, scopes(), bounded)
+    later = NOW + timedelta(days=9)
+    assert archive.prune_notifications(later, bounded) == 0
+    with pytest.raises(ArchiveError, match="event admission limit"):
+        archive.record_event(events[3], later, scopes(), bounded)
+    assert (
+        archive.record_event(events[0], later, scopes(), bounded).outcome == "duplicate"
+    )
+    assert (
+        archive.collection_summary(
+            knmi_notifications.SOURCE, later, bounded
+        ).pending_events
+        == 3
+    )
+    finish(archive, claim(archive, later), later)
+    assert (
+        archive.record_event(events[3], later, scopes(), bounded).reactivated_work == 1
+    )
+    assert (
+        archive.collection_summary(knmi_notifications.SOURCE, later, bounded).events
+        <= 3
+    )
+
+
 def test_earlier_development_archive_without_event_tables_is_rejected(
     archive: ObservationArchive,
 ) -> None:
@@ -756,6 +1172,17 @@ def test_earlier_development_archive_without_event_tables_is_rejected(
         archive.record_event(event(), NOW, scopes(), POLICY)
     with pytest.raises(ArchiveError, match="earlier development schema"):
         archive.collection_summary(knmi_notifications.SOURCE, NOW, POLICY)
+    assert archive.path.read_bytes() == original
+
+
+def test_initial_event_layout_is_rejected_without_writing(
+    archive: ObservationArchive,
+) -> None:
+    with closing(sqlite3.connect(archive.path)) as db, db:
+        db.execute("ALTER TABLE observation_retrievals DROP COLUMN retrieved_at")
+    original = archive.path.read_bytes()
+    with pytest.raises(ArchiveError, match="earlier development schema"):
+        ObservationArchive(archive.path).initialize()
     assert archive.path.read_bytes() == original
 
 
@@ -806,16 +1233,21 @@ def test_cli_preview_and_status_stay_offline(
     unexpected.assert_not_called()
 
 
-def test_cli_executes_one_bounded_cycle_and_repeats_without_requests(
+@pytest.mark.parametrize("another_group", [False, True])
+def test_cli_immediate_repeat_respects_eligibility_and_spacing(
     archive: ObservationArchive,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    another_group: bool,
 ) -> None:
     (scope,) = scopes("0-20000-0-06249")
     archive.record_event(event(), NOW, (scope,), POLICY)
     archive.record_event(
         event("updated"), NOW + timedelta(seconds=30), (scope,), POLICY
     )
+    (other,) = scopes("B")
+    if another_group:
+        archive.record_event(event(identity="other-station"), NOW, (other,), POLICY)
     clock = Clock(NOW + POLICY.coalesce)
     monkeypatch.setattr(_event_cli, "_utc_now", clock)
     monkeypatch.setattr(time, "sleep", clock.sleep)
@@ -825,13 +1257,35 @@ def test_cli_executes_one_bounded_cycle_and_repeats_without_requests(
         WeatherObservation(station, knmi_refresh.PARAMETERS[name], value, TICK, clock())
         for name, value in (("ff", 27.54), ("ta", 10.9))
     )
-    fetch = Mock(
-        return_value=knmi_edr.StationObservations(
-            station, None, clock(), readings, (), 1, (TICK,)
-        )
+    response = knmi_edr.StationObservations(
+        station, None, clock(), readings, (), 1, (TICK,)
     )
+
+    def fetch_group(
+        station_id: str, *args: object, **kwargs: object
+    ) -> knmi_edr.StationObservations:
+        if station_id == other.station.station_id:
+            return replace(
+                response,
+                station=other.station,
+                retrieved_at=clock(),
+                observations=tuple(
+                    replace(reading, station=other.station, retrieved_at=clock())
+                    for reading in readings
+                ),
+            )
+        return response
+
+    fetch = Mock(side_effect=fetch_group)
     monkeypatch.setattr(knmi_edr, "fetch_ticks", fetch)
-    command = ["--database", str(archive.path), "process-knmi", "--execute"]
+    command = [
+        "--database",
+        str(archive.path),
+        "process-knmi",
+        "--execute",
+        "--max-requests",
+        "1",
+    ]
     assert observation_archive_cli.main(command) == 0
     output = capsys.readouterr().out
     assert "Provider requests 1" in output
@@ -839,13 +1293,20 @@ def test_cli_executes_one_bounded_cycle_and_repeats_without_requests(
     assert fetch.call_args.args == ("0-20000-0-06249", TICK, TICK)
     assert observation_archive_cli.main(command) == 0
     output = capsys.readouterr().out
-    assert "Provider requests 0" in output and "No eligible work" in output
-    assert fetch.call_count == 1
+    if another_group:
+        assert "Provider requests 1" in output
+        assert fetch.call_args.args == ("B", TICK, TICK)
+        assert fetch.call_count == 2 and clock.slept == [
+            GATE.request_spacing.total_seconds()
+        ]
+    else:
+        assert "Provider requests 0" in output and "No eligible work" in output
+        assert fetch.call_count == 1 and not clock.slept
     assert (
         observation_archive_cli.main(["--database", str(archive.path), "event-status"])
         == 0
     )
-    assert "completed 1" in capsys.readouterr().out
+    assert f"completed {2 if another_group else 1}" in capsys.readouterr().out
     rows = archive.query_observations(station)
     assert [(row.observation.valid_at, row.observation.value) for row in rows] == [
         (TICK, 10.9),

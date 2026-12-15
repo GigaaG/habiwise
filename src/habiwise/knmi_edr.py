@@ -118,6 +118,10 @@ class KnmiConfigurationError(ValueError):
     """A local KNMI EDR setting or argument is invalid."""
 
 
+class KnmiCredentialError(KnmiConfigurationError):
+    """The local EDR key is missing or malformed."""
+
+
 _OPENER = build_opener(NoRedirects())
 
 
@@ -158,9 +162,9 @@ def _utc_now() -> datetime:
 def configured_api_key() -> str:
     key = os.environ.get(API_KEY_ENV)
     if not key:
-        raise KnmiConfigurationError(f"Set the {API_KEY_ENV} environment variable.")
+        raise KnmiCredentialError(f"Set the {API_KEY_ENV} environment variable.")
     if any(not 33 <= ord(char) <= 126 for char in key):
-        raise KnmiConfigurationError(f"{API_KEY_ENV} contains invalid characters.")
+        raise KnmiCredentialError(f"{API_KEY_ENV} contains invalid characters.")
     return key
 
 
@@ -200,6 +204,7 @@ def _request(path: str, accept: str) -> tuple[dict[str, object], datetime]:
             message = "KNMI returned an unexpected redirect."
         elif error.code == 400:
             message = "KNMI rejected the query. Check the station ID and parameters."
+            reason = "invalid-scope"
         else:
             message = "KNMI EDR is unavailable." + (retry if error.code >= 500 else "")
             if 500 <= error.code < 600:

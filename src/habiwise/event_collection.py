@@ -28,6 +28,22 @@ CORRECTION = "correction"
 PRIORITIES = ("current", "recent", "older")
 
 
+class ReceiptDeferred(ValueError):
+    """A known local backpressure condition with a fixed, safe diagnostic."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(self.diagnostic)
+
+    @property
+    def diagnostic(self) -> str:
+        return {
+            "busy": "The archive is busy. Close other writers or wait, then retry.",
+            "pending-work": "The pending work limit is reached. Process pending work before receiving more notifications.",
+            "events": "The event admission limit is reached. Process pending work before receiving more notifications.",
+        }[self.reason]
+
+
 @dataclass(frozen=True, slots=True)
 class CollectionPolicy:
     """Engineering defaults for event-driven work. None are measured provider latencies."""
@@ -39,10 +55,12 @@ class CollectionPolicy:
     initial_retry: timedelta
     maximum_retry: timedelta
     max_attempts: int
+    persistence_retry: timedelta
     current_horizon: timedelta
     recent_horizon: timedelta
     retention: timedelta
     max_retained_events: int
+    event_admission_limit: int
     max_pending_work: int
     prune_batch: int
 
@@ -77,6 +95,7 @@ class Receipt:
     new_work: int = 0
     reactivated_work: int = 0
     merged_work: int = 0
+    invalid_work: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,7 +133,7 @@ class WorkItem:
         if self.valid_at > now:
             return "future"
         if now < self.due_at:
-            return "coalescing" if self.attempts == 0 else "retry-wait"
+            return "coalescing" if self.result is None else "retry-wait"
         return "interrupted" if self.claim_expires is not None else "eligible"
 
 
@@ -304,7 +323,7 @@ def assess(
 class WorkStore(Protocol):
     def claim_work(
         self,
-        now: datetime,
+        now: datetime | Callable[[], datetime],
         policy: CollectionPolicy,
         gate_policy: RefreshPolicy,
         *,
@@ -314,7 +333,7 @@ class WorkStore(Protocol):
     def finish_work(
         self,
         claim: Claim,
-        now: datetime,
+        now: datetime | Callable[[], datetime],
         policy: CollectionPolicy,
         acquisition: TickAcquisition,
         assessment: dict[datetime, str],
@@ -353,21 +372,21 @@ def run_cycle(
 ) -> CycleResult:
     """Run at most a budget of requests. Wait only for one source spacing.
 
-    The final slot of a multi-request cycle serves the longest-waiting group so
-    older corrections cannot be starved by a steady supply of current work.
+    If a multi-request cycle reaches its final slot, it serves the
+    longest-waiting eligible group.
     """
     limit = policy.request_budget if budget is None else budget
     outcomes: list[WorkOutcome] = []
     stopped: ClaimResult | None = None
     for slot in range(limit):
         oldest = limit > 1 and slot == limit - 1
-        result = store.claim_work(clock(), policy, gate_policy, oldest=oldest)
+        result = store.claim_work(clock, policy, gate_policy, oldest=oldest)
         gate = result.gate
         if result.decision == "spacing" and gate is not None and gate.opens_at:
             delay = gate.opens_at - clock()
             if delay <= gate_policy.request_spacing:
                 sleep(max(delay.total_seconds(), 0.0))
-                result = store.claim_work(clock(), policy, gate_policy, oldest=oldest)
+                result = store.claim_work(clock, policy, gate_policy, oldest=oldest)
         if result.claim is None:
             stopped = result
             break
@@ -381,7 +400,7 @@ def run_cycle(
             continue
         assessment = assess(claim.group, variables(claim.group.parameters), acquisition)
         outcomes.append(
-            store.finish_work(claim, clock(), policy, acquisition, assessment)
+            store.finish_work(claim, clock, policy, acquisition, assessment)
         )
     pruned = store.prune_notifications(clock(), policy)
     return CycleResult(len(outcomes), tuple(outcomes), stopped, pruned)

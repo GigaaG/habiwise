@@ -3,7 +3,8 @@ import sqlite3
 import ssl
 from collections.abc import Callable
 from contextlib import closing
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -14,7 +15,7 @@ from paho.mqtt.enums import CallbackAPIVersion
 from habiwise import knmi_edr, knmi_refresh, observation_archive_cli
 from habiwise import knmi_notification_cli as cli
 from habiwise import knmi_notifications as knmi
-from habiwise.event_collection import ArchiveReceiver
+from habiwise.event_collection import ArchiveReceiver, ReceiptDeferred
 from habiwise.knmi_refresh import EVENT_POLICY
 from habiwise.observation_archive import ObservationArchive
 
@@ -61,7 +62,11 @@ def payload(kind: str = "created", stamp: str = "202501022350") -> bytes:
 def test_reporting_interval_ends_at_filename_timestamp(
     stamp: str, start: str, end: str
 ) -> None:
-    notification = knmi.parse_notification(knmi.TOPICS[1], payload("updated", stamp))
+    notification = knmi.parse_notification(
+        knmi.TOPICS[1],
+        payload("updated", stamp),
+        received_at=datetime.fromisoformat(end).replace(tzinfo=UTC),
+    )
     assert notification.event_type == "updated"
     assert notification.interval_start == datetime.fromisoformat(start + "+00:00")
     assert notification.valid_at == datetime.fromisoformat(end + "+00:00")
@@ -364,6 +369,7 @@ def durable(
     client, _ = transport
     archive = ObservationArchive(tmp_path / "receipt.sqlite3")
     archive.initialize()
+    monkeypatch.setattr(knmi, "_utc_now", lambda: NOW.replace(hour=15, minute=3))
     log: list[str] = []
 
     def ack(mid: int, qos: int) -> int:
@@ -379,11 +385,13 @@ def durable(
     return client, archive, log
 
 
-def deliver(client: Mock, raw: bytes, mid: int, topic: str = knmi.TOPICS[0]) -> None:
+def deliver(
+    client: Mock, raw: bytes, mid: int, topic: str = knmi.TOPICS[0], *, qos: int = 1
+) -> None:
     client.on_message(
         client,
         None,
-        Mock(topic=topic, payload=raw, qos=1, dup=False, retain=False, mid=mid),
+        Mock(topic=topic, payload=raw, qos=qos, dup=False, retain=False, mid=mid),
     )
 
 
@@ -580,6 +588,85 @@ def test_malformed_delivery_is_counted_and_acknowledged(
     assert summary.session is not None and summary.session.rejected == 1
 
 
+@pytest.mark.parametrize("stamp", ["201112312350", "999912312350"])
+def test_implausible_validity_is_rejected_without_admitting_work(
+    durable: tuple[Mock, ObservationArchive, list[str]], stamp: str
+) -> None:
+    client, archive, log = durable
+    run_steps(
+        client,
+        [
+            lambda: connack(client),
+            lambda: suback(client, 1, 1),
+            lambda: deliver(client, payload(stamp=stamp), 7),
+        ],
+    )
+    output: list[dict[str, object]] = []
+    knmi.collect(
+        knmi.SessionLimits(30, 1), CLIENT_ID, TEST_KEY, receiver(archive), output.append
+    )
+    assert output[2]["status"] == "rejected"
+    assert (
+        output[2]["reason"]
+        == "Notification validity is outside the KNMI collection window."
+    )
+    assert log == ["ack 7 after 0 events"]
+    assert archive.pending_work(1) == []
+
+
+def test_recent_clock_skew_and_delayed_correction_are_accepted() -> None:
+    for valid in (NOW + timedelta(minutes=10), NOW - timedelta(days=8)):
+        parsed = knmi.parse_notification(
+            knmi.TOPICS[1],
+            payload("updated", valid.strftime("%Y%m%d%H%M")),
+            received_at=NOW,
+        )
+        assert parsed.valid_at == valid
+
+
+@pytest.mark.parametrize("reason", ["busy", "events", "pending-work"])
+def test_receiver_reports_safe_backpressure_without_puback(
+    durable: tuple[Mock, ObservationArchive, list[str]],
+    reason: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, archive, log = durable
+    sink = receiver(archive)
+    if reason == "busy":
+        monkeypatch.setattr(
+            archive, "record_event", Mock(side_effect=ReceiptDeferred("busy"))
+        )
+    else:
+        sink.policy = replace(
+            EVENT_POLICY,
+            max_pending_work=1,
+            max_retained_events=0,
+            event_admission_limit=1
+            if reason == "events"
+            else EVENT_POLICY.event_admission_limit,
+        )
+        initial = knmi.parse_notification(knmi.TOPICS[0], payload(), received_at=NOW)
+        sink.persist(knmi.provider_event(initial), NOW)
+    run_steps(
+        client,
+        [
+            lambda: connack(client),
+            lambda: suback(client, 1, 1),
+            lambda: deliver(
+                client, payload(stamp="202612151500").replace(b"event-1", b"event-2"), 7
+            ),
+        ],
+    )
+    with pytest.raises(knmi.ReceiptError) as caught:
+        knmi.collect(
+            knmi.SessionLimits(30, 1), CLIENT_ID, TEST_KEY, sink, lambda record: None
+        )
+    assert ReceiptDeferred(reason).diagnostic in str(caught.value)
+    assert "No PUBACK" in str(caught.value)
+    client.ack.assert_not_called()
+    assert not log
+
+
 def test_message_limit_leaves_later_deliveries_unacknowledged(
     durable: tuple[Mock, ObservationArchive, list[str]],
 ) -> None:
@@ -600,11 +687,13 @@ def test_message_limit_leaves_later_deliveries_unacknowledged(
     assert log == ["ack 1 after 1 events"]
 
 
+@pytest.mark.parametrize("qos", [0, 1])
 def test_cli_live_receive_uses_the_archive_client_id_and_requests_nothing(
     durable: tuple[Mock, ObservationArchive, list[str]],
     transport: tuple[Mock, Mock],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    qos: int,
 ) -> None:
     client, archive, log = durable
     monkeypatch.setenv(knmi.API_KEY_ENV, TEST_KEY)
@@ -612,8 +701,8 @@ def test_cli_live_receive_uses_the_archive_client_id_and_requests_nothing(
         client,
         [
             lambda: connack(client),
-            lambda: suback(client, 1, 1),
-            lambda: deliver(client, payload("created", "202612151500"), 2),
+            lambda: suback(client, qos, qos),
+            lambda: deliver(client, payload("created", "202612151500"), 2, qos=qos),
         ],
     )
     command = [
@@ -625,12 +714,14 @@ def test_cli_live_receive_uses_the_archive_client_id_and_requests_nothing(
     output = capsys.readouterr().out
     assert "Connected  broker session present no" in output
     assert "Notification new  created  valid 2026-12-15T15:00:00Z  new work 1" in output
-    assert "Acknowledged 1  Provider requests 0" in output
+    assert (
+        f"Acknowledged {qos}  Provider requests 0  QoS 0 deliveries {1 - qos}" in output
+    )
     assert TEST_KEY not in output and "fictional-event-1" not in output
     stored, subscribed = archive.notification_session(knmi.SOURCE, NOW)
     assert subscribed and stored != CLIENT_ID
     assert transport[1].call_args.kwargs["client_id"] == stored
-    assert log == ["ack 2 after 1 events"]
+    assert log == (["ack 2 after 1 events"] if qos else [])
     monkeypatch.delenv(knmi.API_KEY_ENV)
     assert observation_archive_cli.main(command) == 1
     assert knmi.API_KEY_ENV in capsys.readouterr().err
