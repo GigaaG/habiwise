@@ -208,7 +208,7 @@ def collection(directory: Path, days: int, updates: int) -> dict[str, object]:
         "receipt": summary(receipts),
         "duplicate": summary(duplicates),
         "requests": requests,
-        "work_items_per_request": work / requests if requests else None,
+        "backlog_replay_work_items_per_request": work / requests if requests else None,
         "cycles": cycles,
         "processing_s": processing_s,
         "work_after": status.work,
@@ -221,6 +221,67 @@ def collection(directory: Path, days: int, updates: int) -> dict[str, object]:
             "receipt_bytes_per_event": (received["bytes"] - empty["bytes"])
             / len(workload),
         },
+    }
+
+
+def streaming(directory: Path, days: int) -> dict[str, object]:
+    """Process each tick after its coalescing deadline, as an explicit loop would.
+
+    Per tick a created event arrives, followed 30 seconds later by an update of
+    the same file, matching the spacing seen live. Every sixth tick also gets a
+    late update of the previous file.
+    """
+    archive = ObservationArchive(directory / "streaming.sqlite3")
+    archive.initialize()
+    clock = Clock(START)
+    events = requests = single = ticks = 0
+
+    def receive(kind: str, valid: datetime, at: datetime) -> None:
+        nonlocal events
+        name = f"{kind}-{valid.isoformat()}-{at.isoformat()}"
+        event = ProviderEvent(
+            knmi_notifications.SOURCE,
+            hashlib.sha256(name.encode()).hexdigest(),
+            kind,
+            f"KMDS__OPER_P___10M_OBS_L2_{valid:%Y%m%d%H%M}.nc",
+            valid - STEP,
+            valid,
+            at,
+        )
+        archive.record_event(event, at, SCOPES, POLICY)
+        events += 1
+
+    for tick in range(days * 24 * 6):
+        valid = START + (tick + 1) * STEP
+        created = valid + timedelta(minutes=3)
+        receive("created", valid, created)
+        receive("updated", valid, created + timedelta(seconds=30))
+        if tick and tick % 6 == 0:
+            receive("updated", valid - STEP, created + timedelta(seconds=40))
+        clock.now = created + POLICY.coalesce + timedelta(seconds=1)
+        result = run_cycle(
+            archive,
+            POLICY,
+            GATE,
+            knmi_refresh.variables,
+            lambda claim: acquisition(claim, clock()),
+            clock=clock,
+            sleep=clock.sleep,
+            budget=len(STATIONS),
+        )
+        requests += result.requests
+        single += result.requests == len(STATIONS)
+        ticks += 1
+    status = archive.collection_summary(knmi_refresh.SOURCE, clock(), POLICY)
+    return {
+        "ticks": ticks,
+        "events": events,
+        "stations": len(STATIONS),
+        "requests": requests,
+        "requests_one_per_event_and_station": events * len(STATIONS),
+        "requests_per_tick_and_station": requests / (ticks * len(STATIONS)),
+        "ticks_with_one_request_per_station": single,
+        "work_after": status.work,
     }
 
 
@@ -322,6 +383,7 @@ def main() -> None:
     )
     with TemporaryDirectory(prefix="habiwise-event-benchmark-") as temporary:
         directory = Path(temporary)
+        print(json.dumps(streaming(directory, args.days)), flush=True)
         print(json.dumps(collection(directory, args.days, args.updates)), flush=True)
         print(
             json.dumps(backlog(directory, args.backlog_days, args.repeats)), flush=True
