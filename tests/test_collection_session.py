@@ -440,3 +440,246 @@ def test_recover_rejects_unsafe_options(
     assert observation_archive_cli.main([*base, "--sweep-hours", "500"]) == 2
     assert not path.exists()
     capsys.readouterr()
+
+
+# End-to-end session through the command line with fakes for MQTT and EDR
+
+
+@pytest.fixture
+def session_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, FakeTime, list[str]]:
+    from types import SimpleNamespace
+
+    from habiwise import _recovery_cli
+
+    clock = FakeTime(NOW)
+    monkeypatch.setattr(_recovery_cli, "_utc_now", clock)
+    monkeypatch.setattr(_recovery_cli, "time", SimpleNamespace(sleep=clock.sleep))
+    monkeypatch.setenv(knmi_notifications.API_KEY_ENV, "fictional-notification-key")
+    monkeypatch.setenv(knmi_edr.API_KEY_ENV, "fictional-edr-key")
+    requested: list[str] = []
+
+    def acquire(claim: Claim) -> TickAcquisition:
+        requested.append(
+            f"{claim.group.station_id} {claim.group.origin} {len(claim.group.items)}"
+        )
+        return respond(claim)
+
+    monkeypatch.setattr(knmi_refresh, "acquire_ticks", acquire)
+    return tmp_path / "session.sqlite3", clock, requested
+
+
+def fake_collect(
+    monkeypatch: pytest.MonkeyPatch, clock: FakeTime, *behaviours: object
+) -> list[int]:
+    calls: list[int] = []
+    script = list(behaviours)
+
+    def collect(limits, client_id, key, sink, emit):  # type: ignore[no-untyped-def]
+        calls.append(limits.messages)
+        behaviour = script.pop(0)
+        if isinstance(behaviour, Exception):
+            raise behaviour
+        present = behaviour == "resume"
+        sink.connected(present)
+        emit({"status": "connected", "session_present": present})
+        if not present:
+            sink.subscribed()
+        receipt = sink.persist(knmi_notifications.provider_event(parsed()), clock())
+        emit(
+            {
+                "status": receipt.outcome,
+                "qos": 1,
+                "event_type": "created",
+                "valid_at": TICK.isoformat(),
+                "new_work": receipt.new_work,
+                "merged_work": receipt.merged_work,
+                "reactivated_work": receipt.reactivated_work,
+            }
+        )
+        emit({"status": "timed_out", "received": 1})
+
+    monkeypatch.setattr(knmi_notifications, "collect", collect)
+    return calls
+
+
+def parsed() -> knmi_notifications.FileNotification:
+    return knmi_notifications.FileNotification(
+        "created",
+        "1.0",
+        "fictional/source",
+        "id-1",
+        None,
+        "KMDS__OPER_P___10M_OBS_L2_202612151450.nc",
+        TICK - knmi_edr.HISTORY_STEP,
+        TICK,
+    )
+
+
+def test_a_session_receives_plans_and_acquires_within_its_limits(
+    session_env: tuple[Path, FakeTime, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path, clock, requested = session_env
+    calls = fake_collect(monkeypatch, clock, "new")
+    command = [
+        *("--database", str(path), "collect-knmi"),
+        *("--station", "0-20000-0-06249", "--parameters", "ta,ff"),
+        *("--live", "--execute", "--seconds", "30", "--max-messages", "5"),
+    ]
+    assert observation_archive_cli.main(command) == 0
+    output = capsys.readouterr().out
+    assert calls == [5]
+    assert "Connected  broker session present no" in output
+    assert "Provider requests 1" in output and requested == ["0-20000-0-06249 event 1"]
+    assert (
+        "Reception  connections 1  broker session present no  failures none" in output
+    )
+    assert "fictional-" not in output
+    summary = ObservationArchive(path).collection_summary(SOURCE, clock(), EVENTS)
+    assert summary.work == {"completed": 1} and summary.pending_events == 0
+
+
+def test_a_failed_session_holds_later_sessions_and_a_connect_clears_the_hold(
+    session_env: tuple[Path, FakeTime, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path, clock, _ = session_env
+    calls = fake_collect(
+        monkeypatch,
+        clock,
+        NotificationError("KNMI MQTT authentication rejected the connection."),
+        "new",
+    )
+    command = [
+        *("--database", str(path), "collect-knmi"),
+        *("--station", "A", "--parameters", "ta"),
+        *("--live", "--seconds", "30"),
+    ]
+    assert observation_archive_cli.main(command) == 1
+    first = capsys.readouterr().out
+    assert "Connection failed (permanent)" in first and "stopped permanent" in first
+    assert observation_archive_cli.main(command) == 0
+    held = capsys.readouterr().out
+    assert "Reception held until" in held and len(calls) == 1
+    clock.now += timedelta(hours=1, minutes=1)
+    assert observation_archive_cli.main(command) == 0
+    assert len(calls) == 2 and "Reception held" not in capsys.readouterr().out
+    session = (
+        ObservationArchive(path).collection_summary(SOURCE, clock(), EVENTS).session
+    )
+    assert session is not None and session.failures == 0 and session.hold_until is None
+
+
+def test_an_expired_broker_session_triggers_one_bounded_reconciliation(
+    session_env: tuple[Path, FakeTime, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path, clock, requested = session_env
+    fake_collect(monkeypatch, clock, "new", "new")
+    command = [
+        *("--database", str(path), "collect-knmi"),
+        *("--station", "A", "--parameters", "ta"),
+        *("--live", "--execute", "--seconds", "30"),
+    ]
+    assert observation_archive_cli.main(command) == 0
+    clock.now += timedelta(hours=30)
+    assert observation_archive_cli.main(command) == 0
+    out = capsys.readouterr().out
+    assert "Reconciliation sweep from" in out
+    status = ObservationArchive(path).collection_summary(SOURCE, clock(), EVENTS)
+    assert status.session is not None and status.session.gap_since is None
+    assert any("recovery" in line for line in requested)
+
+
+# Transactional behaviour
+
+
+def test_a_failure_while_admitting_leaves_progress_and_work_untouched(
+    archive: ObservationArchive,
+) -> None:
+    selection = knmi_refresh.scopes(["A"], ["ta"])
+    since = TICK - timedelta(hours=1)
+    with closing(sqlite3.connect(archive.path)) as db, db:
+        db.execute(
+            """CREATE TRIGGER fail_third BEFORE INSERT ON notification_work
+               WHEN (SELECT COUNT(*) FROM notification_work) >= 2
+               BEGIN SELECT RAISE(ABORT, 'disk full'); END"""
+        )
+    with pytest.raises(Exception, match="rejected the batch|failed"):
+        archive.plan_recovery(
+            selection,
+            NOW,
+            knmi_refresh.RECOVERY_POLICY,
+            EVENTS,
+            since=since,
+            admit=True,
+        )
+    with closing(sqlite3.connect(archive.path)) as db:
+        assert db.execute("SELECT COUNT(*) FROM notification_work").fetchone() == (0,)
+        assert db.execute("SELECT COUNT(*) FROM recovery_scopes").fetchone() == (0,)
+    with closing(sqlite3.connect(archive.path)) as db, db:
+        db.execute("DROP TRIGGER fail_third")
+    plan = archive.plan_recovery(
+        selection, NOW, knmi_refresh.RECOVERY_POLICY, EVENTS, since=since, admit=True
+    )
+    assert plan.total == 7
+
+
+def test_concurrent_recovery_scans_and_receipts_admit_each_tick_once(
+    archive: ObservationArchive,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    selection = knmi_refresh.scopes(["A"], ["ta"])
+    ticks = [TICK - knmi_edr.HISTORY_STEP * n for n in range(6)]
+    barrier = Barrier(4)
+
+    def scan() -> int:
+        barrier.wait()
+        for attempt in range(20):
+            try:
+                result = ObservationArchive(archive.path).plan_recovery(
+                    selection,
+                    NOW,
+                    knmi_refresh.RECOVERY_POLICY,
+                    EVENTS,
+                    since=min(ticks),
+                    admit=True,
+                )
+                return result.total
+            except Exception:  # busy writers retry like the command line would
+                continue
+        raise AssertionError("never admitted")
+
+    def receive(tick: datetime) -> str:
+        barrier.wait()
+        for attempt in range(20):
+            try:
+                return (
+                    ObservationArchive(archive.path)
+                    .record_event(tick_event(tick), NOW, selection, EVENTS)
+                    .outcome
+                )
+            except Exception:
+                continue
+        raise AssertionError("never received")
+
+    with ThreadPoolExecutor(4) as pool:
+        scans = [pool.submit(scan), pool.submit(scan)]
+        receipts = [pool.submit(receive, ticks[0]), pool.submit(receive, ticks[1])]
+        admitted = sum(future.result() for future in scans)
+        assert {future.result() for future in receipts} == {"new"}
+    with closing(sqlite3.connect(archive.path)) as db:
+        rows = db.execute(
+            "SELECT COUNT(*), COUNT(DISTINCT valid_at) FROM notification_work"
+        ).fetchone()
+    assert rows == (6, 6)
+    assert (
+        4 <= admitted <= 6
+    )  # ticks received concurrently are reused, never duplicated
