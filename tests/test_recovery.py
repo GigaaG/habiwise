@@ -679,3 +679,11 @@ def test_incompatible_development_archives_are_rejected_without_changes(
             scopes(), NOW, RECOVERY, EVENTS, admit=True
         )
     assert path.read_bytes() == before
+
+
+def test_an_idle_planning_call_writes_nothing(archive: ObservationArchive) -> None:
+    plan(archive, since=LAST_DUE - STEP * 2)
+    before = archive.path.read_bytes()
+    repeated = plan(archive, NOW + timedelta(minutes=1)).scopes[0]
+    assert (repeated.examined, repeated.new, repeated.revisited) == (0, 0, 0)
+    assert archive.path.read_bytes() == before

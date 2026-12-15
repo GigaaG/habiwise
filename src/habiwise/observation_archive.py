@@ -182,6 +182,10 @@ _SCHEMA = (
     )
     """,
     """
+    CREATE INDEX historical_import_snapshots ON historical_imports (station_key, end_at)
+    WHERE acquisition_kind <> 'historical'
+    """,
+    """
     CREATE TABLE historical_source_records (
         fingerprint TEXT NOT NULL,
         source_uuid TEXT NOT NULL,
@@ -733,6 +737,8 @@ def _check_schema(connection: sqlite3.Connection, *, create: bool) -> None:
                            AND sql LIKE '%''recovery''%')
                AND EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'notification_work'
                            AND sql LIKE '%''reconciliation''%')
+               AND EXISTS (SELECT 1 FROM sqlite_schema
+                           WHERE name = 'historical_import_snapshots')
         """).fetchone()[0]
         if not current:
             raise ArchiveError(
@@ -1878,10 +1884,10 @@ def _covered_ticks(
             """
             SELECT DISTINCT j.value FROM historical_imports AS h, json_each(h.reported_ticks) AS j
             WHERE h.station_key = ? AND h.acquisition_kind <> 'historical'
-                AND h.parameters = ? AND h.start_at < ? AND h.end_at > ?
+                AND h.end_at > ? AND h.start_at < ? AND h.parameters = ?
                 AND j.value >= ? AND j.value < ?
             """,
-            (station_key, _json(scope.parameters), high, low, low, high),
+            (station_key, low, high, _json(scope.parameters), low, high),
         )
     )
     return covered
@@ -2087,26 +2093,38 @@ def _plan_scope(
             (*key, _timestamp(horizon)),
         ).fetchall()
     )
-    db.execute(
-        """
-        INSERT INTO recovery_scopes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT (source, station_id, parameters) DO UPDATE SET
-            coverage_start = excluded.coverage_start, scan_cursor = excluded.scan_cursor,
-            unresolved_from = excluded.unresolved_from, unresolved_to = excluded.unresolved_to,
-            sweep_cursor = excluded.sweep_cursor, sweep_end = excluded.sweep_end,
-            scanned_at = excluded.scanned_at
-        """,
-        (
-            *key,
-            _timestamp(coverage),
-            _timestamp(cursor_after),
-            _optional_timestamp_key(unresolved[0]) if unresolved else None,
-            _optional_timestamp_key(unresolved[1]) if unresolved else None,
-            _optional_timestamp_key(sweep[0]) if sweep else None,
-            _optional_timestamp_key(sweep[1]) if sweep else None,
-            stamp,
-        ),
+    stored = (
+        _timestamp(coverage),
+        _timestamp(cursor_after),
+        _optional_timestamp_key(unresolved[0]) if unresolved else None,
+        _optional_timestamp_key(unresolved[1]) if unresolved else None,
+        _optional_timestamp_key(sweep[0]) if sweep else None,
+        _optional_timestamp_key(sweep[1]) if sweep else None,
     )
+    current = (
+        None
+        if row is None
+        else (
+            row["coverage_start"],
+            row["scan_cursor"],
+            row["unresolved_from"],
+            row["unresolved_to"],
+            row["sweep_cursor"],
+            row["sweep_end"],
+        )
+    )
+    if stored != current:  # an idle call writes nothing
+        db.execute(
+            """
+            INSERT INTO recovery_scopes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (source, station_id, parameters) DO UPDATE SET
+                coverage_start = excluded.coverage_start, scan_cursor = excluded.scan_cursor,
+                unresolved_from = excluded.unresolved_from, unresolved_to = excluded.unresolved_to,
+                sweep_cursor = excluded.sweep_cursor, sweep_end = excluded.sweep_end,
+                scanned_at = excluded.scanned_at
+            """,
+            (*key, *stored, stamp),
+        )
     return ScopeRecovery(
         scope.station.station_id,
         scope.parameters,
