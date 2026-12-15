@@ -3,7 +3,7 @@
 The archive stores normalized weather station metadata and observations in a
 local SQLite file. The Python interface accepts records from any provider.
 The CLI supports recent ingestion from KNMI EDR and WOW, resumable historical
-imports from KNMI EDR, and offline archive inspection. It uses Python's
+KNMI imports, local historical WOW imports, and offline inspection. It uses Python's
 standard-library `sqlite3`.
 
 ## Initialize and inspect
@@ -46,7 +46,7 @@ A query before the first availability has no row for that observation.
 
 Station ordering is by provider and exact station ID. Observation ordering is
 ascending by UTC validity, variable ID, aggregation ID, stored interval
-representation and revision order. Both lists default to 100 rows per page
+representation, source UUID when present, and revision order. Both lists default to 100 rows per page
 with a maximum of 1,000. Use `--offset` to skip rows and a fixed `--as-of`
 when paging a historical search. For consistent pages, keep the archive free
 of writes during the search, including backfills before the cutoff.
@@ -129,8 +129,48 @@ All selected refresh requests must fit the budget. After an interrupted
 refresh, narrow the next refresh to the remaining station and time scopes
 shown by the progress output. A new provider snapshot records new receipts.
 Replaying the same immutable artifact creates no duplicate receipts, including
-for observations selected again by overlapping scopes. A historical WOW file
-importer is pending format verification.
+for observations selected again by overlapping scopes.
+
+## Import historical WOW records
+
+Keep the publisher's monthly gzip file outside version control. The commands
+work offline on Windows and Linux. Replace the fictional path and station UUID
+in the example. The selected month must describe the artifact's UTC export
+month. Use repeatable `--station` options for up to 64 stations and choose
+variable IDs from the [WOW mapping](integrations/wow.md#published-historical-data).
+
+```sh
+uv run --locked python -m habiwise.observation_archive_cli inspect-wow --file local/sample.csv.gz
+uv run --locked python -m habiwise.observation_archive_cli inspect-wow --file local/sample.csv.gz --sample-rows 500
+uv run --locked python -m habiwise.observation_archive_cli --database observations-wow.local.sqlite3 import-wow --file local/sample.csv.gz --month 2025-05 --station 10000000-0000-4000-8000-000000000001 --variables "temperature,relative_humidity,cumulative_precipitation"
+```
+
+Header inspection and basic scope preview read only the header with ordinary
+gzip buffering. `--sample-rows` checks up to 10,000 rows and lists the station
+UUIDs found in that sample. A station can be present later in an unsorted file.
+Append `--execute` to import. Provide `--version-doi`, `--acquired-at` or
+`--published-at` only when verified for the artifact. The file name and its
+filesystem modification time supply no version, publication or acquisition
+evidence. The import summary reports expanded bytes, scanned and selected rows,
+receipts, duplicates and explicitly missing selected values.
+
+Execution makes a sequential SHA-256 pass over the compressed file. If the
+same fingerprint and exact station, month and variable selection were already
+processed, it skips decompression entirely. Otherwise it streams the CSV,
+filters by station, normalizes selected variables, and writes batches of up to
+512 source rows. SQLite stages receipt keys on disk inside one transaction.
+After gzip integrity and the second SHA-256 check succeed, it records a local
+import time and publishes receipts and completion together. An interruption,
+invalid row or corrupt tail rolls back the entire pending selection. Restarting
+an interrupted import reads the compressed file and decompresses from the
+beginning. A changed selection may require another full scan, but overlapping
+records from the same artifact do not create duplicate receipts.
+
+Limits are 8 GiB compressed, 64 GiB expanded, 250 million rows, 256 columns,
+256 KiB per CSV record and 8,192 characters per field. Large imports can hold
+the SQLite writer lock for the duration of a scan. Allow space for archive
+growth, SQLite's temporary receipt data and the rollback journal. The workflow
+uses the local gzip directly and creates no uncompressed CSV copy.
 
 ## What the archive stores
 
@@ -151,6 +191,7 @@ See the [pre-release contract policy](../AGENTS.md#pre-release-contracts).
 | `observation_content` | Distinct normalized value, quality and ordered provider flag pairs. |
 | `observation_retrievals` | Receipt availability and ordering per measurement, with content, optional station metadata receipt and optional historical chunk link. |
 | `historical_imports` | Successful chunks, including empty ones, with source, dataset version, selected station, half-open time window, parameters, optional artifact SHA-256, optional acquisition and publication times, local import time and observation receipt count. |
+| `historical_source_records` | WOW source UUIDs and row provenance by artifact fingerprint, including source validity, provider receipt and update times, and source-reported coordinates and altitude when valid. |
 
 Foreign keys are enabled on each archive connection and enforce station
 scope. Receipt indexes support chronological neighbors and historical
@@ -179,7 +220,10 @@ with no station metadata in the archive or batch is rejected for recent ingestio
 imports can register an identity without metadata. They pin only metadata
 provided explicitly for that chunk when supported by source evidence. KNMI
 historical imports leave metadata unknown because the current catalogue and
-series coordinates cannot establish a historical metadata snapshot.
+series coordinates cannot establish a historical metadata snapshot. WOW rows
+carry their reported location in source-record provenance. The archive keeps
+it separate from the live station catalogue and never promotes it to current
+station metadata.
 
 ### Observation identity and revisions
 
@@ -194,6 +238,15 @@ Within a logical observation, the value, normalized quality and ordered
 provider flags determine content. Scalar types are retained, including the
 difference between an integer flag, a floating-point flag and a boolean
 flag. A revision is a run of consecutive equal content in retrieval order.
+
+WOW raw observations also carry the source UUID as part of their logical
+identity. Different UUIDs at identical station, validity, variable and interval
+remain independently queryable, even with conflicting values. They appear in
+UUID order at the same validity without implying chronological precedence.
+Reusing a source UUID with conflicting values or provenance inside one
+immutable artifact rejects the import. Changed content for the same UUID and
+logical measurement in a different artifact forms a revision. The source
+UUID distinguishes raw records from live aggregates.
 Repeated content extends a run. A sequence A → B → A produces three revisions.
 A live receipt is identified by its logical observation and retrieval instant.
 Replaying identical live content at that instant is idempotent. Conflicting
@@ -272,12 +325,22 @@ can produce a stale or inconsistent backup.
 
 ## Validation and limits
 
-The archive, recent ingestion paths and historical KNMI import have offline
-coverage using temporary SQLite files and fictional provider data. Historical
-KNMI live validation and native Raspberry Pi execution await maintainer
-validation. All provider access is explicit and on demand.
+The archive and both historical import paths have offline coverage using
+temporary SQLite files and fictional provider data. The maintainer validated
+historical KNMI retrieval on Windows. The WOW validation below is local and
+offline. Native Raspberry Pi execution awaits validation.
 
-### Windows historical validation
+### Windows historical KNMI validation
+
+At `a85d1f2fdf06e487b491a30ddae233767fb251d4`, the maintainer passed 447 tests
+in 4.21 seconds with locked sync, Ruff lint and formatting, and mypy. One
+Berkhout request (`0-20000-0-06249`) for `ta,ff` from 2022-07-19 06:00 UTC
+through before 08:00 UTC added 24 observations, revisions and receipts, with
+zero missing values, unreported time slots or omitted parameters. Resume
+showed zero pending requests and repeated execution added no receipts. Station
+metadata remained unknown. The 2022 `--as-of` cutoff returned no rows. SQLite
+integrity returned `ok`, foreign-key violations were zero, and the archive
+reported schema version 1. This validation used the earlier Task 021 layout.
 
 Use the existing local `HABIWISE_KNMI_EDR_API_KEY`. The following PowerShell
 commands use a new archive and attempt at most one two-hour station request.
@@ -309,6 +372,112 @@ Inspect the returned observations, reported gaps and the source acquisition
 and availability times. The 2022 cutoff should return no rows in the fresh
 archive. SQLite should report `ok` and an empty foreign key result.
 
+### Windows historical WOW validation
+
+Use the supplied May 2025 sample and a separate archive. The first block
+uses the prescribed local path, with a fallback if the sample was placed in
+the checkout's `wow` folder. Station IDs are discovered locally and the supplied
+one-station sample is expected to yield exactly one UUID. Review the preview
+before running the import. Omit release, acquisition and publication options
+for this artifact because those values are unverified.
+
+```powershell
+$task021WowFile = 'C:\DEV\habiwise-data\wow\observations_2025_05_public.csv.gz'
+if (-not (Test-Path -LiteralPath $task021WowFile -PathType Leaf)) {
+    $task021WowFile = Join-Path (Get-Location) 'wow\observations_2025_05_public.csv.gz'
+}
+$task021Sample = @(uv run --locked python -m habiwise.observation_archive_cli inspect-wow --file $task021WowFile --sample-rows 1)
+$task021WowStations = @($task021Sample | Where-Object { $_ -match '^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$' })
+if ($LASTEXITCODE -ne 0 -or $task021WowStations.Count -ne 1) { throw 'Expected one WOW station UUID.' }
+$task021WowDb = Join-Path $env:LOCALAPPDATA ("Habiwise\wow-history-validation-" + [guid]::NewGuid().ToString("N") + ".sqlite3")
+$task021WowBase = @('--database', $task021WowDb)
+$task021WowImport = $task021WowBase + @('import-wow', '--file', $task021WowFile, '--month', '2025-05', '--station', $task021WowStations[0], '--variables', 'temperature,relative_humidity,cumulative_precipitation')
+uv run --locked python -m habiwise.observation_archive_cli @task021WowImport
+```
+
+```powershell
+uv run --locked python -m habiwise.observation_archive_cli @task021WowImport --execute
+if ($LASTEXITCODE -ne 0) { throw 'WOW import failed.' }
+uv run --locked python -m habiwise.observation_archive_cli @task021WowImport --execute
+if ($LASTEXITCODE -ne 0) { throw 'WOW replay failed.' }
+uv run --locked python -m habiwise.observation_archive_cli @task021WowBase stats
+$task021WowQuery = $task021WowBase + @('query', '--provider', 'WOW', '--station', $task021WowStations[0], '--start', '2025-05-01T00:00:00Z', '--end', '2025-06-01T00:00:00Z', '--history', '--limit', '3')
+uv run --locked python -m habiwise.observation_archive_cli @task021WowQuery
+uv run --locked python -m habiwise.observation_archive_cli @task021WowQuery --as-of 2025-06-01T00:00:00Z
+@'
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+
+with closing(sqlite3.connect(Path(sys.argv[1]).absolute().as_uri() + '?mode=ro', uri=True)) as db:
+    counts = dict(db.execute('SELECT variable, count(*) FROM observations GROUP BY variable'))
+    assert counts == {'cumulative_precipitation': 3318, 'relative_humidity': 3318, 'temperature': 3318}
+    assert db.execute('SELECT count(*) FROM observation_retrievals').fetchone() == (9954,)
+    assert db.execute("""SELECT count(*) FROM observation_retrievals AS r
+        JOIN observation_content AS c ON c.id = r.content_id
+        WHERE json_extract(c.body, '$.quality') = 'missing'""").fetchone() == (1433,)
+    assert db.execute('SELECT count(*) FROM historical_source_records').fetchone() == (3318,)
+    assert db.execute('SELECT dataset_version, acquired_at, published_at FROM historical_imports').fetchone() == ('unknown', None, None)
+    assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
+    assert db.execute('PRAGMA foreign_key_check').fetchall() == []
+    assert db.execute('PRAGMA user_version').fetchone() == (1,)
+    print('9954 receipts, 8521 numeric values, 1433 explicit missing; schema 1; SQLite checks passed.')
+'@ | uv run --locked python - $task021WowDb
+```
+
+The sample has 3,318 numeric temperature, 1,885 numeric humidity and 3,318
+numeric daily rain values. All daily rain values are zero with unknown quality.
+The importer also preserves 1,433 explicit missing humidity values. Expect
+9,954 observations, revisions and receipts on the first import and zero new
+receipts on replay. The 2025 cutoff should produce no rows. The current query
+shows source UUIDs and provider timestamps separately from archive availability.
+An independent Windows run with this file verified those counts and SQLite
+checks in a fresh 4,120,576-byte archive.
+
+### Task 021 archive and streaming benchmarks
+
+The Task 019 synthetic workload compared `e01f034a3a6356b26debf8ad16ce1a10401739ad`
+with the current Task 021 layout on Windows 11 with Python 3.12.3 and SQLite
+3.45.1. Both runs used fresh databases, two ingestion repetitions and seven
+timed reads per query. Values show baseline followed by Task 021.
+
+| Metric | 10,000 logical observations | 100,000 logical observations |
+| --- | ---: | ---: |
+| Ingestion, logical observations/s | 15,071 → 15,172 | 4,814 → 4,086 |
+| Archive bytes | 2,740,224 → 2,830,336 | 27,250,688 → 27,627,520 |
+| Full statistics, ms | 19.59 → 10.49 | 323.06 → 361.42 |
+| Lightweight statistics, ms | 2.17 → 2.19 | 55.01 → 58.26 |
+| Bounded latest, ms | 3.04 → 3.65 | 10.81 → 13.78 |
+| Bounded history, ms | 3.65 → 4.00 | 11.28 → 13.00 |
+| Bounded as-of, ms | 3.13 → 3.45 | 10.71 → 13.58 |
+| Broad latest, offset 250, ms | 3.70 → 3.86 | 12.54 → 15.33 |
+| Broad history, offset 250, ms | 3.62 → 4.07 | 13.89 → 14.52 |
+| Broad as-of, offset 250, ms | 4.95 → 3.87 | 12.75 → 14.45 |
+
+All six reference pages matched at both workload sizes after omitting the new
+empty provenance fields in the live-only output. Both layouts passed SQLite
+integrity and foreign-key checks. Baseline 100,000-row ingestion varied from
+16.53 to 25.01 seconds. The final runs took 24.29 and 24.66 seconds. SQLite
+still uses ordered observation and receipt indexes for selecting pages. Its
+temporary sort is after the page limit and the additional provenance joins.
+
+Run the bounded mixed and streaming benchmark from the repository root.
+
+```powershell
+uv run --locked python scripts/benchmark_historical_wow.py
+```
+
+The synthetic gzip contained 12,000 rows and took 147,196 compressed bytes
+and 1,881,429 expanded bytes. The importer selected 6,000 rows in 12 batches
+and recorded 18,000 measurements in 6.91 seconds with tracing enabled. Peak
+traced Python allocations were 1,284,319 bytes. That measurement excludes
+SQLite, process and OS memory. The archive included 1,000 live observations
+and occupied 7,512,064 bytes. Median mixed latest, history and live-only
+as-of queries at offset 100 took 15.39, 14.92 and 14.47 ms. Replay rescanned
+zero rows and wrote zero receipts. SQLite reported `ok` and zero foreign-key
+violations.
+
 ### Windows live validation of the earlier development archive
 
 On 2026-12-14, the maintainer ran 394 tests on Windows in 3.93 seconds
@@ -327,7 +496,7 @@ retrieval timestamps. SQLite `PRAGMA integrity_check` returned `ok` and
 passed an unquoted parameter list through a PowerShell function. Quoting
 the list as a single string resolved the argument error.
 
-### Synthetic SQLite baseline
+### Earlier development layout synthetic SQLite baseline
 
 The benchmark ran on Codex Cloud Linux x86-64 (Xeon Platinum 8573C, four-CPU
 quota, Python 3.12.14, SQLite 3.53.1) using fresh temporary files on the
@@ -389,7 +558,7 @@ candidate identities or receipts to fill a page. Finding the beginning of a
 long unchanged run can scan that run for the preceding content change. The
 query optimization uses the original schema-v1 indexes.
 
-### Task 019 benchmark comparison
+### Task 019 benchmark comparison on the earlier development layout
 
 Run the offline benchmark from the repository root.
 
@@ -480,26 +649,19 @@ revision runs, cutoff boundaries, offsets, variable filters and pinned
 metadata. SQLite integrity and foreign-key checks passed on all six retained
 benchmark databases. These results describe the Cloud setup and workload.
 
-### Windows maintainer check for Tasks 018–020
+### Windows regression checks for Tasks 018–020
 
-Run from the repository root in PowerShell. This offline validation is
-pending on native Windows. Use the stacked Task 020 branch for all three
-tasks. The focused run covers the Task 018 socket guard and CLI diagnostics,
-Task 019 archive queries and lightweight statistics, and Task 020 observation
-timing and station selection.
+Run from the current checkout in PowerShell. The Task 021 native Windows
+suite includes the Task 018 socket guard and CLI diagnostics, Task 019 archive
+queries and lightweight statistics, and Task 020 observation timing and station
+selection. Run the benchmark below against a fresh database in the current layout.
 
 ```powershell
-git fetch origin refs/heads/fix/observation-station-reliability:refs/remotes/origin/fix/observation-station-reliability
-git switch fix/observation-station-reliability
-git pull --ff-only origin fix/observation-station-reliability
-git merge-base --is-ancestor 817f73de5b71430688b9d192b17f67e0e2583c45 HEAD
-if ($LASTEXITCODE -ne 0) { throw "Expected Task 019 base is missing" }
 uv sync --locked
 uv run --locked ruff check .
 uv run --locked ruff format --check .
-uv run --locked mypy
-uv run --locked pytest tests/test_offline_guard.py tests/test_cli_arguments.py tests/test_observation_archive.py tests/test_observation_archive_cli.py tests/test_weather_observations.py tests/test_knmi_edr.py tests/test_wow.py tests/test_weather_stations.py tests/test_weather_stations_cli.py
-uv run --locked pytest --durations=20
+uv run --locked python -m mypy
+uv run --locked python -m pytest --durations=20
 git diff --check
 
 $bench = Join-Path $env:LOCALAPPDATA ("Habiwise\archive-bench-{0}" -f [guid]::NewGuid())
@@ -516,12 +678,10 @@ Invoke-ObservationArchive query --provider fictional-0 --station station-0 --sta
 ```
 
 The benchmark performs integrity and foreign-key checks on the fictional
-archive. Compare the full and lightweight record counts. To check a previous
-schema-v1 archive, set `$db` to a local copy made using the backup guidance
-above and rerun `init`, both `stats` modes and the queries with a stored
-station identity and validity range. Keep the resulting archive data local.
-The eventual pull requests still require GitHub Windows and Linux CI and
-the applicable security checks.
+archive. Compare the full and lightweight record counts. Keep earlier archives
+at their existing paths and use the matching checkout for any inspection of
+those layouts. The current CLI rejects earlier development layouts. The
+eventual pull request still requires GitHub CI and applicable security checks.
 
 ### Task 016A optional Windows live check
 

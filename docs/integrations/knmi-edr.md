@@ -143,10 +143,10 @@ uses one station and up to 12 hours per request. It sends adjacent chunks as
 disjoint sets of ten-minute ticks and uses a single timestamp for one tick.
 Selective EDR queries avoid downloading nationwide NetCDF files. The registered
 EDR quota is 1,000 requests per hour and the documented rate limit is 200 per
-second. Habiwise uses serial requests paced within each run. Historical
-requests have offline tests and still require bounded manual live validation.
+second. Habiwise uses serial requests paced within each run. The maintainer
+validated a historical request on native Windows at `a85d1f2`.
 [KNMI EDR API](https://developer.dataplatform.knmi.nl/edr-api)
-· [Historical import and Windows validation](../observation-archive.md#import-historical-knmi-records)
+· [Historical import and Windows validation evidence](../observation-archive.md#windows-historical-knmi-validation)
 
 The collection is licensed under CC BY 4.0. Credit KNMI, link the dataset and
 license, and identify any changes when sharing the normalized data. The

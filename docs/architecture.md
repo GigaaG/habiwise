@@ -201,14 +201,19 @@ import time. For archive queries, live receipts are available at retrieval and
 historical receipts at local import. Stable receipt ordering uses availability
 and a tie-breaker, and revisions group consecutive equal content among
 eligible receipts. Each receipt preserves its pinned station context, which
-can be unknown for an identity-only historical station.
+can be unknown for an identity-only historical station. Raw WOW source UUIDs
+distinguish coavailable records. Their upstream receipt and update times and
+row-level locations remain part of source provenance.
 
 `habiwise.observation_archive_cli` composes the archive and the existing
 KNMI EDR and WOW adapters. Inspection and KNMI historical scope preview run
 offline. The historical import issues bounded, explicitly requested KNMI
 location queries. Archive data has no Home Profile dependency. The evolved
 pre-release schema remains v1 and rejects earlier layouts without changing
-their files. [Observation archive guide](observation-archive.md)
+their files. `habiwise.wow_history` streams local monthly gzip artifacts with
+bounded batches. SQLite stages receipt keys in the same transaction that
+publishes availability and completion after the artifact passes its final
+integrity checks. [Observation archive guide](observation-archive.md)
 
 ## Runtime and data
 

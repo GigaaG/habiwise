@@ -35,8 +35,9 @@ privacy-focused home intelligence.
   SQLite, query their retrieval and revision history offline, and use
   lightweight counts for a quick archive summary. The original archive was
   verified with live KNMI and WOW data on Windows on 2026-12-14.
-  Preview and resume bounded historical KNMI EDR imports. Historical imports
-  have offline test coverage and await maintainer live validation.
+  Preview and resume bounded historical KNMI EDR imports, validated live by
+  the maintainer on Windows. Stream selected historical WOW observations from
+  local gzip files and query their provenance offline.
   [Observation archive guide](docs/observation-archive.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring

@@ -67,23 +67,49 @@ per minute per site for send endpoints.
 ## Published historical data
 
 RMI publishes monthly raw observations from the WOW-BE and WOW-NL community
-from May 2025 onward, as received and without quality control. The verified
-DataCite metadata for release v1.2 (2026-12-01) covers through October 2026
-and describes gzip-compressed CSV files with one row per reported observation.
-The release is CC BY 4.0. Credit Maarten Reyniers and the Royal Meteorological
-Institute of Belgium, cite the concept DOI, identify the specific release used
-and indicate changes when sharing derived data.
-[WOW-BE open data][be] · [WOW-NL open data][nl] · [Dataset citation][history]
-· [Version v1.2 metadata](https://api.datacite.org/dois/10.5281/zenodo.24711881)
+from May 2025 onward, as received and without quality control. Habiwise imports
+selected observations from a local monthly gzip file. The publisher README
+defines UTF-8 CSV with a header, quoted fields and UTC dates without offsets.
+The importer reads columns by name and accepts additional columns. The file
+name identifies the export month. A specific release DOI requires separate
+evidence. The supplied May 2025 artifact has no verified version DOI.
+[WOW-BE open data][be] · [WOW-NL open data][nl] · [Local import guide](../observation-archive.md#import-historical-wow-records)
 
-The version-matched Zenodo README and its file-content endpoint could not be
-retrieved from the development environment. The raw column layout, station
-identifiers, timestamp meanings, units, missing values, quality indicators
-and available station metadata still require the release README and a small
-representative sample. Historical WOW file import remains pending under
-[#43](https://github.com/GigaaG/habiwise/issues/43). The published raw rows
-have their own measurement semantics, separate from the live snapshot's
-five-minute aggregates.
+Reyniers, M. *WOW-BE personal weather station network: raw data*. Royal
+Meteorological Institute of Belgium. Zenodo. Licence CC BY 4.0. Cite the
+concept DOI, add the version DOI when verified for the artifact, and identify
+changes when sharing derived data. [Concept DOI][history] · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+Historical `site_id` is the UUID of the same upstream Site used in the live
+GeoJSON. Each raw observation also has its own `id` UUID. `dateutc` is the
+station-reported validity. `created_at` is receipt by WOW-BE and `updated_at`
+is the last modification by WOW-BE. Late uploads retain all three times.
+Habiwise acquisition and dataset publication are separate optional timestamps.
+The importer preserves finite reported coordinates within WGS84 bounds and
+reported altitude in metres on each source row. Missing or invalid location
+fields stay unknown, and a later location does not change older records.
+The raw file supplies no verified station name, reporting interval or sensor
+metadata. [Upstream observation model][raw-observation] · [Live controller][observation]
+
+| Source column | Archive variable | Conversion and aggregation |
+| --- | --- | --- |
+| `tempf`, `dewptf` | `temperature`, `dew_point` | (°F − 32) × 5/9 to °C. Aggregation unknown. |
+| `humidity` | `relative_humidity` | Percent. Aggregation unknown. |
+| `baromin`, `absbaromin` | `pressure_msl`, `surface_pressure` | inHg × 33.86389 to hPa. Aggregation unknown. |
+| `windspeedmph` | `wind_speed` | mph × 1.609344 to km/h. Instantaneous. |
+| `windgustmph` | `wind_gust` | mph × 1.609344 to km/h. Aggregation and duration unknown. |
+| `winddir` | `wind_direction` | Degrees. Instantaneous. |
+| `dailyrainin` | `cumulative_precipitation` | in × 25.4 to mm. Station-defined cumulative counter with uncertain reset time. |
+| `solarradiation` | `solar_irradiance` | W/m². Generic irradiance with unknown aggregation. |
+
+Empty values and numeric `-9999` become explicit missing measurements. Finite
+values, including zero and unusual readings, keep unknown quality. The source
+can have incorrect timestamps, coordinates, units and zeros. No cadence or
+five-minute aggregation is assigned to raw rows. The importer leaves `rainin`
+out because upload software disagrees on its meaning. Visibility has ambiguous
+units. Soil moisture, soil temperature, gust direction and any other unmapped
+columns are outside the current historical mapping.
+[NIST pressure conversions](https://www.nist.gov/pml/owm/metric-si/unit-conversion/pressure-and-gas-flow-unit-conversions)
 
 ## Measurements and timestamps
 
@@ -186,6 +212,7 @@ historical retrieval remain deferred.
 [v2]: https://github.com/KMI-IRM/wowbe/blob/15b43d8167fc50689d5cd9d04c48634508cbd297/routes/api/v2.php
 [v1]: https://github.com/KMI-IRM/wowbe/blob/15b43d8167fc50689d5cd9d04c48634508cbd297/routes/api/v1.php
 [observation]: https://github.com/KMI-IRM/wowbe/blob/15b43d8167fc50689d5cd9d04c48634508cbd297/app/Http/Controllers/API/ObservationController.php
+[raw-observation]: https://github.com/KMI-IRM/wowbe/blob/15b43d8167fc50689d5cd9d04c48634508cbd297/app/Models/Observation.php
 [observation-v1]: https://github.com/KMI-IRM/wowbe/blob/15b43d8167fc50689d5cd9d04c48634508cbd297/app/Http/Controllers/API/V1/ObservationController.php
 [map]: https://github.com/KMI-IRM/wowbe/blob/15b43d8167fc50689d5cd9d04c48634508cbd297/resources/js/components/MapLibre.vue
 [site]: https://github.com/KMI-IRM/wowbe/blob/15b43d8167fc50689d5cd9d04c48634508cbd297/app/Models/Site.php
