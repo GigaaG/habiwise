@@ -40,9 +40,14 @@ privacy-focused home intelligence.
   local gzip files and query their provenance offline.
   Preview or explicitly run a bounded KNMI station refresh. It reuses recent
   archived measurements and reports freshness, provider failures and when
-  another request is allowed. The refresh cycle is covered by offline tests.
+  another request is allowed. The maintainer verified this workflow with live
+  KNMI EDR data on Windows.
   [KNMI refresh guide](docs/integrations/knmi-edr.md#refresh-selected-observations)
-  [Observation archive guide](docs/observation-archive.md)
+  · [Observation archive guide](docs/observation-archive.md)
+  Preview the KNMI MQTT subscription offline or explicitly listen for a small
+  sample of file events. Live MQTT validation is pending. Automatic collection
+  and gap recovery are planned.
+  [KNMI notification guide](docs/integrations/knmi-notifications.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)

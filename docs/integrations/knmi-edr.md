@@ -199,7 +199,8 @@ commands, other archives and other applications can share the same key
 without sharing these gates. The cycle therefore provides coordination for
 this archive and cannot account for total key usage.
 
-MQTT notification triggers and historical gap recovery are future work
+The [KNMI MQTT diagnostic](knmi-notifications.md) can listen for file events.
+Automatic refresh from those events and historical gap recovery are future work
 under [#44](https://github.com/GigaaG/habiwise/issues/44). Forecast run-aware
 refresh is tracked by [#58](https://github.com/GigaaG/habiwise/issues/58)
 and recurring WOW access by [#51](https://github.com/GigaaG/habiwise/issues/51).
@@ -207,6 +208,14 @@ The current workflow runs on a local Windows or Linux machine with no
 household hardware or background service.
 
 ### Windows maintainer validation
+
+For Task 022, the maintainer ran native Windows validation at
+`eb44669e8c91af23e23ea44938d4847665f2e62b`. The automated suite passed
+489 tests in 6.82 seconds. The live Berkhout `ta,ff` workflow used
+0 / 1 / 0 / 0 provider requests for preview, execution, immediate repeat
+and status. The archive contained 12 observations and 12 receipts, reported
+freshness `fresh` and provider health `ok`, and preserved refresh state
+across separate CLI processes. Schema 1 and SQLite integrity checks passed.
 
 Run from the repository root in PowerShell with the existing
 `HABIWISE_KNMI_EDR_API_KEY` available privately in the environment. Use one

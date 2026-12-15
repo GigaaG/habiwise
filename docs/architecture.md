@@ -233,6 +233,15 @@ lets another process recover after interruption and prevents a superseded
 attempt from committing. Coordination covers refresh calls sharing the same
 archive file. [KNMI refresh guide](integrations/knmi-edr.md#refresh-selected-observations)
 
+### KNMI notification diagnostics
+
+The KNMI MQTT adapter owns broker authentication, the scoped subscription and
+the translation of file events to structured diagnostics. The CLI starts one
+bounded session on explicit request. This path is independent of the EDR
+acquisition and SQLite archive. Durable receipt, EDR scheduling and gap
+reconciliation are future work.
+[KNMI notification guide](integrations/knmi-notifications.md)
+
 ## Runtime and data
 
 Target a locally hosted Linux/Raspberry Pi deployment initially. A single process or modest container composition is preferred until measured needs justify alternatives. Home Assistant may provide device connectivity; Habiwise owns its own application decisions, not a duplicate device ecosystem. Choose storage, transport, API framework and scheduling mechanisms in the first relevant use case rather than now.

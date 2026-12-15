@@ -2,10 +2,16 @@
 
 ## Unreleased
 
+- Add a bounded MQTT diagnostic for KNMI ten-minute observation file events
+  with an offline subscription preview and an explicit live session. Automated
+  coverage is offline and live notification validation is pending (#44).
+  [KNMI notification guide](docs/integrations/knmi-notifications.md)
+
 - Add an explicit KNMI observation refresh cycle with offline preview and status,
   shared archive freshness, concurrent request deduplication and persistent
   spacing and backoff. The current development schema stays at v1 and requires
-  a fresh archive path (#44).
+  a fresh archive path (#44). The maintainer validated refresh on Windows with
+  live KNMI EDR data.
   [KNMI refresh guide](docs/integrations/knmi-edr.md#refresh-selected-observations)
 
 - Add resumable historical KNMI EDR imports with offline scope preview and
