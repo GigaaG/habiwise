@@ -17,6 +17,7 @@ from habiwise.provider_refresh import (
     RefreshPolicy,
     RefreshScope,
 )
+from habiwise.recovery import ReconnectPolicy, RecoveryPolicy
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
     ObservedVariable,
@@ -166,3 +167,30 @@ def acquire_ticks(claim: Claim) -> TickAcquisition:
         result.observations,
         frozenset(result.reported),
     )
+
+
+# Engineering defaults for gap recovery. KNMI documents that observation files may
+# be updated for up to seven days, which bounds the automatic horizon. The
+# five-minute allowance reuses the observed publication delay of the event
+# policy. Cooldowns, caps and batch sizes are Habiwise choices, not provider rules.
+RECOVERY_POLICY = RecoveryPolicy(
+    step=knmi_edr.HISTORY_STEP,
+    allowance=timedelta(minutes=5),
+    horizon=timedelta(days=7),
+    scan_ticks=7 * 24 * 6,
+    admit_limit=500,
+    pending_headroom=1_000,
+    incomplete_cooldown=timedelta(hours=6),
+    partial_cooldown=timedelta(hours=24),
+    max_revisits=3,
+    sweep_lookback=timedelta(hours=24),
+)
+# Provisional reconnect defaults, not provider requirements.
+RECONNECT_POLICY = ReconnectPolicy(
+    initial=timedelta(seconds=5),
+    maximum=timedelta(minutes=5),
+    jitter=0.2,
+    max_attempts=5,
+    permanent_hold=timedelta(hours=1),
+    local_hold=timedelta(minutes=5),
+)

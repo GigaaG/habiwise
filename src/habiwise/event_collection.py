@@ -25,6 +25,10 @@ from habiwise.weather_observations import (
 
 PUBLICATION = "publication"
 CORRECTION = "correction"
+# Locally generated reasons to acquire a tick. They are not provider events.
+RECOVERY = "recovery"
+RECONCILIATION = "reconciliation"
+PROVIDER_MOTIVATIONS = (PUBLICATION, CORRECTION)
 PRIORITIES = ("current", "recent", "older")
 
 
@@ -63,6 +67,9 @@ class CollectionPolicy:
     event_admission_limit: int
     max_pending_work: int
     prune_batch: int
+    # After this many consecutive priority claims, the next claim serves the
+    # longest-waiting eligible group. Persisted, so it survives short cycles.
+    priority_streak: int = 4
 
     def retry_delay(self, attempts: int) -> timedelta:
         """Delay after the given number of unsuccessful attempts (at least one)."""
@@ -115,6 +122,12 @@ class WorkItem:
     result: str | None
     claim_expires: datetime | None = None
     finished_at: datetime | None = None
+    recovery_count: int = 0
+
+    @property
+    def origin(self) -> str:
+        """Provider events and local recovery acquire under different provenance."""
+        return "event" if self.motivation in PROVIDER_MOTIVATIONS else "recovery"
 
     def priority(self, now: datetime, policy: CollectionPolicy) -> int:
         """Rank 0 for current publications, 1 for recent and 2 for older work."""
@@ -158,6 +171,10 @@ class WorkGroup:
         return self.items[0].station_id
 
     @property
+    def origin(self) -> str:
+        return self.items[0].origin
+
+    @property
     def parameters(self) -> tuple[str, ...]:
         return self.items[0].parameters
 
@@ -168,15 +185,26 @@ def plan_groups(
     """Combine adjacent eligible ticks and order groups by priority, then waiting time."""
     eligible = sorted(
         (item for item in items if item.condition(now) in ("eligible", "interrupted")),
-        key=lambda item: (item.source, item.station_id, item.parameters, item.valid_at),
+        key=lambda item: (
+            item.source,
+            item.station_id,
+            item.parameters,
+            item.origin,
+            item.valid_at,
+        ),
     )
     runs: list[list[WorkItem]] = []
     for item in eligible:
         previous = runs[-1][-1] if runs else None
         if (
             previous is not None
-            and (previous.source, previous.station_id, previous.parameters)
-            == (item.source, item.station_id, item.parameters)
+            and (
+                previous.source,
+                previous.station_id,
+                previous.parameters,
+                previous.origin,
+            )
+            == (item.source, item.station_id, item.parameters, item.origin)
             and item.valid_at - previous.valid_at == policy.reporting_step
             and len(runs[-1]) < policy.max_ticks
         ):
@@ -260,6 +288,11 @@ class SessionInfo:
     session_present: bool | None
     subscribed_at: datetime | None
     rejected: int
+    gap_since: datetime | None = None  # a lost broker session may have missed events
+    failures: int = 0  # consecutive failed connection sessions
+    failure_kind: str | None = None
+    failed_at: datetime | None = None
+    hold_until: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -372,8 +405,10 @@ def run_cycle(
 ) -> CycleResult:
     """Run at most a budget of requests. Wait only for one source spacing.
 
-    If a multi-request cycle reaches its final slot, it serves the
-    longest-waiting eligible group.
+    A multi-request cycle serves the longest-waiting eligible group in its final
+    slot. Independently, the store counts consecutive priority claims across
+    cycles and restarts and serves that group once the streak reaches its
+    bound, so a budget of one cannot starve older work indefinitely.
     """
     limit = policy.request_budget if budget is None else budget
     outcomes: list[WorkOutcome] = []

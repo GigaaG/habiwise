@@ -43,6 +43,18 @@ from habiwise.provider_refresh import (
     plan,
     source_failure,
 )
+from habiwise.recovery import (
+    RecoveryPlan,
+    RecoveryPolicy,
+    ScopeProgress,
+    ScopeRecovery,
+    ceil_tick,
+    due_end,
+    floor_tick,
+    horizon_start,
+    ranges,
+    ticks,
+)
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
     MeasurementInterval,
@@ -157,9 +169,10 @@ _SCHEMA = (
         published_at TEXT,
         imported_at TEXT NOT NULL CHECK (acquired_at <= imported_at),
         observation_count INTEGER NOT NULL CHECK (observation_count >= 0),
-        acquisition_kind TEXT NOT NULL CHECK (acquisition_kind IN ('historical', 'event')),
+        acquisition_kind TEXT NOT NULL
+            CHECK (acquisition_kind IN ('historical', 'event', 'recovery')),
         reported_ticks TEXT,
-        CHECK ((acquisition_kind = 'event') = (reported_ticks IS NOT NULL)),
+        CHECK ((acquisition_kind <> 'historical') = (reported_ticks IS NOT NULL)),
         UNIQUE (station_key, imported_at, id)
     )
     """,
@@ -235,7 +248,12 @@ _SCHEMA = (
         connected_at TEXT,
         session_present INTEGER,
         subscribed_at TEXT,
-        rejected INTEGER NOT NULL DEFAULT 0
+        rejected INTEGER NOT NULL DEFAULT 0,
+        gap_since TEXT,
+        failures INTEGER NOT NULL DEFAULT 0,
+        failure_kind TEXT,
+        failed_at TEXT,
+        hold_until TEXT
     ) WITHOUT ROWID
     """,
     """
@@ -263,7 +281,9 @@ _SCHEMA = (
         parameters TEXT NOT NULL,
         valid_at TEXT NOT NULL,
         state TEXT NOT NULL CHECK (state IN ('pending', 'completed', 'incomplete', 'invalid')),
-        motivation TEXT NOT NULL CHECK (motivation IN ('publication', 'correction')),
+        motivation TEXT NOT NULL CHECK (
+            motivation IN ('publication', 'correction', 'recovery', 'reconciliation')
+        ),
         generation INTEGER NOT NULL CHECK (generation >= 1),
         settled_generation INTEGER NOT NULL CHECK (settled_generation <= generation),
         created_at TEXT NOT NULL,
@@ -275,6 +295,7 @@ _SCHEMA = (
         claimed_generation INTEGER,
         claim_expires TEXT,
         finished_at TEXT,
+        recovery_count INTEGER NOT NULL DEFAULT 0,
         UNIQUE (source, station_id, parameters, valid_at)
     )
     """,
@@ -292,6 +313,30 @@ _SCHEMA = (
     """,
     """
     CREATE INDEX notification_event_work_by_work ON notification_event_work (work_id)
+    """,
+    """
+    CREATE TABLE recovery_scopes (
+        source TEXT NOT NULL,
+        station_id TEXT NOT NULL,
+        parameters TEXT NOT NULL,
+        coverage_start TEXT NOT NULL,
+        scan_cursor TEXT NOT NULL,
+        unresolved_from TEXT,
+        unresolved_to TEXT,
+        sweep_cursor TEXT,
+        sweep_end TEXT,
+        scanned_at TEXT,
+        PRIMARY KEY (source, station_id, parameters),
+        CHECK (coverage_start <= scan_cursor),
+        CHECK ((sweep_cursor IS NULL) = (sweep_end IS NULL)),
+        CHECK ((unresolved_from IS NULL) = (unresolved_to IS NULL))
+    ) WITHOUT ROWID
+    """,
+    """
+    CREATE TABLE collection_state (
+        source TEXT PRIMARY KEY,
+        priority_streak INTEGER NOT NULL CHECK (priority_streak >= 0)
+    ) WITHOUT ROWID
     """,
 )
 
@@ -678,7 +723,16 @@ def _check_schema(connection: sqlite3.Connection, *, create: bool) -> None:
                AND (SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table'
                     AND name IN ('refresh_sources', 'refresh_scopes',
                                  'notification_sessions', 'notification_events',
-                                 'notification_work', 'notification_event_work')) = 6
+                                 'notification_work', 'notification_event_work',
+                                 'recovery_scopes', 'collection_state')) = 8
+               AND EXISTS (SELECT 1 FROM pragma_table_info('notification_work')
+                           WHERE name = 'recovery_count')
+               AND EXISTS (SELECT 1 FROM pragma_table_info('notification_sessions')
+                           WHERE name = 'hold_until')
+               AND EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'historical_imports'
+                           AND sql LIKE '%''recovery''%')
+               AND EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'notification_work'
+                           AND sql LIKE '%''reconciliation''%')
         """).fetchone()[0]
         if not current:
             raise ArchiveError(
@@ -1239,16 +1293,40 @@ class ObservationArchive:
                     """
                     UPDATE notification_sessions SET connected_at = ?,
                         session_present = ?,
-                        subscribed_at = CASE WHEN ? THEN subscribed_at END
+                        subscribed_at = CASE WHEN ? THEN subscribed_at END,
+                        gap_since = CASE WHEN ? THEN gap_since
+                            ELSE COALESCE(gap_since, connected_at) END,
+                        failures = 0, hold_until = NULL
                     WHERE source = ?
                     """,
-                    (stamp, connected, connected, source),
+                    (stamp, connected, connected, connected, source),
                 )
             row = db.execute(
                 "SELECT client_id, subscribed_at FROM notification_sessions WHERE source = ?",
                 (source,),
             ).fetchone()
             return row["client_id"], row["subscribed_at"] is not None
+
+    def record_connection_failure(
+        self, source: str, now: datetime, kind: str, hold: timedelta
+    ) -> None:
+        """Count a failed connection session and hold further sessions for a while."""
+        with self._connect(write=True) as db:
+            db.execute(
+                """
+                UPDATE notification_sessions SET failed_at = ?, failure_kind = ?,
+                    failures = failures + 1, hold_until = ?
+                WHERE source = ?
+                """,
+                (_timestamp(now), kind, _timestamp(now + hold), source),
+            )
+
+    def connection_failures(self, source: str) -> int:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT failures FROM notification_sessions WHERE source = ?", (source,)
+            ).fetchone()
+            return int(row["failures"]) if row is not None else 0
 
     def record_subscription(self, source: str, now: datetime) -> None:
         with self._connect(write=True) as db:
@@ -1367,16 +1445,29 @@ class ObservationArchive:
             clock = now
             now = clock() if callable(clock) else clock
             items = _pending_work(db, policy.max_pending_work)
-            group = choose(plan_groups(items, now, policy), oldest=oldest)
+            groups = plan_groups(items, now, policy)
             due = next_due(items, now)
-            if group is None:
+            if not groups:
                 return ClaimResult("idle", next_due=due)
-            source = group.items[0].source
+            source = groups[0].items[0].source
+            streak = _priority_streak(db, source)
+            longest = choose(groups, oldest=True)
+            serve_oldest = oldest or streak >= policy.priority_streak
+            group = longest if serve_oldest else choose(groups, oldest=False)
+            assert group is not None
             now = clock() if callable(clock) else clock
             gate = _claim_source(db, source, now, gate_policy)
             if not gate.reserved:
                 return ClaimResult(gate.decision, gate=gate, next_due=due)
             stamp = _timestamp(now)
+            # Progress counts reservations only, so early or failed cycles keep it.
+            db.execute(
+                """
+                INSERT INTO collection_state VALUES (?, ?)
+                ON CONFLICT (source) DO UPDATE SET priority_streak = excluded.priority_streak
+                """,
+                (source, 0 if group == longest else streak + 1),
+            )
             db.executemany(
                 """
                 UPDATE notification_work SET claimed_at = ?,
@@ -1435,6 +1526,7 @@ class ObservationArchive:
                     metadata=None,
                     refresh=True,
                     reported_ticks=acquisition.reported,
+                    kind=group.origin,
                 )
                 ticks = _settle_work(db, claim, rows, available_at, policy, assessment)
                 return _outcome(claim, "stored", ticks)
@@ -1509,6 +1601,75 @@ class ObservationArchive:
         with self._connect(write=True) as db:
             return _prune(db, now, policy)
 
+    def plan_recovery(
+        self,
+        scopes: Sequence[RefreshScope],
+        now: datetime,
+        policy: RecoveryPolicy,
+        collection: CollectionPolicy,
+        *,
+        session: str | None = None,
+        since: datetime | None = None,
+        sweep_from: datetime | None = None,
+        admit: bool = False,
+        clear_unresolved: bool = False,
+    ) -> RecoveryPlan:
+        """Find missing ticks and admit bounded recovery work in one transaction.
+
+        Without admit the identical planning runs and is rolled back, so a preview
+        reports exactly what an admission would do. Neither touches the provider.
+        The notification source, when given, supplies a lost-session continuity gap.
+        """
+        try:
+            with self._connect(write=True) as db:
+                plan = _plan_recovery(
+                    db,
+                    scopes,
+                    now,
+                    policy,
+                    collection,
+                    session=session,
+                    since=since,
+                    sweep_from=sweep_from,
+                    admit=admit,
+                    clear_unresolved=clear_unresolved,
+                )
+                if not admit:
+                    raise _Preview(plan)
+                return plan
+        except _Preview as preview:
+            return preview.plan
+
+    def recovery_progress(self, source: str) -> list[ScopeProgress]:
+        """Read durable recovery progress without changing the archive."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM recovery_scopes WHERE source = ? ORDER BY station_id, parameters",
+                (source,),
+            )
+            return [
+                ScopeProgress(
+                    row["station_id"],
+                    tuple(json.loads(row["parameters"])),
+                    datetime.fromisoformat(row["coverage_start"]),
+                    datetime.fromisoformat(row["scan_cursor"]),
+                    (
+                        datetime.fromisoformat(row["unresolved_from"]),
+                        datetime.fromisoformat(row["unresolved_to"]),
+                    )
+                    if row["unresolved_from"] is not None
+                    else None,
+                    (
+                        datetime.fromisoformat(row["sweep_cursor"]),
+                        datetime.fromisoformat(row["sweep_end"]),
+                    )
+                    if row["sweep_cursor"] is not None
+                    else None,
+                    _optional_timestamp(row["scanned_at"]),
+                )
+                for row in rows
+            ]
+
     def pending_work(self, limit: int) -> list[WorkItem]:
         """Read pending work by due time without changing the archive."""
         with self._connect() as db:
@@ -1576,10 +1737,447 @@ class ObservationArchive:
                     else bool(session["session_present"]),
                     _optional_timestamp(session["subscribed_at"]),
                     session["rejected"],
+                    _optional_timestamp(session["gap_since"]),
+                    session["failures"],
+                    session["failure_kind"],
+                    _optional_timestamp(session["failed_at"]),
+                    _optional_timestamp(session["hold_until"]),
                 )
                 if session is not None
                 else None,
             )
+
+
+class _Preview(Exception):
+    """Carries a planned result out of a transaction that must roll back."""
+
+    def __init__(self, plan: RecoveryPlan) -> None:
+        super().__init__("preview")
+        self.plan = plan
+
+
+class _Room:
+    """Remaining admissions in one planning call."""
+
+    def __init__(self, left: int) -> None:
+        self.left = left
+
+    def take(self) -> bool:
+        if self.left <= 0:
+            return False
+        self.left -= 1
+        return True
+
+
+def _plan_recovery(
+    db: sqlite3.Connection,
+    scopes: Sequence[RefreshScope],
+    now: datetime,
+    policy: RecoveryPolicy,
+    collection: CollectionPolicy,
+    *,
+    session: str | None,
+    since: datetime | None,
+    sweep_from: datetime | None,
+    admit: bool,
+    clear_unresolved: bool,
+) -> RecoveryPlan:
+    end = due_end(now, policy)
+    horizon = horizon_start(now, policy)
+    if since is not None:
+        since = ceil_tick(since, policy.step)
+        if since < horizon:
+            raise ArchiveError(
+                "Choose a recovery start within the automatic recovery horizon."
+            )
+        since = min(since, end)
+    (pending,) = db.execute(
+        "SELECT COUNT(*) FROM notification_work WHERE state = 'pending'"
+    ).fetchone()
+    # Provider notifications keep headroom: recovery never fills the pending cap.
+    capacity = max(collection.max_pending_work - policy.pending_headroom - pending, 0)
+    room = _Room(min(policy.admit_limit, capacity))
+    gap = None
+    if session is not None:
+        row = db.execute(
+            "SELECT gap_since FROM notification_sessions WHERE source = ?", (session,)
+        ).fetchone()
+        gap = _optional_timestamp(row[0]) if row else None
+    results = []
+    for scope in scopes:
+        results.append(
+            _plan_scope(
+                db,
+                scope,
+                now,
+                policy,
+                room,
+                end=end,
+                horizon=horizon,
+                since=since,
+                sweep_from=sweep_from,
+                gap=gap,
+                clear_unresolved=clear_unresolved,
+            )
+        )
+    # Sweep ranges are durable in their scopes, so the continuity gap is consumed.
+    if scopes and session is not None:
+        db.execute(
+            "UPDATE notification_sessions SET gap_since = NULL WHERE source = ?",
+            (session,),
+        )
+    sweep_start = min(
+        (value for value in (gap, sweep_from) if value is not None), default=None
+    )
+    return RecoveryPlan(
+        now,
+        admit,
+        pending,
+        min(policy.admit_limit, capacity),
+        tuple(results),
+        sweep_start,
+        end + policy.allowance,
+    )
+
+
+def _covered_ticks(
+    db: sqlite3.Connection,
+    scope: RefreshScope,
+    station_key: int | None,
+    first: datetime,
+    end: datetime,
+) -> set[str]:
+    """Ticks with an archived measurement row or a recorded provider response.
+
+    Both reads use indexes: the observation lookup per station and variable, and
+    the station's event or recovery snapshots through their reported ticks.
+    """
+    if station_key is None:
+        return set()
+    low, high = _timestamp(first), _timestamp(end)
+    names = [variable_id(variable) for variable in scope.variables]
+    marks = ", ".join("?" * len(names))
+    covered = {
+        row[0]
+        for row in db.execute(
+            f"""
+            SELECT DISTINCT valid_at FROM observations
+            WHERE station_key = ? AND variable IN ({marks}) AND valid_at >= ? AND valid_at < ?
+            """,
+            (station_key, *names, low, high),
+        )
+    }
+    covered.update(
+        row[0]
+        for row in db.execute(
+            """
+            SELECT DISTINCT j.value FROM historical_imports AS h, json_each(h.reported_ticks) AS j
+            WHERE h.station_key = ? AND h.acquisition_kind <> 'historical'
+                AND h.parameters = ? AND h.start_at < ? AND h.end_at > ?
+                AND j.value >= ? AND j.value < ?
+            """,
+            (station_key, _json(scope.parameters), high, low, low, high),
+        )
+    )
+    return covered
+
+
+def _scope_work(
+    db: sqlite3.Connection, key: tuple[str, str, str], first: datetime, end: datetime
+) -> dict[str, sqlite3.Row]:
+    rows = db.execute(
+        """
+        SELECT id, valid_at, state, recovery_count FROM notification_work
+        WHERE source = ? AND station_id = ? AND parameters = ? AND valid_at >= ? AND valid_at < ?
+        """,
+        (*key, _timestamp(first), _timestamp(end)),
+    )
+    return {row["valid_at"]: row for row in rows}
+
+
+def _insert_recovery_work(
+    db: sqlite3.Connection,
+    key: tuple[str, str, str],
+    tick: datetime,
+    motivation: str,
+    stamp: str,
+) -> None:
+    db.execute(
+        """
+        INSERT INTO notification_work(
+            source, station_id, parameters, valid_at, state, motivation, generation,
+            settled_generation, created_at, pending_since, due_at, attempts
+        ) VALUES (?, ?, ?, ?, 'pending', ?, 1, 0, ?, ?, ?, 0)
+        """,
+        (*key, _timestamp(tick), motivation, stamp, stamp, stamp),
+    )
+
+
+def _reactivate(
+    db: sqlite3.Connection, work_id: int, motivation: str, stamp: str
+) -> None:
+    db.execute(
+        """
+        UPDATE notification_work SET state = 'pending', generation = generation + 1,
+            motivation = ?, pending_since = ?, due_at = ?, attempts = 0, result = NULL,
+            finished_at = NULL, recovery_count = recovery_count + 1
+        WHERE id = ? AND state IN ('completed', 'incomplete')
+        """,
+        (motivation, stamp, stamp, work_id),
+    )
+
+
+_MAX_RANGES = 20
+
+
+def _plan_scope(
+    db: sqlite3.Connection,
+    scope: RefreshScope,
+    now: datetime,
+    policy: RecoveryPolicy,
+    room: _Room,
+    *,
+    end: datetime,
+    horizon: datetime,
+    since: datetime | None,
+    sweep_from: datetime | None,
+    gap: datetime | None,
+    clear_unresolved: bool,
+) -> ScopeRecovery:
+    key = _refresh_key(scope)
+    stamp = _timestamp(now)
+    row = db.execute(
+        "SELECT * FROM recovery_scopes WHERE source = ? AND station_id = ? AND parameters = ?",
+        key,
+    ).fetchone()
+    unresolved: tuple[datetime, datetime] | None = None
+    sweep: tuple[datetime, datetime] | None = None
+    if row is None:
+        # A new selection starts collecting now, or at an explicit bounded start.
+        coverage = cursor = since if since is not None else end
+    else:
+        coverage = datetime.fromisoformat(row["coverage_start"])
+        cursor = datetime.fromisoformat(row["scan_cursor"])
+        if row["unresolved_from"] is not None:
+            unresolved = (
+                datetime.fromisoformat(row["unresolved_from"]),
+                datetime.fromisoformat(row["unresolved_to"]),
+            )
+        if row["sweep_cursor"] is not None:
+            sweep = (
+                datetime.fromisoformat(row["sweep_cursor"]),
+                datetime.fromisoformat(row["sweep_end"]),
+            )
+        if since is not None and since < coverage:
+            coverage, cursor = since, min(cursor, since)
+    cursor_before = cursor
+    if clear_unresolved:
+        unresolved = None
+    if cursor < horizon:
+        # Older ticks are outside automatic recovery: remember the range, never claim it.
+        unresolved = (
+            min(unresolved[0], cursor) if unresolved else cursor,
+            max(unresolved[1], horizon) if unresolved else horizon,
+        )
+        cursor = horizon
+    station_key = _station_key(db, scope.station)
+    # Missing ticks: due, on the grid, with no archived measurement or response.
+    window_end = min(end, cursor + policy.step * policy.scan_ticks)
+    expected = ticks(cursor, window_end, policy.step)
+    covered = _covered_ticks(db, scope, station_key, cursor, window_end)
+    missing = [tick for tick in expected if _timestamp(tick) not in covered]
+    works = _scope_work(db, key, cursor, window_end)
+    counts = dict.fromkeys(
+        ("new", "pending", "settled", "incomplete", "invalid", "deferred"), 0
+    )
+    cursor_after = window_end
+    for index, tick in enumerate(missing):
+        work = works.get(_timestamp(tick))
+        if work is None:
+            if not room.take():
+                counts["deferred"] = len(missing) - index
+                cursor_after = tick
+                break
+            _insert_recovery_work(db, key, tick, "recovery", stamp)
+            counts["new"] += 1
+        else:
+            label = {"pending": "pending", "completed": "settled"}.get(
+                work["state"], work["state"]
+            )
+            counts[label] += 1
+    # A lost broker session or an explicit request schedules a recent reconciliation sweep.
+    starts = [
+        value
+        for value in (
+            floor_tick(gap, policy.step) - policy.sweep_lookback if gap else None,
+            sweep_from,
+        )
+        if value is not None
+    ]
+    if starts:
+        low = max(min(starts), horizon, coverage)
+        if low < end:
+            sweep = (min(sweep[0], low), max(sweep[1], end)) if sweep else (low, end)
+    reconciled = limited = 0
+    sweep_remaining = 0
+    if sweep is not None:
+        first, sweep_end = sweep
+        stop = min(sweep_end, first + policy.step * policy.scan_ticks)
+        swept = ticks(first, stop, policy.step)
+        existing = _scope_work(db, key, first, stop)
+        archived = _covered_ticks(db, scope, station_key, first, stop)
+        resume = stop
+        for tick in swept:
+            work = existing.get(_timestamp(tick))
+            if work is None and _timestamp(tick) in archived:
+                if not room.take():
+                    resume = tick
+                    break
+                _insert_recovery_work(db, key, tick, "reconciliation", stamp)
+                reconciled += 1
+            elif work is not None and work["state"] == "completed":
+                if work["recovery_count"] >= policy.max_revisits:
+                    limited += 1
+                elif not room.take():
+                    resume = tick
+                    break
+                else:
+                    _reactivate(db, work["id"], "reconciliation", stamp)
+                    reconciled += 1
+        sweep = (resume, sweep_end) if resume < sweep_end else None
+        sweep_remaining = len(ticks(resume, sweep_end, policy.step)) if sweep else 0
+    # Temporarily absent or partial ticks are requested again only after a cooldown and a cap.
+    revisited = _revisit(db, key, now, policy, room, horizon, stamp)
+    summary = db.execute(
+        """
+        SELECT state, result, COUNT(*) AS n, MIN(finished_at) AS oldest
+        FROM notification_work
+        WHERE source = ? AND station_id = ? AND parameters = ? AND valid_at >= ?
+            AND recovery_count < ? AND state IN ('completed', 'incomplete')
+        GROUP BY state, result
+        """,
+        (*key, _timestamp(horizon), policy.max_revisits),
+    ).fetchall()
+    next_revisit = min(
+        (
+            datetime.fromisoformat(item["oldest"])
+            + (
+                policy.incomplete_cooldown
+                if item["state"] == "incomplete"
+                else policy.partial_cooldown
+            )
+            for item in summary
+            if item["state"] == "incomplete" or item["result"] == "partial"
+        ),
+        default=None,
+    )
+    states = dict(
+        db.execute(
+            """
+            SELECT CASE WHEN state = 'completed' THEN COALESCE(result, state) ELSE state END, COUNT(*)
+            FROM notification_work
+            WHERE source = ? AND station_id = ? AND parameters = ? AND valid_at >= ?
+            GROUP BY 1
+            """,
+            (*key, _timestamp(horizon)),
+        ).fetchall()
+    )
+    db.execute(
+        """
+        INSERT INTO recovery_scopes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (source, station_id, parameters) DO UPDATE SET
+            coverage_start = excluded.coverage_start, scan_cursor = excluded.scan_cursor,
+            unresolved_from = excluded.unresolved_from, unresolved_to = excluded.unresolved_to,
+            sweep_cursor = excluded.sweep_cursor, sweep_end = excluded.sweep_end,
+            scanned_at = excluded.scanned_at
+        """,
+        (
+            *key,
+            _timestamp(coverage),
+            _timestamp(cursor_after),
+            _optional_timestamp_key(unresolved[0]) if unresolved else None,
+            _optional_timestamp_key(unresolved[1]) if unresolved else None,
+            _optional_timestamp_key(sweep[0]) if sweep else None,
+            _optional_timestamp_key(sweep[1]) if sweep else None,
+            stamp,
+        ),
+    )
+    return ScopeRecovery(
+        scope.station.station_id,
+        scope.parameters,
+        row is None,
+        coverage,
+        cursor_before,
+        cursor_after,
+        len(expected),
+        len(missing),
+        counts["new"],
+        counts["pending"],
+        counts["settled"],
+        counts["incomplete"],
+        counts["invalid"],
+        counts["deferred"],
+        revisited,
+        reconciled,
+        sweep_remaining,
+        limited,
+        states.get("partial", 0),
+        states.get("incomplete", 0),
+        states.get("invalid", 0),
+        unresolved,
+        tuple(ranges(missing, policy.step)[:_MAX_RANGES]),
+        next_revisit,
+    )
+
+
+def _revisit(
+    db: sqlite3.Connection,
+    key: tuple[str, str, str],
+    now: datetime,
+    policy: RecoveryPolicy,
+    room: _Room,
+    horizon: datetime,
+    stamp: str,
+) -> int:
+    """Reactivate cooled incomplete and partial ticks, oldest result first, within the cap."""
+    rows = db.execute(
+        """
+        SELECT id, state FROM notification_work
+        WHERE source = ? AND station_id = ? AND parameters = ? AND valid_at >= ?
+            AND recovery_count < ? AND (
+                (state = 'incomplete' AND finished_at <= ?)
+                OR (state = 'completed' AND result = 'partial' AND finished_at <= ?)
+            )
+        ORDER BY finished_at, id LIMIT ?
+        """,
+        (
+            *key,
+            _timestamp(horizon),
+            policy.max_revisits,
+            _timestamp(now - policy.incomplete_cooldown),
+            _timestamp(now - policy.partial_cooldown),
+            max(room.left, 0),
+        ),
+    ).fetchall()
+    count = 0
+    for row in rows:
+        if not room.take():
+            break
+        _reactivate(
+            db,
+            row["id"],
+            "recovery" if row["state"] == "incomplete" else "reconciliation",
+            stamp,
+        )
+        count += 1
+    return count
+
+
+def _priority_streak(db: sqlite3.Connection, source: str) -> int:
+    row = db.execute(
+        "SELECT priority_streak FROM collection_state WHERE source = ?", (source,)
+    ).fetchone()
+    return int(row[0]) if row is not None else 0
 
 
 class _Superseded(ArchiveError):
@@ -1628,7 +2226,9 @@ def _record_work(
         db.execute(
             """
             UPDATE notification_work SET generation = generation + 1,
-                motivation = CASE WHEN ? = 'publication' THEN ? ELSE motivation END,
+                motivation = CASE WHEN ? = 'publication'
+                        OR motivation IN ('recovery', 'reconciliation') THEN ?
+                    ELSE motivation END,
                 due_at = CASE WHEN generation = claimed_generation THEN ?
                     WHEN claimed_generation IS NOT NULL THEN due_at
                     ELSE MIN(due_at, ?) END,
@@ -1673,6 +2273,7 @@ def _work_item(row: sqlite3.Row) -> WorkItem:
         row["result"],
         _optional_timestamp(row["claim_expires"]),
         _optional_timestamp(row["finished_at"]),
+        row["recovery_count"],
     )
 
 
@@ -2309,6 +2910,7 @@ def _import_chunk(
     metadata: ArchivedStationMetadata | None,
     refresh: bool,
     reported_ticks: frozenset[datetime] | None = None,
+    kind: str = "event",
 ) -> IngestionStats | None:
     if fingerprint is not None and (
         len(fingerprint) != 64
@@ -2355,6 +2957,7 @@ def _import_chunk(
         published,
         imported,
         reported_ticks=reported_ticks,
+        kind=kind,
     )
     inserted_observations = revisions = unchanged = retrievals = 0
     artifact = (
@@ -2416,6 +3019,7 @@ def _register_import(
     imported: str,
     *,
     reported_ticks: frozenset[datetime] | None = None,
+    kind: str = "event",
 ) -> int:
     row = db.execute(
         """
@@ -2432,7 +3036,7 @@ def _register_import(
             acquired,
             published,
             imported,
-            "historical" if reported_ticks is None else "event",
+            "historical" if reported_ticks is None else kind,
             None
             if reported_ticks is None
             else _json(sorted(map(_timestamp, reported_ticks))),
