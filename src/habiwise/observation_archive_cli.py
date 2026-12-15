@@ -9,7 +9,15 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from habiwise import knmi_edr, knmi_refresh, provider_refresh, wow, wow_history
+from habiwise import (
+    _event_cli,
+    knmi_edr,
+    knmi_notifications,
+    knmi_refresh,
+    provider_refresh,
+    wow,
+    wow_history,
+)
 from habiwise._cli import SafeArgumentParser, iso_timestamp
 from habiwise._weather_cli import safe_label, utc_timestamp
 from habiwise.observation_archive import (
@@ -210,6 +218,7 @@ def _parser() -> argparse.ArgumentParser:
     historical_wow.add_argument(
         "--execute", action="store_true", help="fingerprint and import the file"
     )
+    _event_cli.add_commands(commands)
     return parser
 
 
@@ -588,6 +597,8 @@ def _import_wow_history(args: argparse.Namespace, archive: ObservationArchive) -
 
 
 def _run(args: argparse.Namespace, archive: ObservationArchive) -> int:
+    if args.command in _event_cli.COMMANDS:
+        return _event_cli.run(args, archive)
     if args.command in ("refresh-knmi", "refresh-status"):
         return _refresh_knmi(args, archive)
     if args.command == "import-knmi":
@@ -706,7 +717,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     except wow_history.WowHistoryError as error:
         print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
+    except knmi_notifications.NotificationError as error:
+        print(str(error), file=sys.stderr)
     except KeyboardInterrupt:
+        if args.command == "process-knmi":
+            print(
+                "Processing interrupted. Claimed work becomes eligible again after "
+                "its reservation expires. Check event-status before retrying.",
+                file=sys.stderr,
+            )
+            return 130
         if args.command == "refresh-knmi":
             print("Refresh interrupted. Check status before retrying.", file=sys.stderr)
             return 130

@@ -4,15 +4,24 @@ import hashlib
 import sqlite3
 import subprocess
 import sys
+import time
 import uuid
 from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 
+import paho.mqtt.client as mqtt
 import pytest
 
-from habiwise import knmi_edr, knmi_notifications, knmi_refresh
+from habiwise import (
+    _event_cli,
+    knmi_edr,
+    knmi_notifications,
+    knmi_refresh,
+    observation_archive_cli,
+)
 from habiwise.event_collection import (
     Claim,
     CycleResult,
@@ -761,3 +770,102 @@ def test_session_client_id_is_stable_and_a_lost_session_requires_subscription(
     assert again == (client, True)
     lost = archive.notification_session(knmi_notifications.SOURCE, NOW, connected=False)
     assert lost == (client, False)
+
+
+# Operational CLI
+
+
+def test_cli_preview_and_status_stay_offline(
+    archive: ObservationArchive,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    unexpected = Mock(side_effect=AssertionError("unexpected network use"))
+    monkeypatch.setattr(mqtt, "Client", unexpected)
+    monkeypatch.setattr(knmi_edr, "fetch_ticks", unexpected)
+    monkeypatch.setattr(_event_cli, "_utc_now", lambda: NOW + POLICY.coalesce)
+    missing = tmp_path / "missing.sqlite3"
+    selection = ["--station", "A", "--parameters", "ta,ff"]
+    for command in (["receive-knmi", *selection], ["process-knmi"]):
+        assert observation_archive_cli.main(["--database", str(missing), *command]) == 0
+    assert not missing.exists()
+    assert "MQTT connections 0" in capsys.readouterr().out
+    archive.record_event(event(), NOW, scopes("A", "B"), POLICY)
+    original = archive.path.read_bytes()
+    database = ["--database", str(archive.path)]
+    for command in (["process-knmi"], ["event-status"], ["receive-knmi", *selection]):
+        assert observation_archive_cli.main([*database, *command]) == 0
+    output = capsys.readouterr().out
+    assert "Planned request 1 (priority)  A  ff,ta  2026-12-15T15:00:00Z" in output
+    assert "Planned request 2 (priority)  B" in output
+    assert "Events 1  Pending 1  Settled 0" in output
+    assert "Work pending 2  eligible 2" in output
+    assert "Production client ID not yet created" in output
+    assert archive.path.read_bytes() == original
+    unexpected.assert_not_called()
+
+
+def test_cli_executes_one_bounded_cycle_and_repeats_without_requests(
+    archive: ObservationArchive,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (scope,) = scopes("0-20000-0-06249")
+    archive.record_event(event(), NOW, (scope,), POLICY)
+    archive.record_event(
+        event("updated"), NOW + timedelta(seconds=30), (scope,), POLICY
+    )
+    clock = Clock(NOW + POLICY.coalesce)
+    monkeypatch.setattr(_event_cli, "_utc_now", clock)
+    monkeypatch.setattr(time, "sleep", clock.sleep)
+    monkeypatch.setenv(knmi_edr.API_KEY_ENV, "fictional-key")
+    station = scope.station
+    readings = tuple(
+        WeatherObservation(station, knmi_refresh.PARAMETERS[name], value, TICK, clock())
+        for name, value in (("ff", 27.54), ("ta", 10.9))
+    )
+    fetch = Mock(
+        return_value=knmi_edr.StationObservations(
+            station, None, clock(), readings, (), 1, (TICK,)
+        )
+    )
+    monkeypatch.setattr(knmi_edr, "fetch_ticks", fetch)
+    command = ["--database", str(archive.path), "process-knmi", "--execute"]
+    assert observation_archive_cli.main(command) == 0
+    output = capsys.readouterr().out
+    assert "Provider requests 1" in output
+    assert "result stored  ticks complete 1" in output
+    assert fetch.call_args.args == ("0-20000-0-06249", TICK, TICK)
+    assert observation_archive_cli.main(command) == 0
+    output = capsys.readouterr().out
+    assert "Provider requests 0" in output and "No eligible work" in output
+    assert fetch.call_count == 1
+    assert (
+        observation_archive_cli.main(["--database", str(archive.path), "event-status"])
+        == 0
+    )
+    assert "completed 1" in capsys.readouterr().out
+    rows = archive.query_observations(station)
+    assert [(row.observation.valid_at, row.observation.value) for row in rows] == [
+        (TICK, 10.9),
+        (TICK, 27.54),
+    ]
+    assert all(
+        row.last_import is not None
+        and row.last_import.chunk.source == knmi_edr.COLLECTION
+        and row.last_import.acquired_at == NOW + POLICY.coalesce
+        for row in rows
+    )
+
+
+def test_cli_execute_requires_the_edr_key_and_valid_budget(
+    archive: ObservationArchive,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv(knmi_edr.API_KEY_ENV, raising=False)
+    database = ["--database", str(archive.path), "process-knmi"]
+    assert observation_archive_cli.main([*database, "--execute"]) == 2
+    assert observation_archive_cli.main([*database, "--max-requests", "11"]) == 2
+    assert "request budget" in capsys.readouterr().err

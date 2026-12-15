@@ -11,7 +11,7 @@ import paho.mqtt.client as mqtt
 import pytest
 from paho.mqtt.enums import CallbackAPIVersion
 
-from habiwise import knmi_edr, knmi_refresh
+from habiwise import knmi_edr, knmi_refresh, observation_archive_cli
 from habiwise import knmi_notification_cli as cli
 from habiwise import knmi_notifications as knmi
 from habiwise.event_collection import ArchiveReceiver
@@ -598,3 +598,39 @@ def test_message_limit_leaves_later_deliveries_unacknowledged(
     )
     assert output[-1] == {"status": "message_limit", "received": 1}
     assert log == ["ack 1 after 1 events"]
+
+
+def test_cli_live_receive_uses_the_archive_client_id_and_requests_nothing(
+    durable: tuple[Mock, ObservationArchive, list[str]],
+    transport: tuple[Mock, Mock],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    client, archive, log = durable
+    monkeypatch.setenv(knmi.API_KEY_ENV, TEST_KEY)
+    run_steps(
+        client,
+        [
+            lambda: connack(client),
+            lambda: suback(client, 1, 1),
+            lambda: deliver(client, payload("created", "202612151500"), 2),
+        ],
+    )
+    command = [
+        *("--database", str(archive.path), "receive-knmi"),
+        *("--station", "0-20000-0-06249", "--parameters", "ta,ff"),
+        *("--live", "--seconds", "30", "--max-messages", "1"),
+    ]
+    assert observation_archive_cli.main(command) == 0
+    output = capsys.readouterr().out
+    assert "Connected  broker session present no" in output
+    assert "Notification new  created  valid 2026-12-15T15:00:00Z  new work 1" in output
+    assert "Acknowledged 1  Provider requests 0" in output
+    assert TEST_KEY not in output and "fictional-event-1" not in output
+    stored, subscribed = archive.notification_session(knmi.SOURCE, NOW)
+    assert subscribed and stored != CLIENT_ID
+    assert transport[1].call_args.kwargs["client_id"] == stored
+    assert log == ["ack 2 after 1 events"]
+    monkeypatch.delenv(knmi.API_KEY_ENV)
+    assert observation_archive_cli.main(command) == 1
+    assert knmi.API_KEY_ENV in capsys.readouterr().err
