@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Restore a product-oriented README Weather Intelligence section built around
+  three questions (what is happening outside, what is coming next and what it
+  means for your home), with repository-hosted illustrations that render in
+  light and dark themes. Planned capabilities are labelled as planned and
+  technical detail stays in the existing guides. Documentation only (Task 023D
+  package E).
+
 - Add operational hardening and time integrity (Task 023D, #65, #66, #67, #68).
   Each command now stamps durable state from one anchored clock and classifies
   the system clock as trusted, unverified or anomalous from archive history,

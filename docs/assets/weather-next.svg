@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="280" height="272" viewBox="0 0 280 272" role="img" aria-labelledby="t d">
+  <title id="t">What’s coming next?</title>
+  <desc id="d">Forecast and solar timing available; solar production planned</desc>
+  <rect width="280" height="272" rx="18" fill="#152820"/>
+  <rect x="1" y="1" width="278" height="270" rx="17" fill="none" stroke="#2e4a3e" stroke-width="2"/>
+  <g font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M22 70h236" stroke="#2e4a3e" stroke-width="2"/>
+    <path d="M24 62 C60 62 70 28 108 38 S150 66 182 40 S230 18 256 26" stroke="#a7e1ca" stroke-width="3"/>
+    <path d="M182 40 C206 22 232 18 256 26" stroke="#a7e1ca" stroke-width="3" stroke-dasharray="2 6"/>
+    <circle cx="182" cy="40" r="4.5" fill="#152820" stroke="#a7e1ca" stroke-width="2.5"/>
+  </g>
+  <text x="22" y="100" fill="#ffffff" font-size="17" font-weight="700">What’s coming</text>
+  <text x="22" y="121" fill="#ffffff" font-size="17" font-weight="700">next?</text>
+  <text x="22" y="158" fill="#a7e1ca" font-size="11">●</text>
+  <text x="40" y="158" fill="#e8f3ee" font-size="13">48-hour hourly forecast</text>
+  <text x="22" y="182" fill="#a7e1ca" font-size="11">●</text>
+  <text x="40" y="182" fill="#e8f3ee" font-size="13">Freshness checked before use</text>
+  <text x="22" y="206" fill="#a7e1ca" font-size="11">●</text>
+  <text x="40" y="206" fill="#e8f3ee" font-size="13">Sunrise, golden hour, daylight</text>
+  <text x="22" y="230" fill="#f2c879" font-size="11">○</text>
+  <text x="40" y="230" fill="#e8f3ee" font-size="13">Solar production forecasts</text>
+  <text x="22" y="254" fill="#9bb8ab" font-size="10.5"><tspan fill="#a7e1ca">●</tspan> available today   <tspan fill="#f2c879">○</tspan> planned</text>
+  </g>
+</svg>
