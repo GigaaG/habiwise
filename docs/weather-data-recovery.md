@@ -767,6 +767,48 @@ What to check:
 authorization or rate-limit failure, or when three EDR requests have been sent.
 Do not wait 24 hours to force session expiry.
 
+## Live validation evidence
+
+The maintainer ran the procedure above on 2026-12-15 against the real KNMI
+broker and EDR API (Task 023C.4, accepted revision `63f2a69`). The run used a
+fresh archive, station `0-20000-0-06249` (Berkhout) and parameters `ta,ff`.
+Environment: Windows 11, Python 3.12.3, SQLite 3.45.1, desktop hardware. Offline
+checks at the same revision: 721 tests passed, and 77 further independent probe
+cases passed in the independent review (Task 023C.3, conditional pass).
+
+| Step | MQTT attempts | EDR requests | Result |
+| --- | ---: | ---: | --- |
+| Offline previews | 0 | 0 | No file created, zero provider requests |
+| First reception | 1 | 0 | Session present no, QoS 1 subscription, one genuine `updated` event stored and acknowledged |
+| Event acquisition | 0 | 1 | Intended group confirmed first. One tick stored, complete |
+| Offline recovery admission | 0 | 0 | 17 recovery items admitted, provider event count 1 before and after |
+| Recovery acquisition | 0 | 1 | Intended recovery group confirmed first. 16 ticks stored, complete |
+| Second reception | 1 | 0 | Session present yes, subscription resumed, second genuine event merged into pending recovery work, acquisition skipped |
+| Final acquisition | 0 | 1 | The merged tick stored, complete |
+| **Total** | **2 of 2** | **3 of 3** | |
+
+Final archive: schema version 1, integrity and foreign-key checks clean, 18
+completed ticks, 36 observations, one `recovery` snapshot and two `event`
+snapshots, no `historical` checkpoint, no unsettled work, two events with
+distinct identities, and no credentials in the archive bytes. Recovered
+observations carry their measurement times on the ten-minute grid and their
+retrieval time as availability. The genuine event for the merged tick replaced
+the local motivation, as designed.
+
+**Not verified live.** Broker redelivery, expired-session reconciliation,
+reconnect backoff during transient failures, authentication failures, provider
+rate limits and holds. Commit-before-acknowledgement ordering and atomic
+settlement rest on offline tests and source review, not on observation of the
+live protocol. Raspberry Pi performance is unverified (#50). The Windows time
+service reported an unsynchronized state during the run, while the measured
+offset against an NTP server was about 0.4 s.
+
+**Follow-ups from the reviews.** Credential redaction in older KNMI commands
+([#65](https://github.com/GigaaG/habiwise/issues/65)), system clock validity
+([#66](https://github.com/GigaaG/habiwise/issues/66)), one MQTT message limit
+([#67](https://github.com/GigaaG/habiwise/issues/67)) and explicit acquisition
+group confirmation ([#68](https://github.com/GigaaG/habiwise/issues/68)).
+
 ## Measurements
 
 `scripts/benchmark_recovery.py` uses temporary SQLite archives, fictional

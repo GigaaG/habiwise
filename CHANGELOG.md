@@ -17,8 +17,14 @@
   work. Schema v1 evolves again (new `recovery_scopes` and `collection_state`
   tables, acquisition kind `recovery`): earlier development archives, including
   the Task 023B layout, are rejected unchanged and need a fresh path. Automated
-  coverage is offline; maintainer live validation is pending.
-  [Gap recovery guide](docs/weather-data-recovery.md)
+  coverage is offline. The maintainer validated the workflow live on Windows
+  within two MQTT connections and three EDR requests: a genuine event was
+  acquired, a three-hour gap was admitted offline and then fetched, a
+  resumed session received a second event that merged into pending recovery
+  work, and the archive passed integrity checks. Broker redelivery,
+  expired-session recovery, reconnect backoff, provider failures and
+  Raspberry Pi operation remain unverified (#44). Follow-ups: #65, #66, #67
+  and #68. [Gap recovery guide](docs/weather-data-recovery.md#live-validation-evidence)
 
 - Add event-driven KNMI observation collection with explicit, bounded
   `receive-knmi`, `process-knmi` and `event-status` archive commands. Events

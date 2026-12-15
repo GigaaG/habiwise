@@ -488,8 +488,10 @@ or household data, but keep it private like any local archive.
 - One receiver run selects up to four stations and one parameter set.
 - An update that arrives after a cycle has passed its window costs an extra
   request in a later cycle.
-- Maintainer live validation of this workflow is pending. Raspberry Pi
-  execution is unverified.
+- The workflow was validated live on Windows with one station
+  ([evidence](weather-data-recovery.md#live-validation-evidence)). Broker
+  redelivery, expired-session recovery and Raspberry Pi execution remain
+  unverified.
 
 ## Design decisions
 

@@ -52,8 +52,11 @@ privacy-focused home intelligence.
   then fetch only the announced windows for selected stations. Updates are
   combined, corrections are revisited, and temporary outages leave work queued.
   The managed `refresh-knmi`, `process-knmi` and `import-knmi` commands share
-  one request gate per archive. Tested offline. Maintainer live validation is
-  pending. Bounded `collect-knmi` sessions reconnect with limited backoff and
+  one request gate per archive. Tested offline and validated live on Windows
+  with one station: two broker sessions, one resumed, two genuine events, and
+  event and recovery acquisition through three EDR requests. Broker redelivery,
+  expired-session recovery and Raspberry Pi operation are not yet verified.
+  Bounded `collect-knmi` sessions reconnect with limited backoff and
   retain reconciliation work for established selections after broker session
   loss. `recover-knmi` previews and queues missing recent ticks and eligible
   revisits offline. Acquisition uses the same request gate. There is no

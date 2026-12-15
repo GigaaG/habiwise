@@ -10,8 +10,8 @@ meteorological observations, version 1.0, in two ways:
 - The **archive receiver** (`receive-knmi`, Task 023B) stores each event
   durably before acknowledging it and turns it into acquisition work.
   [Weather data collection](../weather-data-collection.md) explains the
-  receipt, processing and runbook. It is tested offline and awaits maintainer
-  live validation.
+  receipt, processing and runbook. It is tested offline and was validated live on
+  Windows ([evidence](../weather-data-recovery.md#live-validation-evidence)).
 
 This page documents the provider contract both rely on. Bounded reconnection
 (`collect-knmi`) and recovery after an expired session are described in
