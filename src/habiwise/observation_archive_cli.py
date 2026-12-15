@@ -756,6 +756,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
     except knmi_notifications.NotificationError as error:
         print(str(error), file=sys.stderr)
+    except AssertionError:
+        raise  # Programming invariants and test guards carry no provider text.
     except Exception as error:
         # Last resort. Unclassified errors can carry provider or library text, so
         # only the exception type is shown.
