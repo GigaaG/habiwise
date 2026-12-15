@@ -3,12 +3,13 @@
 import json
 from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from http.client import HTTPException
 from math import isfinite
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
+from habiwise import time_integrity
 from habiwise._provider_http import NoRedirects, retry_after
 from habiwise.home import Coordinates
 from habiwise.weather import WeatherVariable
@@ -98,7 +99,7 @@ def _request() -> tuple[object, datetime]:
         raise WowProviderError("WOW is unavailable.") from None
     except (OSError, HTTPException, ValueError):
         raise WowProviderError("WOW is unavailable.") from None
-    retrieved_at = datetime.now(UTC)
+    retrieved_at = time_integrity.now()
     if len(body) > _MAX_BYTES:
         raise WowProviderError("The WOW response exceeded the size limit.")
     try:

@@ -7,7 +7,7 @@ import time
 from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from habiwise import (
@@ -16,10 +16,12 @@ from habiwise import (
 from habiwise import (
     _event_cli,
     _recovery_cli,
+    _time_cli,
     knmi_edr,
     knmi_notifications,
     knmi_refresh,
     provider_refresh,
+    time_integrity,
     wow,
     wow_history,
 )
@@ -66,6 +68,11 @@ def _parser() -> argparse.ArgumentParser:
         default=DEFAULT_ARCHIVE_PATH,
         metavar="PATH",
         help=f"local SQLite file (default {DEFAULT_ARCHIVE_PATH})",
+    )
+    parser.add_argument(
+        "--trust-clock",
+        action="store_true",
+        help="accept an unverifiable clock for this run (see docs/time-integrity.md)",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init", help="initialize or verify a local archive")
@@ -225,6 +232,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     _event_cli.add_commands(commands)
     _recovery_cli.add_commands(commands)
+    _time_cli.add_commands(commands)
     return parser
 
 
@@ -253,7 +261,7 @@ def _show_time(instant: datetime | None) -> str:
 
 
 def _utc_now() -> datetime:
-    return datetime.now(UTC)
+    return time_integrity.now()
 
 
 def _refresh_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
@@ -723,7 +731,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(credentials.EMBEDDED_KEY_DIAGNOSTIC, file=sys.stderr)
         return 2
     try:
-        return _run(args, ObservationArchive(args.database))
+        return _time_cli.run(args, ObservationArchive(args.database), _run)
     except knmi_edr.KnmiCredentialError:
         print(
             "Set a valid HABIWISE_KNMI_EDR_API_KEY in the local environment.",

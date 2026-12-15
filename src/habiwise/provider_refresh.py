@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+from habiwise import time_integrity
 from habiwise.weather_observations import (
     ObservedVariable,
     StationIdentity,
@@ -341,7 +342,7 @@ def run_cycle(
     policy: RefreshPolicy,
     acquire: Callable[[RefreshScope], Acquisition],
     *,
-    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    clock: Callable[[], datetime] = time_integrity.now,
     enabled: bool = True,
 ) -> tuple[RefreshStatus, ...]:
     """Attempt each eligible station at most once without waiting or retrying."""

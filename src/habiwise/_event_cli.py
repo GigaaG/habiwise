@@ -4,9 +4,9 @@ import argparse
 import os
 import sys
 import time
-from datetime import UTC, datetime
+from datetime import datetime
 
-from habiwise import knmi_edr, knmi_refresh
+from habiwise import knmi_edr, knmi_refresh, time_integrity
 from habiwise import knmi_notifications as notifications
 from habiwise._cli import SafeArgumentParser, bounded_whole_number, group_id
 from habiwise._weather_cli import safe_label, utc_timestamp
@@ -22,6 +22,7 @@ from habiwise.event_collection import (
     select_group,
 )
 from habiwise.observation_archive import ObservationArchive
+from habiwise.time_integrity import Operation
 
 COMMANDS = ("receive-knmi", "process-knmi", "event-status")
 _POLICY = knmi_refresh.EVENT_POLICY
@@ -32,7 +33,7 @@ _MAX_STATUS_LIMIT = 200
 
 
 def _utc_now() -> datetime:
-    return datetime.now(UTC)
+    return time_integrity.now()
 
 
 def _time(instant: datetime | None) -> str:
@@ -280,6 +281,8 @@ def _process(args: argparse.Namespace, archive: ObservationArchive) -> int:
         sleep=time.sleep,
         budget=budget,
         expected_group=expected,
+        proceed=lambda: time_integrity.permits(Operation.ACQUIRE),
+        may_prune=lambda: time_integrity.permits(Operation.PRUNE),
     )
     print(f"Provider requests {result.requests}")
     for outcome in result.outcomes:
@@ -327,6 +330,12 @@ def _print_outcome(outcome: WorkOutcome) -> None:
 def _print_stop(stopped: ClaimResult) -> None:
     if stopped.decision == "idle":
         print(f"No eligible work.  Next work due {_time(stopped.next_due)}")
+        return
+    if stopped.decision == "clock-untrusted":
+        print(
+            "Stopped: the clock stopped being trustworthy during this run."
+            "  No further request was started. Check time-status, then rerun."
+        )
         return
     if stopped.decision in ("group-mismatch", "group-unavailable"):
         reason = (

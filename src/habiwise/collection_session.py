@@ -79,7 +79,13 @@ class Reception:
 
     @property
     def failed(self) -> bool:
-        return self.stop in ("permanent", "local", "attempts-exhausted", "out-of-time")
+        return self.stop in (
+            "permanent",
+            "local",
+            "attempts-exhausted",
+            "out-of-time",
+            "clock-untrusted",
+        )
 
 
 DELIVERY_STATUSES = ("new", "duplicate", "conflict", "rejected")
@@ -97,6 +103,7 @@ def receive_with_reconnect(
     sleep: Callable[[float], None],
     monotonic: Callable[[], float] = _monotonic,
     initial_failures: int = 0,
+    proceed: Callable[[], bool] = lambda: True,
 ) -> Reception:
     """Run connection attempts within the runtime, delivery and attempt budgets.
 
@@ -118,6 +125,9 @@ def receive_with_reconnect(
             return result
         if result.attempts >= budget.connections:
             result.stop = "attempts-exhausted"
+            return result
+        if not proceed():
+            result.stop = "clock-untrusted"
             return result
         result.attempts += 1
         ended: list[str] = []
@@ -196,6 +206,8 @@ def acquire_within_budget(
     clock: Callable[[], datetime],
     sleep: Callable[[float], None],
     monotonic: Callable[[], float] = _monotonic,
+    proceed: Callable[[], bool] = lambda: True,
+    may_prune: Callable[[], bool] = lambda: True,
 ) -> Acquisition:
     """Serve due work within the request budget, waiting only briefly for coalescing.
 
@@ -216,6 +228,8 @@ def acquire_within_budget(
             clock=clock,
             sleep=sleep,
             budget=budget.requests - requests,
+            proceed=proceed,
+            may_prune=may_prune,
         )
         cycles.append(cycle)
         requests += cycle.requests

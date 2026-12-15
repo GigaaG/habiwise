@@ -1,12 +1,15 @@
 """Keep automated tests offline from collection through teardown."""
 
 import socket
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextvars import ContextVar
 from functools import wraps
 from typing import Concatenate, Never, ParamSpec, TypeVar
 
 import pytest
+
+from habiwise import _time_cli
+from habiwise.time_integrity import SyncEvidence, TimeGuard
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
@@ -70,3 +73,17 @@ def pytest_configure(config: pytest.Config) -> None:
         "getnameinfo",
     ):
         patch.setattr(socket, name, _block_network)
+
+
+@pytest.fixture(autouse=True)
+def synchronized_clock_for_unrelated_tests() -> Iterator[None]:
+    """Keep command tests independent of the host's real clock synchronization.
+
+    The clock-trust gate has its own tests with explicit fake clocks and probes.
+    """
+    previous = _time_cli._factory[0]
+    _time_cli.use_guard_factory(
+        lambda archive, override: TimeGuard(probe=lambda: SyncEvidence.SYNCHRONIZED)
+    )
+    yield
+    _time_cli.use_guard_factory(previous)

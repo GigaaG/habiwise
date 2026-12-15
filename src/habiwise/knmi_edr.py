@@ -13,6 +13,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, build_opener
 
 from habiwise import _credentials as credentials
+from habiwise import time_integrity
 from habiwise._provider_http import NoRedirects, retry_after, retry_after_value
 from habiwise.home import Coordinates
 from habiwise.weather import WeatherVariable
@@ -157,7 +158,7 @@ class _Parameter:
 
 
 def _utc_now() -> datetime:
-    return datetime.now(UTC)
+    return time_integrity.now()
 
 
 def configured_api_key() -> str:

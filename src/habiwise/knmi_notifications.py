@@ -19,6 +19,7 @@ from paho.mqtt.properties import Properties
 from paho.mqtt.reasoncodes import ReasonCode
 
 from habiwise import _credentials as credentials
+from habiwise import time_integrity
 from habiwise.event_collection import ProviderEvent, Receipt, ReceiptDeferred
 from habiwise.knmi_edr import HISTORY_START, HISTORY_STEP
 from habiwise.recovery import LOCAL, PERMANENT, TRANSIENT
@@ -201,7 +202,7 @@ def _validate_connection(client_id: str, api_key: str) -> None:
 
 
 def _utc_now() -> datetime:
-    return datetime.now(UTC)
+    return time_integrity.now()
 
 
 def fingerprint(notification: FileNotification) -> str:

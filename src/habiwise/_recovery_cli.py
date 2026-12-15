@@ -7,9 +7,9 @@ import random
 import sys
 import time
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
-from habiwise import knmi_edr, knmi_refresh
+from habiwise import knmi_edr, knmi_refresh, time_integrity
 from habiwise import knmi_notifications as notifications
 from habiwise._cli import SafeArgumentParser, bounded_whole_number, iso_timestamp
 from habiwise._event_cli import (
@@ -32,6 +32,7 @@ from habiwise.knmi_notifications import MAX_MESSAGES
 from habiwise.observation_archive import ObservationArchive
 from habiwise.provider_refresh import RefreshScope
 from habiwise.recovery import TRANSIENT, RecoveryPlan, ScopeRecovery
+from habiwise.time_integrity import Operation
 
 COMMANDS = ("recover-knmi", "collect-knmi")
 _EVENTS = knmi_refresh.EVENT_POLICY
@@ -42,7 +43,7 @@ _MAX_SWEEP_HOURS = 24 * 7
 
 
 def _utc_now() -> datetime:
-    return datetime.now(UTC)
+    return time_integrity.now()
 
 
 def _time(instant: datetime | None) -> str:
@@ -357,6 +358,7 @@ def _collect(args: argparse.Namespace, archive: ObservationArchive) -> int:
                 emit=printer,
                 rng=rng,
                 sleep=time.sleep,
+                proceed=lambda: time_integrity.permits(Operation.RECEIVE),
                 initial_failures=(
                     session.failures
                     if session and session.failure_kind == TRANSIENT
@@ -378,6 +380,14 @@ def _collect(args: argparse.Namespace, archive: ObservationArchive) -> int:
                 print("Interrupted. Recovery planning and acquisition were skipped.")
                 return 130
             failed = reception.failed
+    if not time_integrity.permits(Operation.ADMIT):
+        print(
+            "The clock stopped being trustworthy during reception. Received "
+            "notifications are durable. Admission and acquisition were skipped. "
+            "Check time-status, then rerun.",
+            file=sys.stderr,
+        )
+        return 3
     plan = archive.plan_recovery(
         selection,
         _utc_now(),
@@ -398,6 +408,8 @@ def _collect(args: argparse.Namespace, archive: ObservationArchive) -> int:
             budget,
             clock=_utc_now,
             sleep=time.sleep,
+            proceed=lambda: time_integrity.permits(Operation.ACQUIRE),
+            may_prune=lambda: time_integrity.permits(Operation.PRUNE),
         )
         print(
             f"Provider requests {acquisition.requests}  waited {acquisition.waited:.0f} s"

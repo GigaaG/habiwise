@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+from habiwise import time_integrity
 from habiwise.provider_refresh import (
     AcquisitionFailure,
     GateStatus,
@@ -451,15 +452,20 @@ def run_cycle(
     variables: Callable[[tuple[str, ...]], Sequence[ObservedVariable]],
     acquire: Callable[[Claim], TickAcquisition],
     *,
-    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    clock: Callable[[], datetime] = time_integrity.now,
     sleep: Callable[[float], None],
     budget: int | None = None,
     expected_group: str | None = None,
+    proceed: Callable[[], bool] = lambda: True,
+    may_prune: Callable[[], bool] = lambda: True,
 ) -> CycleResult:
     """Run at most a budget of requests. Wait only for one source spacing.
 
     With `expected_group`, the single permitted request is made only if that
     group is the one the normal rules select inside the reservation transaction.
+    `proceed` is asked before each new request and `may_prune` before retention,
+    so a clock that stops being trustworthy mid-run starts nothing new while any
+    request already in flight still settles.
 
     A multi-request cycle serves the longest-waiting eligible group in its final
     slot. Independently, the store counts consecutive priority claims across
@@ -472,6 +478,9 @@ def run_cycle(
     outcomes: list[WorkOutcome] = []
     stopped: ClaimResult | None = None
     for slot in range(limit):
+        if not proceed():
+            stopped = ClaimResult("clock-untrusted")
+            break
         oldest = limit > 1 and slot == limit - 1
         result = store.claim_work(
             clock, policy, gate_policy, oldest=oldest, expected_group=expected_group
@@ -503,7 +512,7 @@ def run_cycle(
         outcomes.append(
             store.finish_work(claim, clock, policy, acquisition, assessment)
         )
-    pruned = store.prune_notifications(clock(), policy)
+    pruned = store.prune_notifications(clock(), policy) if may_prune() else 0
     return CycleResult(len(outcomes), tuple(outcomes), stopped, pruned)
 
 
@@ -539,7 +548,7 @@ class ArchiveReceiver:
         source: str,
         scopes: Sequence[RefreshScope],
         policy: CollectionPolicy,
-        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        clock: Callable[[], datetime] = time_integrity.now,
         *,
         retain_backoff: bool = False,
     ) -> None:

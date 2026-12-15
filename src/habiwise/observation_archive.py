@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TypedDict, cast
 from uuid import uuid4
 
+from habiwise import time_integrity
 from habiwise.event_collection import (
     Claim,
     ClaimResult,
@@ -55,6 +56,7 @@ from habiwise.recovery import (
     ranges,
     ticks,
 )
+from habiwise.time_integrity import Evidence
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
     MeasurementInterval,
@@ -1060,7 +1062,7 @@ class ObservationArchive:
         acquired = _timestamp(acquired_at) if acquired_at is not None else None
         published = _timestamp(published_at) if published_at is not None else None
         with self._connect(write=True) as db:
-            if acquired is not None and acquired > _timestamp(datetime.now(UTC)):
+            if acquired is not None and acquired > _timestamp(time_integrity.now()):
                 raise ArchiveError("The historical acquisition time is after import.")
             pending = {}
             for chunk in chunks:
@@ -1113,7 +1115,7 @@ class ObservationArchive:
                         )
                         inserted += created
                         duplicates += not staged
-            imported = _timestamp(datetime.now(UTC))
+            imported = _timestamp(time_integrity.now())
             if latest_valid > (acquired or imported) or (
                 acquired is not None and acquired > imported
             ):
@@ -1710,6 +1712,41 @@ class ObservationArchive:
                 for row in rows
             ]
 
+    def time_evidence(self, now: datetime, step: timedelta) -> Evidence:
+        """Read clock evidence from existing columns without changing the archive.
+
+        The high-water mark is the latest time the application itself recorded as
+        having happened: scans, attempts, connections and receipts. Deadline
+        columns such as holds, leases and due times are legitimately in the
+        future and are excluded. Recent events are sampled in a bounded way, and
+        the provider-named observation times they carry are independent of the
+        local clock. An absent or unreadable archive has no evidence.
+        """
+        if not self.path.exists():
+            return Evidence()
+        try:
+            with self._connect() as db:
+                stamps = [
+                    row[0]
+                    for query in _HAPPENED_AT
+                    for row in db.execute(query)
+                    if row[0] is not None
+                ]
+                provider = db.execute(
+                    f"SELECT MAX(valid_at) FROM ({_RECENT_EVENTS})"
+                ).fetchone()[0]
+                future = db.execute(
+                    "SELECT EXISTS (SELECT 1 FROM recovery_scopes WHERE scan_cursor > ?)",
+                    (_timestamp(now + step),),
+                ).fetchone()[0]
+        except ArchiveError:
+            return Evidence()
+        return Evidence(
+            max(map(datetime.fromisoformat, stamps), default=None),
+            _optional_timestamp(provider),
+            bool(future),
+        )
+
     def priority_streak(self, source: str) -> int:
         """Consecutive priority claims since the longest-waiting work was last served."""
         with self._connect() as db:
@@ -1791,6 +1828,22 @@ class ObservationArchive:
                 if session is not None
                 else None,
             )
+
+
+_RECENT_EVENTS = "SELECT * FROM notification_events ORDER BY id DESC LIMIT 200"
+# Columns that record when something happened, on small tables or bounded samples.
+_HAPPENED_AT = (
+    "SELECT MAX(scanned_at) FROM recovery_scopes",
+    "SELECT MAX(attempted_at) FROM refresh_sources",
+    "SELECT MAX(attempted_at) FROM refresh_scopes",
+    "SELECT MAX(response_at) FROM refresh_scopes",
+    "SELECT MAX(created_at) FROM notification_sessions",
+    "SELECT MAX(connected_at) FROM notification_sessions",
+    "SELECT MAX(subscribed_at) FROM notification_sessions",
+    "SELECT MAX(failed_at) FROM notification_sessions",
+    f"SELECT MAX(received_at) FROM ({_RECENT_EVENTS})",
+    f"SELECT MAX(last_delivery_at) FROM ({_RECENT_EVENTS})",
+)
 
 
 class _Preview(Exception):
@@ -2693,7 +2746,7 @@ def _record_refresh_observations(
         _record_station(db, station, retrieved_at)
         station_key = _station_key(db, scope.station)
     assert station_key is not None
-    available_at = _timestamp(clock() if clock is not None else datetime.now(UTC))
+    available_at = _timestamp(clock() if clock is not None else time_integrity.now())
     for observation in acquisition.observations:
         if (
             observation.station != scope.station
@@ -3038,7 +3091,7 @@ def _import_chunk(
         ).fetchone()
     ):
         return None
-    imported = _timestamp(imported_at or datetime.now(UTC))
+    imported = _timestamp(imported_at or time_integrity.now())
     if acquired is not None and acquired > imported:
         raise ArchiveError("The historical acquisition time is after import.")
     station_time = None

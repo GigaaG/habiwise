@@ -24,6 +24,7 @@ from habiwise import (
     knmi_notifications,
     knmi_refresh,
     observation_archive_cli,
+    time_integrity,
 )
 from habiwise.event_collection import (
     Claim,
@@ -941,12 +942,7 @@ def test_contended_publish_does_not_backdate_readings(
         assert archive.reserve_source(scope.source, clock(), GATE).reserved
 
         # The historical importer already samples its default inside the transaction.
-        class FakeDateTime(datetime):
-            @classmethod
-            def now(cls, tz: object = None) -> "FakeDateTime":
-                return cls.fromisoformat(clock().isoformat())
-
-        monkeypatch.setattr("habiwise.observation_archive.datetime", FakeDateTime)
+        monkeypatch.setattr(time_integrity, "now", clock)
     writer = ContendingArchive(archive.path)
 
     def publish() -> None:
