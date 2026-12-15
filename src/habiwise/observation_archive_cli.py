@@ -5,9 +5,10 @@ import sys
 import time
 from collections.abc import Sequence
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 
-from habiwise import knmi_edr, wow, wow_history
+from habiwise import knmi_edr, knmi_refresh, provider_refresh, wow, wow_history
 from habiwise._cli import SafeArgumentParser, iso_timestamp
 from habiwise._weather_cli import safe_label, utc_timestamp
 from habiwise.observation_archive import (
@@ -97,6 +98,26 @@ def _parser() -> argparse.ArgumentParser:
         default=",".join(knmi_edr.DEFAULT_PARAMETERS),
         help=f"comma-separated IDs from {', '.join(knmi_edr.SUPPORTED_PARAMETERS)}",
     )
+    for command, help_text in (
+        ("refresh-knmi", "preview or explicitly run one KNMI refresh cycle"),
+        ("refresh-status", "inspect local KNMI freshness and refresh state"),
+    ):
+        refresh = commands.add_parser(command, help=help_text)
+        refresh.add_argument(
+            "--station",
+            action="append",
+            required=True,
+            help="exact KNMI EDR location ID (repeatable)",
+        )
+        refresh.add_argument(
+            "--parameters",
+            required=True,
+            help=f"comma-separated IDs from {', '.join(knmi_refresh.PARAMETERS)}",
+        )
+        if command == "refresh-knmi":
+            refresh.add_argument(
+                "--execute", action="store_true", help="allow eligible requests to KNMI"
+            )
     historical = commands.add_parser(
         "import-knmi",
         help="preview or explicitly import selected historical KNMI records",
@@ -209,6 +230,66 @@ def _ingest_knmi(
     result = knmi_edr.fetch_observations(station_id, hours=hours, parameters=parameters)
     return archive.ingest(
         (station,), result.observations, station_retrieved_at=catalogue.retrieved_at
+    )
+
+
+def _show_time(instant: datetime | None) -> str:
+    return utc_timestamp(instant) if instant is not None else "none"
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _refresh_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
+    scopes = knmi_refresh.scopes(
+        args.station, tuple(part.strip() for part in args.parameters.split(","))
+    )
+    execute = args.command == "refresh-knmi" and args.execute
+    enabled = knmi_refresh.enabled(scopes if execute else ())
+    policy = knmi_refresh.POLICY
+    if execute:
+        rows = provider_refresh.run_cycle(
+            archive,
+            scopes,
+            policy,
+            knmi_refresh.acquire,
+            enabled=enabled,
+            clock=_utc_now,
+        )
+    else:
+        rows = provider_refresh.inspect(
+            archive, scopes, policy, now=_utc_now(), enabled=enabled
+        )
+    print(f"Provider requests  {sum(row.attempted for row in rows)}")
+    for row in rows:
+        station = safe_label(row.scope.station.station_id)
+        state = row.state
+        print(
+            f"KNMI {station}  decision {row.decision}  freshness {row.freshness}"
+            f"  source health {row.source_health}  last result {row.last_result}"
+        )
+        print(
+            f"  Last scope attempt {_show_time(state.last_attempt)}"
+            f"  Last accepted response {_show_time(state.last_response)}"
+        )
+        print(
+            f"  Last station attempt {_show_time(state.last_station_attempt)}"
+            f"  Last source attempt {_show_time(state.source_attempt)}"
+            f"  Request gate {_show_time(row.next_request)}"
+        )
+        for parameter, reading in zip(
+            row.scope.parameters, state.readings, strict=True
+        ):
+            if reading is None:
+                print(f"  {parameter}  no usable observation")
+            else:
+                print(
+                    f"  {parameter}  valid {_show_time(reading.valid_at)}"
+                    f"  available {_show_time(reading.available_at)}"
+                )
+    return int(
+        any(row.attempted and row.decision not in ("stored", "empty") for row in rows)
     )
 
 
@@ -464,6 +545,8 @@ def _import_wow_history(args: argparse.Namespace, archive: ObservationArchive) -
 
 
 def _run(args: argparse.Namespace, archive: ObservationArchive) -> int:
+    if args.command in ("refresh-knmi", "refresh-status"):
+        return _refresh_knmi(args, archive)
     if args.command == "import-knmi":
         return _import_knmi(args, archive)
     if args.command == "import-wow":
@@ -573,9 +656,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     except ArchiveError as error:
         print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
+    except provider_refresh.RefreshWriteError:
+        print(
+            "Could not record refresh completion. Inspect the archive before retrying.",
+            file=sys.stderr,
+        )
     except wow_history.WowHistoryError as error:
         print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
     except KeyboardInterrupt:
+        if args.command == "refresh-knmi":
+            print("Refresh interrupted. Check status before retrying.", file=sys.stderr)
+            return 130
         if args.command == "import-wow":
             print(
                 "WOW import interrupted. Rerun the same scope to check completion.",

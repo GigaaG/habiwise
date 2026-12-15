@@ -215,6 +215,24 @@ bounded batches. SQLite stages receipt keys in the same transaction that
 publishes availability and completion after the artifact passes its final
 integrity checks. [Observation archive guide](observation-archive.md)
 
+### Observation refresh
+
+`habiwise.provider_refresh` assesses per-parameter freshness and plans and runs
+one explicit cycle. It uses a clock, an acquisition callable and a storage port.
+`habiwise.knmi_refresh` supplies the collection-specific policy and canonical
+scopes and calls the existing EDR location adapter. The CLI composes these
+parts and reports current archive coverage separately from source health.
+The same cycle can serve another caller or trigger without a permanent runtime.
+
+SQLite is the shared source of observations and refresh coordination. A short
+write transaction rechecks local data and claims the source and station scope
+before the request. Provider I/O runs outside the transaction. A second
+transaction commits normalized observation receipts and successful persistence
+together. Source gates and attempt records survive restarts. A timed reservation
+lets another process recover after interruption and prevents a superseded
+attempt from committing. Coordination covers refresh calls sharing the same
+archive file. [KNMI refresh guide](integrations/knmi-edr.md#refresh-selected-observations)
+
 ## Runtime and data
 
 Target a locally hosted Linux/Raspberry Pi deployment initially. A single process or modest container composition is preferred until measured needs justify alternatives. Home Assistant may provide device connectivity; Habiwise owns its own application decisions, not a duplicate device ecosystem. Choose storage, transport, API framework and scheduling mechanisms in the first relevant use case rather than now.

@@ -2,8 +2,9 @@
 
 The archive stores normalized weather station metadata and observations in a
 local SQLite file. The Python interface accepts records from any provider.
-The CLI supports recent ingestion from KNMI EDR and WOW, resumable historical
-KNMI imports, local historical WOW imports, and offline inspection. It uses Python's
+The CLI supports recent ingestion from KNMI EDR and WOW, bounded KNMI refresh,
+resumable historical KNMI imports, local historical WOW imports and offline
+inspection. It uses Python's
 standard-library `sqlite3`.
 
 ## Initialize and inspect
@@ -85,6 +86,21 @@ Recent ingestion requires UTC validity at or before retrieval. Historical
 measurements can have any age at receipt. Measurement bounds retain their
 [source semantics](architecture.md#weather-observations), including nominal
 WOW buckets that can end after retrieval and counters with unspecified intervals.
+
+## Refresh selected KNMI stations
+
+Use the [KNMI refresh workflow](integrations/knmi-edr.md#refresh-selected-observations)
+to preview or run one cycle. Refresh reads the current archived revisions at
+the requested time, including observations acquired by other commands.
+Per-parameter freshness uses measurement validity and the active revision at
+the availability cutoff. Missing or invalid values stay in the archive and
+do not establish freshness.
+
+The current development schema v1 adds two tables for source and scope
+attempt state and a station/variable/validity index for freshness lookups.
+Observations and their retrieval and import provenance stay in the existing
+tables. Earlier v1 files are rejected and preserved. Initialize a separate
+fresh path. The earlier checkout can still read its own layout.
 
 ## Import historical KNMI records
 
@@ -324,6 +340,17 @@ data may still be held in the WAL. Copying just the main file during use
 can produce a stale or inconsistent backup.
 
 ## Validation and limits
+
+Task 022 compared the refresh layout with its parent commit `e9a7b88` on
+Windows 11 with Python 3.12.3 and SQLite 3.45.1. The existing synthetic
+10,000-observation workload used three fresh ingestion runs and seven timed
+reads per query. Median ingestion took 363 ms before and 375 ms after.
+Bounded latest, history and as-of medians were 2.08, 2.08 and 2.15 ms before
+and 2.02, 2.10 and 2.02 ms after. All result hashes and counts matched.
+Both layouts passed SQLite integrity and foreign-key checks. The index and
+state tables brought the archive from 2,830,336 to 3,473,408 bytes. The index
+allows freshness queries to seek by station and variable, avoiding a scan
+over every archived reading for a station when a parameter is absent.
 
 The archive and both historical import paths have offline coverage using
 temporary SQLite files and fictional provider data. The maintainer validated

@@ -12,7 +12,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, build_opener
 
-from habiwise._provider_http import NoRedirects, retry_after
+from habiwise._provider_http import NoRedirects, retry_after, retry_after_value
 from habiwise.home import Coordinates
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
@@ -100,9 +100,18 @@ SUPPORTED_PARAMETERS = tuple(_PARAMETER_VARIABLES)
 class KnmiProviderError(ValueError):
     """KNMI EDR could not return a usable response."""
 
-    def __init__(self, message: str, *, retry_notice: str = "") -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_notice: str = "",
+        reason: str = "invalid-response",
+        retry_delay: datetime | timedelta | None = None,
+    ) -> None:
         super().__init__(message)
         self.retry_notice = retry_notice
+        self.reason = reason
+        self.retry_delay = retry_delay
 
 
 class KnmiConfigurationError(ValueError):
@@ -169,13 +178,18 @@ def _request(path: str, accept: str) -> tuple[dict[str, object], datetime]:
             body = response.read(_MAX_BYTES + 1)
     except HTTPError as error:
         error.close()
-        retry = retry_after(error.headers.get("Retry-After"))
+        header = error.headers.get("Retry-After") if error.headers is not None else None
+        retry = retry_after(header)
+        reason = "http-error"
         if error.code == 429 or (error.code == 403 and retry):
             message = "KNMI's rate limit was reached." + retry
+            reason = "rate-limited"
         elif error.code == 401:
             message = "KNMI rejected the API credentials."
+            reason = "credentials-rejected"
         elif error.code == 403:
             message = "KNMI denied access. Check the API key and quota."
+            reason = "access-denied"
         elif error.code == 404:
             message = (
                 "KNMI could not find the requested resource (HTTP 404). "
@@ -187,21 +201,33 @@ def _request(path: str, accept: str) -> tuple[dict[str, object], datetime]:
             message = "KNMI rejected the query. Check the station ID and parameters."
         else:
             message = "KNMI EDR is unavailable." + (retry if error.code >= 500 else "")
+            if 500 <= error.code < 600:
+                reason = "server-error"
         notice = ""
         if error.code in (403, 429) or 500 <= error.code < 600:
             notice = retry or " Wait before retrying."
         raise KnmiProviderError(
             message.replace(key, "[redacted]"),
             retry_notice=notice.replace(key, "[redacted]"),
+            reason=reason,
+            retry_delay=retry_after_value(header),
         ) from None
     except TimeoutError:
-        raise KnmiProviderError("The KNMI EDR request timed out.") from None
+        raise KnmiProviderError(
+            "The KNMI EDR request timed out.", reason="timeout"
+        ) from None
     except URLError as error:
         if isinstance(error.reason, TimeoutError):
-            raise KnmiProviderError("The KNMI EDR request timed out.") from None
-        raise KnmiProviderError("KNMI EDR is unavailable.") from None
+            raise KnmiProviderError(
+                "The KNMI EDR request timed out.", reason="timeout"
+            ) from None
+        raise KnmiProviderError(
+            "KNMI EDR is unavailable.", reason="network-error"
+        ) from None
     except (OSError, HTTPException, ValueError):
-        raise KnmiProviderError("KNMI EDR is unavailable.") from None
+        raise KnmiProviderError(
+            "KNMI EDR is unavailable.", reason="network-error"
+        ) from None
     retrieved_at = _utc_now()
     try:
         if len(body) > _MAX_BYTES:
@@ -556,6 +582,7 @@ def fetch_observations(
     *,
     hours: int = DEFAULT_HOURS,
     parameters: Sequence[str] = DEFAULT_PARAMETERS,
+    require_complete: bool = False,
 ) -> StationObservations:
     """Read a bounded UTC series for one explicitly selected EDR location ID."""
     if type(hours) is not int or not 1 <= hours <= MAX_HOURS:
@@ -563,7 +590,9 @@ def fetch_observations(
     names = validate_selection(station_id, parameters)
     end = _utc_now().replace(microsecond=0)
     start = end - timedelta(hours=hours)
-    return _fetch_series(station_id, names, start, end)
+    return _fetch_series(
+        station_id, names, start, end, require_complete=require_complete
+    )
 
 
 def validate_selection(station_id: str, parameters: Sequence[str]) -> tuple[str, ...]:
@@ -617,7 +646,7 @@ def fetch_history(
     return _fetch_series(station_id, names, start, end - HISTORY_STEP, historical=True)
 
 
-def _check_historical_coverage(document: dict[str, object], count: int) -> None:
+def _check_complete_coverage(document: dict[str, object], count: int) -> None:
     if any(
         _object(link).get("rel") == "next" for link in _array(document.get("links", []))
     ):
@@ -641,6 +670,7 @@ def _fetch_series(
     end: datetime,
     *,
     historical: bool = False,
+    require_complete: bool = False,
 ) -> StationObservations:
     requested_time = f"{_utc_string(start)}/{_utc_string(end)}"
     if historical and start == end:
@@ -662,13 +692,13 @@ def _fetch_series(
         ) not in (None, "PointSeries"):
             raise ValueError
         coverages = _array(document["coverages"])
-        if historical:
-            _check_historical_coverage(document, len(coverages))
+        if historical or require_complete:
+            _check_complete_coverage(document, len(coverages))
         if coverages:
             (item,) = coverages
             coverage = _object(item)
-            if historical:
-                _check_historical_coverage(coverage, 1)
+            if historical or require_complete:
+                _check_complete_coverage(coverage, 1)
             return _series(
                 document,
                 coverage,
