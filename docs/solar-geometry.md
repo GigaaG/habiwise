@@ -26,8 +26,9 @@ uv run --locked python -m habiwise.solar_geometry household.local.toml --instant
 uv run --locked python -m habiwise.solar_geometry household.local.toml --date 2026-10-25 --path-minutes 120
 ```
 
-The default uses the current instant. An ISO 8601 `--instant` must include an
-offset or `Z`. Its date is determined in the configured timezone. Use
+The default uses the current instant. An ISO 8601 `--instant` must include a
+valid UTC offset or `Z`. The CLI identifies malformed timestamps without
+printing their values. The configured timezone determines the local date. Use
 `--date YYYY-MM-DD` for daily information alone and add `--path-minutes` to
 print path samples. The CLI accepts intervals from 1 to 1440 minutes and prints
 timestamps with UTC offsets so repeated local times are distinguishable.

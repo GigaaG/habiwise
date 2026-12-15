@@ -31,8 +31,9 @@ flags and station coordinates are available through the Python interface.
 The CLI requires both validity bounds. Use ISO 8601 timestamps with `Z` or
 a numeric UTC offset. The CLI validates the raw offset in `--start`, `--end`
 and `--as-of` before UTC conversion, rejects malformed offsets like
-`+00:60` and retains microsecond precision. The lower bound is inclusive and
-the upper bound is exclusive. `--as-of` includes retrievals exactly at the
+`+00:60` and retains microsecond precision. An invalid timestamp diagnostic
+names the affected option and omits the supplied value. The lower bound is
+inclusive and the upper bound is exclusive. `--as-of` includes retrievals exactly at the
 cutoff. Without `--history`, the result contains the latest revision of each matching
 logical observation. With both options, it contains all matching revisions
 through the cutoff and clips the last retrieval of the final revision to the

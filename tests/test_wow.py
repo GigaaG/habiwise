@@ -348,25 +348,6 @@ def test_http_errors(
     assert response_body.closed
 
 
-def test_redirect_is_refused_by_real_opener(monkeypatch: pytest.MonkeyPatch) -> None:
-    from urllib.request import HTTPSHandler
-
-    attempted: list[str] = []
-
-    def redirect(handler: HTTPSHandler, request: Request) -> BytesIO:
-        attempted.append(request.full_url)
-        response = BytesIO()
-        response.code = 302  # type: ignore[attr-defined]
-        response.msg = "Found"  # type: ignore[attr-defined]
-        response.info = lambda: {"Location": "https://example.invalid/"}  # type: ignore[attr-defined]
-        return response
-
-    monkeypatch.setattr(HTTPSHandler, "https_open", redirect)
-    with pytest.raises(wow.WowProviderError, match="unexpected redirect"):
-        wow.fetch_snapshot()
-    assert attempted == [wow.ENDPOINT]
-
-
 @pytest.mark.parametrize("station_option", [False, True])
 def test_cli_summary_and_safe_inspection(
     serve: Callable[[object], list[Request]],

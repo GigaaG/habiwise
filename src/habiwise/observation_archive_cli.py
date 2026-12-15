@@ -4,11 +4,10 @@ import argparse
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict
-from datetime import datetime
 from pathlib import Path
-from typing import Never
 
 from habiwise import knmi_edr, wow
+from habiwise._cli import SafeArgumentParser, iso_timestamp
 from habiwise._weather_cli import safe_label, utc_timestamp
 from habiwise.observation_archive import (
     DEFAULT_ARCHIVE_PATH,
@@ -22,25 +21,9 @@ from habiwise.observation_archive import (
     variable_id,
     variables_by_id,
 )
-from habiwise.weather_observations import StationIdentity, _parse_aware_iso_timestamp
+from habiwise.weather_observations import StationIdentity
 
 _VARIABLES = variables_by_id()
-
-
-class _Parser(argparse.ArgumentParser):
-    def error(self, message: str) -> Never:
-        # argparse errors can echo arbitrary input, including a private path.
-        self.print_usage(sys.stderr)
-        self.exit(2, "Invalid command or arguments. See --help for usage.\n")
-
-
-def _instant(value: str) -> datetime:
-    try:
-        return _parse_aware_iso_timestamp(value)
-    except (ValueError, OverflowError):
-        raise argparse.ArgumentTypeError(
-            "Use an ISO timestamp with an explicit UTC offset."
-        ) from None
 
 
 def _page_options(parser: argparse.ArgumentParser) -> None:
@@ -54,7 +37,7 @@ def _page_options(parser: argparse.ArgumentParser) -> None:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = _Parser(description=__doc__)
+    parser = SafeArgumentParser(description=__doc__)
     parser.add_argument(
         "--database",
         type=Path,
@@ -74,13 +57,15 @@ def _parser() -> argparse.ArgumentParser:
     query.add_argument("--provider", required=True, help="exact provider namespace")
     query.add_argument("--station", required=True, help="exact station ID")
     query.add_argument(
-        "--start", required=True, type=_instant, help="inclusive ISO timestamp"
+        "--start", required=True, type=iso_timestamp, help="inclusive ISO timestamp"
     )
     query.add_argument(
-        "--end", required=True, type=_instant, help="exclusive ISO timestamp"
+        "--end", required=True, type=iso_timestamp, help="exclusive ISO timestamp"
     )
     query.add_argument("--variable", choices=_VARIABLES, help="filter by variable ID")
-    query.add_argument("--as-of", type=_instant, help="inclusive ISO retrieval cutoff")
+    query.add_argument(
+        "--as-of", type=iso_timestamp, help="inclusive ISO retrieval cutoff"
+    )
     query.add_argument(
         "--history", action="store_true", help="include earlier revisions"
     )
@@ -216,7 +201,8 @@ def _run(args: argparse.Namespace, archive: ObservationArchive) -> int:
             parameters = tuple(part.strip() for part in args.parameters.split(","))
             if not 1 <= args.hours <= knmi_edr.MAX_HOURS:
                 print(
-                    f"Choose between 1 and {knmi_edr.MAX_HOURS} hours.", file=sys.stderr
+                    f"Choose between 1 and {knmi_edr.MAX_HOURS} hours for --hours.",
+                    file=sys.stderr,
                 )
                 return 2
             if len(set(parameters)) != len(parameters) or any(

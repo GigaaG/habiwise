@@ -34,6 +34,11 @@ See the [simulator guide](integrations/simulator.md) for what the fictional
 example reports. To pass a different TOML file, follow the
 [configuration guide](configuration.md).
 
+The command-line tools report argument errors on stderr and exit with status
+`2`. Diagnostics name the affected option when possible and omit supplied
+values. Use `--help` or a subcommand's `--help` to see valid options and
+choices.
+
 ## Explore available features
 
 - [Home Profile](configuration.md#home-profile): set your location and timezone.

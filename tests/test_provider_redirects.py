@@ -7,7 +7,7 @@ from urllib.request import HTTPSHandler, ProxyHandler, Request
 
 import pytest
 
-from habiwise import hvc, knmi_edr, open_meteo, pdok
+from habiwise import hvc, knmi_edr, open_meteo, pdok, wow
 from habiwise.home import Coordinates, DutchAddress
 
 ADDRESS = DutchAddress("1234ZX", 27)
@@ -118,3 +118,11 @@ def test_pdok_refuses_redirect_on_address_request(redirect: list[Request]) -> No
     assert url.hostname == "api.pdok.nl"
     assert parse_qs(url.query)["q"] == ["postcode:1234ZX AND huisnummer:27"]
     assert "1234ZX" not in str(error.value)
+
+
+def test_wow_refuses_redirect_on_snapshot_request(redirect: list[Request]) -> None:
+    with pytest.raises(wow.WowProviderError, match="unexpected redirect"):
+        wow.fetch_snapshot()
+
+    (request,) = redirect
+    assert request.full_url == wow.ENDPOINT

@@ -1,12 +1,12 @@
 """Inspect one recent WOW station snapshot on demand."""
 
-import argparse
 import sys
 from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
 
 from habiwise import wow
+from habiwise._cli import SafeArgumentParser
 from habiwise.weather_observations import StationClassification
 
 
@@ -78,7 +78,7 @@ def _print_station(snapshot: wow.WowSnapshot, station_id: str) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = SafeArgumentParser(description=__doc__)
     parser.add_argument(
         "--station", metavar="SITE_ID", help="inspect this exact ID within the snapshot"
     )

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -13,6 +12,7 @@ from zoneinfo import ZoneInfo
 from astral import Observer
 from astral.sun import noon, zenith_and_azimuth
 
+from habiwise._cli import SafeArgumentParser, iso_timestamp
 from habiwise.home import Coordinates, HomeProfile
 from habiwise.startup import ConfigurationError, load_home_profile
 
@@ -353,25 +353,20 @@ def _position_text(position: SolarPosition) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = SafeArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path, help="Local household TOML configuration")
     reference = parser.add_mutually_exclusive_group()
     reference.add_argument("--date", metavar="YYYY-MM-DD", help="Local calendar date")
-    reference.add_argument("--instant", help="ISO 8601 instant with a UTC offset")
+    reference.add_argument(
+        "--instant", type=iso_timestamp, help="ISO 8601 instant with a UTC offset"
+    )
     parser.add_argument(
         "--path-minutes", type=int, help="Print the path at this minute interval"
     )
     args = parser.parse_args(argv)
     try:
         site = SolarGeometry.from_home(load_home_profile(args.config))
-        instant = datetime.now(UTC)
-        if args.instant is not None:
-            try:
-                instant = datetime.fromisoformat(args.instant)
-            except ValueError:
-                raise ValueError(
-                    "Supply an ISO 8601 instant with a UTC offset."
-                ) from None
+        instant = args.instant if args.instant is not None else datetime.now(UTC)
         if args.date is not None:
             try:
                 local_date = date.fromisoformat(args.date)

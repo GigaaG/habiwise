@@ -6,9 +6,9 @@ from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import NoReturn
 
 from habiwise import knmi_edr, wow
+from habiwise._cli import STATION_IDENTITY_HINT, SafeArgumentParser
 from habiwise._weather_cli import safe_label, utc_timestamp
 from habiwise.startup import ConfigurationError, load_home_profile
 from habiwise.weather_observations import (
@@ -28,11 +28,6 @@ from habiwise.weather_stations import (
 )
 
 
-class _ArgumentParser(argparse.ArgumentParser):
-    def error(self, message: str) -> NoReturn:
-        super().error("Invalid command arguments. Use --help for supported options.")
-
-
 def _utc_now() -> datetime:
     return datetime.now(UTC)
 
@@ -41,7 +36,7 @@ def _identity(value: str) -> StationIdentity:
     provider, separator, station_id = value.partition(":")
     if separator and provider.strip() and station_id.strip():
         return StationIdentity(provider, station_id)
-    raise argparse.ArgumentTypeError("Use PROVIDER:STATION_ID for station preferences.")
+    raise argparse.ArgumentTypeError(STATION_IDENTITY_HINT)
 
 
 def _station_label(identity: StationIdentity) -> str:
@@ -148,7 +143,7 @@ def _print_selection(selection: StationSelection, *, verbose: bool) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     defaults = SelectionPolicy()
-    parser = _ArgumentParser(description=__doc__)
+    parser = SafeArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path, help="Local household TOML configuration")
     parser.add_argument("--provider", choices=("both", "knmi", "wow"), default="both")
     parser.add_argument(

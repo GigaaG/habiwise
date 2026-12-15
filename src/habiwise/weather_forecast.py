@@ -1,12 +1,12 @@
 """Show model-derived current conditions and forecasts for a configured household."""
 
-import argparse
 import sys
 from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from habiwise._cli import SafeArgumentParser
 from habiwise.open_meteo import MODEL_NAME, WeatherProviderError, fetch_forecast
 from habiwise.startup import ConfigurationError, load_home_profile
 from habiwise.weather import WeatherValues, WeatherVariable
@@ -20,7 +20,7 @@ _SUMMARY_FIELDS = (
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = SafeArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path, help="Local household TOML configuration")
     parser.add_argument(
         "--all-hours", action="store_true", help="Show all 48 forecast hours"
