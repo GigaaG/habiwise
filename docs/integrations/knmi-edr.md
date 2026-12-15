@@ -183,8 +183,9 @@ The source identity includes the EDR endpoint generation, collection and
 dataset version. The station scope uses the exact ID and sorted parameter
 IDs. This slice uses a fixed freshness target and lookback. Equivalent
 callers share the same scope, and overlapping scopes can reuse suitable
-readings. SQLite reserves the source before provider I/O, so separate
-processes opening the same archive coordinate during an active attempt.
+readings. SQLite timestamps the reservation after acquiring the write lock
+and before provider I/O, so separate processes opening the same archive
+coordinate during an active attempt.
 An unresolved attempt stays reserved for two minutes and then appears
 interrupted. Normal request spacing still applies. A process that outlives
 its reservation may overlap a later request. After a later claim takes over,
@@ -195,8 +196,8 @@ Rate limits, timeouts, network errors, server failures, credential and access
 failures, and failed HTTP requests with a valid `Retry-After` defer this source
 across stations in the archive. Other HTTP and invalid response failures
 back off for the selected scope. The same-station spacing still applies
-across parameter selections. Event processing (`process-knmi`) and historical
-imports (`import-knmi`) on the same archive share the source gate. Manual
+across parameter selections. `refresh-knmi`, `process-knmi` and `import-knmi`
+on the same archive share the source gate. Manual
 `ingest-knmi`, other archives and other applications can share the same key
 without sharing it. The gate therefore coordinates this archive and cannot
 account for total key usage.

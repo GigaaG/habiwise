@@ -50,8 +50,9 @@ privacy-focused home intelligence.
   [KNMI notification guide](docs/integrations/knmi-notifications.md)
   Receive KNMI file events into the archive in an explicit, bounded session,
   then fetch only the announced windows for selected stations. Updates are
-  combined, corrections are revisited and all KNMI requests from one archive
-  share one request gate. Tested offline; maintainer live validation is
+  combined, corrections are revisited, and temporary outages leave work queued.
+  The managed `refresh-knmi`, `process-knmi` and `import-knmi` commands share
+  one request gate per archive. Tested offline. Maintainer live validation is
   pending. Background operation, reconnection and gap recovery are planned.
   [How weather data collection works](docs/weather-data-collection.md)
 - **Household Information:** Retrieve address-specific HVC waste collection

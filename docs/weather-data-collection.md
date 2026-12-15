@@ -63,8 +63,9 @@ downloading the national file.
   update followed the original about 30 seconds later. Both can then be served
   by one request.
 - It combines adjacent ten-minute windows for one station into one request.
-- All KNMI requests from this archive share one request gate. It enforces a
-  pause between requests and a longer pause after errors.
+- The managed commands `refresh-knmi`, `process-knmi` and `import-knmi` share
+  one request gate per archive. It spaces requests and delays the next request
+  when KNMI is unavailable or asks the app to slow down.
 
 ### Updated measurements
 
@@ -77,18 +78,20 @@ keeps the old value and adds the new one as a revision.
 
 ### Missing and delayed information
 
-Habiwise never invents values. A window missing from KNMI's response may not
-be published yet. Habiwise tries again later, up to five times over a little
-more than two hours. Then it marks the window **incomplete**. A station that
-reports no value for a parameter is stored as missing and is not retried.
-Status commands show which windows are waiting, completed or incomplete.
+Habiwise never invents values. When KNMI responds successfully and the archive
+records the response, a missing window counts as one data-availability attempt.
+Five such responses mark the window **incomplete**. A reported window with a
+null or omitted parameter is **partial**. Processing completes for that window
+and Habiwise keeps the response coverage for later inspection.
 
 ### When a provider fails
 
-If KNMI rejects a request, times out or asks Habiwise to slow down, the work
-stays in the archive and is not lost. The request gate records when the next
-request is allowed. Commands report that time and stop instead of retrying in a
-loop. Habiwise never retries more often than the configured delays allow.
+If KNMI times out or asks Habiwise to slow down, the work stays queued and the
+shared gate records when KNMI can be contacted again. When a response cannot
+be saved, the work waits for a separate local retry. Neither situation uses an
+attempt to determine whether measurements are missing. Rejected credentials
+or access require intervention. A permanently rejected station query ends
+with an `invalid` status so it does not keep sending requests.
 
 ### Automatic and manual parts
 
@@ -143,29 +146,31 @@ production session is separate from the diagnostic:
 - It reports whether the broker had a session. It subscribes when the broker
   has no session or the archive has no recorded subscription. Otherwise it
   reports `Resumed` and does not subscribe again.
-- It allows one unacknowledged delivery at a time (`ReceiveMaximum` 1) and
-  a 9 KiB packet. Payloads above 8 KiB are rejected.
+- It allows one unacknowledged QoS 1 delivery at a time (`ReceiveMaximum` 1)
+  and a 9 KiB packet. Payloads above 8 KiB are rejected.
 - A session ends at the time or delivery limit, on Ctrl+C or on an error. There
   is no automatic reconnect.
 
-When the limit is reached, later deliveries are left unacknowledged. MQTT 5
-requires a resumed session to deliver them again. Their redelivery by KNMI
+When the limit is reached, later QoS 1 deliveries are left unacknowledged.
+MQTT 5 requires a resumed session to redeliver unacknowledged QoS 1 messages.
+Their redelivery by KNMI
 after a reconnect has not been observed yet.
 
 ### Durable acknowledgement boundary
 
 For each delivery the receiver parses and validates the payload, then commits
 the normalized event and its work in one short `BEGIN IMMEDIATE` transaction.
-Only after the commit does it call Paho's manual acknowledgement. Persistence
-runs in the receive loop, not inside the network callback.
+Only after the commit does it call Paho's manual acknowledgement for QoS 1.
+QoS 0 deliveries are counted separately and have no PUBACK or replay
+guarantee. Persistence runs in the receive loop, outside the network callback.
 
-| Situation | Archive | Acknowledged | Effect |
+| Situation | Archive | QoS 1 PUBACK | Effect |
 | --- | --- | --- | --- |
 | New valid event | Event and work committed | Yes | Work becomes eligible after coalescing |
 | Same identity, same content | Delivery count increased | Yes | No new work |
 | Same identity, different content | Original kept, conflict count increased | Yes | No new work |
 | Malformed or unsupported payload | Rejected counter increased, payload not stored | Yes | No work, fixed reason shown |
-| Archive write fails, busy or pending limit reached | Nothing committed | No | Session stops with an error; the broker keeps the delivery while the session lives |
+| Archive write fails, archive busy, or admission limit reached | Nothing committed for this delivery | No | Session stops with an error. A resumed broker session can redeliver the QoS 1 message |
 | Process stops before commit | Nothing committed | No | Same as above |
 | Process stops after commit, before acknowledgement | Event committed | No | Redelivery is recognized as a duplicate and acknowledged |
 
@@ -209,9 +214,11 @@ A new event for existing work:
 | Existing work | Result | Effect |
 | --- | --- | --- |
 | None | `new` | Pending, due after the coalescing window |
-| Pending | `merged` | Generation increases; the due time becomes the earlier of the current due time and 60 s after this event, so a waiting retry is brought forward; the retry count is reset |
-| Pending with a request in progress | `merged` | Generation increases; a new coalescing deadline starts after this event |
-| Completed or incomplete | `reactivated` | Pending again with a new deadline and a reset retry count |
+| Pending without a claim | `merged` | Generation increases. A waiting retry can become due sooner, with a reset data-availability count |
+| First event received after a claim | `merged` | Starts a new 60-second deadline for the follow-up, and advances the generation |
+| More events after that claim | `merged` | Advance the generation and preserve the follow-up deadline |
+| Completed or incomplete | `reactivated` | Pending again with a new deadline and a reset data-availability count |
+| Invalid | `invalid work` | Event is linked to the settled item without starting another request for that identity |
 
 A `created` event gives work the `publication` motivation and an `updated`
 event gives it `correction`. A merged `created` event changes it to
@@ -219,9 +226,10 @@ event gives it `correction`. A merged `created` event changes it to
 
 ### Coalescing
 
-New work is due 60 seconds after its first event. Later events for the same
-pending work do not move that deadline, so a stream of updates cannot delay
-it indefinitely. When work becomes eligible, the planner combines adjacent
+New work is due 60 seconds after its first event. A burst during a claim
+likewise uses the deadline set by the first receipt after that claim.
+Neither burst can postpone its deadline by continuing to arrive. When work
+becomes eligible, the planner combines adjacent
 ten-minute ticks with the same source, station and parameters into one group of
 up to 72 ticks (12 hours). Each group is one EDR location query for a closed
 range of ticks. Different stations or parameter sets are never combined.
@@ -236,10 +244,11 @@ range of ticks. Different stations or parameter sets are never combined.
 
 A group takes the best priority of its ticks. Groups are ordered by priority,
 then by how long they have waited, then by station and time, so the order is
-deterministic. When the cycle budget allows more than one request, the last
-request goes to the group that has waited longest, whatever its priority.
-Older corrections therefore make progress while current work keeps arriving.
-With a budget of one, the order is strictly by priority.
+deterministic. If a cycle with a budget above one reaches its last configured
+slot, that slot serves the group that has waited longest regardless of
+priority. Rate limits, backoff or competing callers can stop the cycle before
+that slot. With a budget of one, selection is by priority. A fairness
+guarantee across short cycles is planned under issue #44 for Task 023C.
 
 ### Acquisition and tick outcomes
 
@@ -262,23 +271,31 @@ spacing (10 seconds) between its own requests. It never waits for backoff,
 | `complete` | The tick is in the response with a value for every selected parameter | Completed |
 | `partial` | The tick is in the response, but a parameter is null or omitted | Completed, not retried |
 | `not-yet-available` | A successful response does not contain the tick | Retry |
-| Provider failure, such as `rate-limited` or `timeout` | No usable response | Retry |
-| `archive-error` | The response could not be stored | Retry |
-| `updated` | A newer event arrived during the request | Pending with a new deadline |
+| `rate-limited`, `timeout` or other source-wide failure | No usable response | Pending behind the shared gate |
+| `credentials-rejected`, `access-denied`, `configuration-required` | Key or access needs attention | Pending behind the shared gate |
+| Temporary scope failure, such as `http-error` without `Retry-After` | This query failed | Retry in 10 minutes |
+| `archive-error` | The response could not be stored | Retry in 5 minutes |
+| `invalid-scope` | KNMI rejected the query with HTTP 400 without `Retry-After`, or its local scope is invalid | Terminal `invalid` for this work identity |
+| `updated` | A newer event arrived during the request | Pending until the deadline established by the first such event |
 
 A response with no ticks at all is successful but empty. Its ticks are
 `not-yet-available`.
 
 ### Retry and terminal states
 
-A retry is due 10, 20, 40 and then 60 minutes after each unsuccessful attempt.
-The fifth unsuccessful attempt makes the work **incomplete**. That is at least
-130 minutes after the first attempt. These delays are Habiwise defaults, not
-measured KNMI publication delays. A gate deferral is not an attempt. Only a
-request that was sent and failed, or a response that could not be stored, counts.
+A data-availability retry is due 10, 20, 40 and then 60 minutes after each
+durably recorded response that omits the tick. The fifth such response marks
+the work **incomplete**, at least 130 minutes after the first one. A successful
+response that reports the tick completes processing even if its coverage is
+partial. These delays are engineering defaults. Gate deferrals, provider
+failures, invalid requests and archive failures leave the data count unchanged.
 
-Incomplete work is terminal. Only a later distinct event for the same window
-reactivates it. Task 023B does not search for missing windows by itself.
+Incomplete work is terminal for that generation. A later distinct event can
+reactivate it. Invalid work stays terminal for the same identity while its row
+is retained. Correct the station or parameters in the receiver to create work
+for the corrected scope on subsequent deliveries. A pending item established
+by an older selection keeps that scope.
+Task 023B does not search for missing windows by itself.
 
 ### Corrections
 
@@ -311,15 +328,19 @@ coordinates every participating request from one archive file:
 | `eligible` | A request may be reserved now |
 | `in-progress` | Another request holds an unexpired reservation |
 | `spacing` | Less than 10 seconds have passed since the last request |
-| `rate-limited` | The provider supplied a later `Retry-After` time |
+| `rate-limited` | The provider limited requests. The gate uses the later of backoff and any `Retry-After` |
 | `backoff` | Earlier source-wide failures delay the next request |
 
-Reserving the gate and claiming the work happen in the same transaction. A
+Each managed command samples its reservation time after taking the SQLite
+write lock. Reserving the gate and claiming the work happen in the same transaction. A
 reservation lasts two minutes. If a process stops, the next process can claim
 after that time. The completion of a superseded reservation is rejected, so it
 cannot publish a stale result. Source-wide failures (rate limiting, server
 and network errors, timeouts and credential or access errors) apply a backoff
-of 10 minutes, doubling to at most one hour, or a later `Retry-After`.
+of 10 minutes, doubling to at most one hour, or a later `Retry-After`. The
+source health names credential, access and configuration failures. After
+fixing the key or access privately, rerun an explicit cycle after the gate
+opens. A successful response clears the source backoff.
 
 | Command | Participates | Its own limits |
 | --- | --- | --- |
@@ -342,7 +363,7 @@ transactions between the broker, EDR and SQLite.
 
 | Interrupted | Durable state | Recovery |
 | --- | --- | --- |
-| Before receipt commit | Nothing | The broker redelivers while the session lives |
+| Before receipt commit | Nothing | A resumed session can redeliver QoS 1 |
 | After receipt commit, before acknowledgement | Event and work | Redelivery counts as a duplicate |
 | After claim, before or during the request | Gate and work reserved for two minutes | Work shows `in-progress`, then `interrupted`, and becomes eligible again |
 | After the response, before storage | As above; no observations | The request is repeated after the reservation expires |
@@ -356,9 +377,10 @@ safely and, for receipt, leaves the delivery unacknowledged.
 
 ### Storage, indexes and retention
 
-The development schema stays at version 1 and adds four tables. Earlier v1
-files, including Task 022 refresh archives, are rejected unchanged. Use a
-fresh path.
+The development schema stays at version 1. Earlier layouts, including the
+initial Task 023B event archive, are rejected unchanged. Use a fresh path.
+Four tables hold the notification state. The existing receipt and chunk tables
+record managed acquisition timestamps and event snapshot provenance.
 
 | Table | Content |
 | --- | --- |
@@ -376,35 +398,58 @@ fresh path.
 
 Each processing cycle deletes up to 1,000 events and 1,000 finished work items. Settled events received
 more than eight days ago are pruned, together with their links. Finished work
-without links is pruned eight days after it finished. When more than 10,000
-events are retained, the oldest settled events go first. Pending work and the
-events linked to it are never pruned. Eight days covers KNMI's seven-day
+without links is pruned eight days after it finished. The 10,000-event target
+triggers pruning of the oldest settled events. At the hard admission limit
+of 12,000 identities, the receiver first tries one bounded prune batch. If
+still full, it stops without acknowledging the new QoS 1 event. Existing
+identities can still be counted as duplicates or conflicts. Pending work and
+events with unsettled generations are preserved. Eight days covers KNMI's seven-day
 correction period and its 24-hour session horizon. A redelivery of a pruned
 identity counts as a new event and can trigger one extra request for its
 window.
 
-At 5,000 pending work items, receipt refuses new work and does not acknowledge,
-which pushes back on the broker. Processing must catch up first. Planning
-reads at most 5,000 pending items.
+At 5,000 pending work items, an event that would create or reactivate any
+additional pending work is refused atomically. Merges still work when identity
+admission allows them. Processing must catch up before the blocked receiver
+can resume. Planning reads at most 5,000 pending items.
+
+The hard event limit leaves two prune batches of headroom above the target.
+At four stations per event it caps retained links at 48,000. The synthetic
+measurement below gives an order of magnitude of about 29 MB for receipt
+data at that rate with four newly created work rows per event. This is not a
+database size limit. Observations, finished work and reusable SQLite pages
+also occupy space.
 
 ### Timestamps
 
 All times are UTC. For this dataset version the filename timestamp is the
 interval end and the measurement validity. `KMDS__OPER_P___10M_OBS_L2_202612151500.nc`
-covers 14:50 to 15:00 with validity 15:00. Receipt time is the local time the
-event was committed. Retrieval time is when the EDR response arrived. Local
-availability is when the archive committed it. KNMI's `time` field is kept as
-the event time and used for nothing else. The delay between an event and EDR
+covers 14:50 to 15:00 with validity 15:00. The receiver accepts validities from
+the EDR collection's start, 2012-01-01 UTC, through one reporting interval
+(10 minutes) ahead of local receipt to allow clock skew. Future work waits
+for validity and coalescing. Past dates within the collection have no age
+cutoff, so delayed corrections and broker replay remain admissible.
+
+Receipt time is sampled locally when the receiver handles the delivery.
+Retrieval time is when the EDR response arrived. The local availability timestamp
+is sampled inside the successful publish transaction after SQLite grants the
+write lock. As-of queries use that timestamp, recorded to microseconds. The
+sample precedes commit, and rows become visible only after commit. KNMI's
+`time` field is stored separately as the provider event time. The delay between an event and EDR
 availability is unknown. See the
 [notification guide](integrations/knmi-notifications.md#payload-and-time).
 
 ### Observation provenance
 
-Observations from event work use the historical import path. Each
-response is a chunk for the KNMI collection, dataset version, station,
-parameters and tick range, with the retrieval time as acquisition time and an
-unknown publication time. `query` shows this provenance. Unchanged repeats keep
-their revision and add a receipt.
+Observations from event work reuse the chunk receipt format. Each event snapshot
+has an acquisition kind, KNMI collection and version, station, requested
+parameters and range, reported tick axis, retrieval time and unknown publication
+time. `query` shows the provenance of each returned value. Unchanged repeats
+add receipts. An explicit null creates a missing-value receipt. An omitted
+parameter creates no receipt for the snapshot, so a previously archived value
+may still appear in a general query with its earlier acquisition time. The
+snapshot and its own receipts distinguish partial coverage from successful
+processing. Event snapshots never establish historical import resume checkpoints.
 
 ### Privacy and security
 
@@ -420,9 +465,10 @@ or household data, but keep it private like any local archive.
   scheduler or automatic reconnect.
 - Events missed while not listening, or after the broker session expired, are
   not recovered. Gap recovery is planned for Task 023C.
-- Source-wide failures count as work attempts. A provider outage or rate limit
-  lasting more than about two hours can make current work `incomplete` until a
-  later event for the same window arrives.
+- Source outages leave work pending behind the shared gate. If receipt reaches
+  either admission limit during an outage, it stops. Broker replay depends on
+  the resumed session and its delivery limits.
+- Older work has no starvation guarantee across cycles that stop early.
 - KNMI's event ID stability across redeliveries and the delay between an event
   and EDR availability are unverified. Retry delays are defaults, not
   measurements.
@@ -446,7 +492,7 @@ or household data, but keep it private like any local archive.
 | Same gate row for refresh, events and imports | Separate gates per command | Commands on one archive share KNMI spacing and backoff |
 | Explicit bounded commands | A background service | Live validation comes first; services are out of scope |
 | Classify ticks only from the response | Diff the national file | No NetCDF downloads; partial ticks are not retried |
-| Bounded retries then `incomplete` | Retry until data arrives | Bounded requests and an honest terminal state |
+| Five archived omissions then `incomplete` | Treat operational failure as missing data | Terminal state based on recorded responses |
 
 ## Operational runbook
 
@@ -485,12 +531,13 @@ Notification new  created  valid 2026-12-15T15:00:00Z  new work 1  merged 0  rea
 Notification new  updated  valid 2026-12-15T15:00:00Z  new work 0  merged 1  reactivated 0
 Stopped  message limit  deliveries 3
 Received 3  New events 3  Duplicates 0  Conflicts 0  Rejected 0
-New work 2  Merged work 1  Reactivated work 0  Acknowledged 3  Provider requests 0
+New work 2  Merged work 1  Reactivated work 0  Acknowledged 3  Provider requests 0  QoS 0 deliveries 0
 ```
 
 `broker session present yes` and `Resumed the existing subscription.` mean the
-broker kept the session. `durable no` means the broker granted QoS 0, so
-deliveries missed while disconnected are not kept.
+broker kept the session. `durable no` means the broker granted QoS 0 on at
+least one topic. `Acknowledged` counts QoS 1 deliveries submitted to Paho
+for PUBACK after commit. QoS 0 deliveries have their own count.
 
 ### Inspect events and work
 
@@ -504,9 +551,9 @@ uv run --locked python -m habiwise.observation_archive_cli --database $db event-
 Receiver  last connected 2026-12-15T15:03:38Z  broker session present no  subscription recorded 2026-12-15T15:03:38Z
 Events 3  Pending 3  Settled 0  Deliveries 4  Duplicates 1  Conflicts 0  Rejected 0
 Shared KNMI request gate eligible  Source health unknown  Next request allowed none
-Work pending 2  eligible 0  coalescing 2  retry-wait 0  in-progress 0  interrupted 0  future 0  completed 0  incomplete 0
+Work pending 2  eligible 0  coalescing 2  retry-wait 0  in-progress 0  interrupted 0  future 0  completed 0  incomplete 0  invalid 0
 Next work due 2026-12-15T15:04:39Z
-Retention 8 days  Prunable events 0
+Retention 8 days  Prunable events 0  Event target 10000  Admission limit 12000
 coalescing   0-20000-0-06249  ff,ta  valid 2026-12-15T14:50:00Z  correction  priority recent  attempts 0  last result none  due 2026-12-15T15:04:39Z
 coalescing   0-20000-0-06249  ff,ta  valid 2026-12-15T15:00:00Z  publication  priority current  attempts 0  last result none  due 2026-12-15T15:04:41Z
 ```
@@ -517,8 +564,9 @@ coalescing   0-20000-0-06249  ff,ta  valid 2026-12-15T15:00:00Z  publication  pr
   deadline, `retry-wait` for its next retry, `in-progress` is claimed,
   `interrupted` had a claim that expired and is eligible again, and `future` is
   valid later than the local clock.
-- **attempts** counts unsuccessful attempts. **last result** is the latest tick
-  outcome or failure reason.
+- **attempts** counts durable responses that omit this tick. **last result**
+  reports the latest tick outcome or failure for this pending or settled
+  generation. A work item can show `completed` with `partial`.
 - **Next work due** is the earliest time waiting work becomes eligible.
 
 ### Preview a cycle
@@ -532,13 +580,14 @@ Provider requests 0  Preview only. Use --execute to run one cycle.
 Shared KNMI request gate eligible  Source health unknown  Next request allowed none
 Planned request 1 (priority)  0-20000-0-06249  ff,ta  2026-12-15T14:50:00Z to 2026-12-15T15:00:00Z  ticks 2  priority current  waiting since 2026-12-15T15:03:39Z
 Eligible groups 1  Budget 3
-Work pending 2  eligible 2  coalescing 0  retry-wait 0  in-progress 0  interrupted 0  future 0  completed 0  incomplete 0
+Work pending 2  eligible 2  coalescing 0  retry-wait 0  in-progress 0  interrupted 0  future 0  completed 0  incomplete 0  invalid 0
 Next work due none
 ```
 
-The preview opens the archive read-only and shows which groups the next
-cycle would request. `fairness slot` marks the request reserved for the
-longest-waiting group.
+The preview opens the archive read-only and shows planned groups alongside the
+gate state. `fairness slot` marks the planned longest-waiting group if the
+cycle reaches that slot. Work receipts, other processes and the gate can
+change the plan.
 
 ### Execute a cycle
 
@@ -551,7 +600,7 @@ Provider requests 1
 Request  0-20000-0-06249  2026-12-15T14:50:00Z to 2026-12-15T15:00:00Z  priority current  result stored  ticks complete 1, retry 1
 No eligible work.  Next work due 2026-12-15T15:15:30Z
 Pruned records 0
-Work pending 1  eligible 0  coalescing 0  retry-wait 1  in-progress 0  interrupted 0  future 0  completed 1  incomplete 0
+Work pending 1  eligible 0  coalescing 0  retry-wait 1  in-progress 0  interrupted 0  future 0  completed 1  incomplete 0  invalid 0
 Next work due 2026-12-15T15:15:30Z
 ```
 
@@ -559,12 +608,16 @@ Next work due 2026-12-15T15:15:30Z
 happened per window: here 14:50 was complete, and 15:00 was not in the
 response yet and waits for a retry. With budget left, the cycle reports why it
 stopped. `--max-requests 1` stops after one request without that line. The command exits with status 1 when a
-request failed or could not be stored. An immediate repeat sends nothing:
+request failed or could not be stored. In this example the only pending
+work is waiting for its retry, so an immediate repeat sends nothing:
 
 ```text
 Provider requests 0
 No eligible work.  Next work due 2026-12-15T15:15:30Z
 ```
+
+If another eligible group remains, an immediate repeat can wait out source
+spacing and send another request within its own budget.
 
 ### Deferred work and rate limiting
 
@@ -573,19 +626,19 @@ A request that EDR answers with HTTP 429 and a `Retry-After` of 30 minutes:
 ```text
 Provider requests 1
 Request  0-20000-0-06249  2026-12-15T15:00:00Z  priority current  result rate-limited  ticks retry 1
-No eligible work.  Next work due 2026-12-15T15:15:00Z
+Deferred by the shared KNMI request gate (rate-limited).  Source health rate-limited  Next request allowed 2026-12-15T15:35:00Z
 ```
 
 `event-status` then shows the gate:
 
 ```text
 Shared KNMI request gate rate-limited  Source health rate-limited  Next request allowed 2026-12-15T15:35:00Z
-retry-wait   0-20000-0-06249  ff,ta  valid 2026-12-15T15:00:00Z  publication  priority current  attempts 1  last result rate-limited  due 2026-12-15T15:15:00Z
+eligible     0-20000-0-06249  ff,ta  valid 2026-12-15T15:00:00Z  publication  priority current  attempts 0  last result rate-limited  due 2026-12-15T15:05:00Z
 ```
 
-The failed request counted as one attempt. The next request happens at the
-later of the work's due time and the gate time, here 15:35. A cycle started
-earlier sends nothing. Once work is due but the gate is closed, it reports:
+The failed request left the data-availability count at zero. The work is
+locally eligible, while the shared gate remains closed until 15:35. A cycle
+started earlier prints the same gate deferral and sends nothing:
 
 ```text
 Deferred by the shared KNMI request gate (rate-limited).  Source health rate-limited  Next request allowed 2026-12-15T15:35:00Z
@@ -596,18 +649,28 @@ The decision names the gate rule from the
 as an attempt. Requests from `refresh-knmi` and `import-knmi` on the same
 archive see the same gate.
 
+For `credentials-rejected`, `access-denied` or `configuration-required`,
+verify the local EDR key and collection access privately. After correcting the
+configuration, wait for `Next request allowed` and rerun `process-knmi --execute`.
+If the key is missing or malformed at startup, the command exits before
+claiming work or sending any request. For `invalid-scope`, correct the receiver
+selection for future deliveries. Existing invalid work remains visible until
+retention removes it. To request an earlier tick with a corrected selection,
+use the bounded historical importer.
+
 ### Stale or unavailable observations
 
 `refresh-status` shows freshness per parameter
 ([KNMI refresh guide](integrations/knmi-edr.md#refresh-selected-observations)).
-`event-status` shows the windows still waiting or `incomplete`. An incomplete
-window had five unsuccessful attempts. Query the window to see what is stored.
+`event-status` shows waiting and terminal windows. An `incomplete` window had
+five archived responses that omitted its tick. For `completed` with
+`partial`, inspect each value's receipt and acquisition time.
 
 ### Empty EDR response
 
 An empty or sparse response is accepted and stored. Missing ticks become
 `retry` and wait in `retry-wait`. That is normal shortly after publication.
-Five unsuccessful attempts make the work `incomplete`.
+Five durably recorded omissions make the work `incomplete`.
 
 ### Interrupted receiver or processor
 
@@ -618,12 +681,19 @@ the next cycle requests it again. No manual repair is needed.
 
 ### Archive errors
 
-`The archive is busy` means another process held the write lock for more than
-five seconds. Wait and rerun. Receipt then stops without acknowledging.
-`The pending work limit is reached` means 5,000 work items wait. Process work
-before receiving more. A storage failure during processing is recorded as
-`archive-error` and retried. Repeated archive errors need investigation, for
-example disk space, permissions or a file copied while in use.
+`The archive is busy` means the write lock could not be acquired within the
+five-second timeout. Wait and rerun. `The pending work limit is reached` means
+the delivery would take the pending queue over 5,000. `The event admission
+limit is reached` means the archive could not make space for the new event
+with one bounded prune pass. Run `event-status` and process pending work before
+receiving again. These receipt failures stop without a PUBACK for the
+uncommitted delivery.
+
+A storage failure during processing is recorded as `archive-error` when the
+archive can write its recovery state. Work retries after five minutes, with
+its data-availability count intact. If recording recovery also fails, inspect
+the archive and allow the reservation to expire. Repeated failures warrant
+checking disk space, access and file integrity.
 
 ### Restart safely
 
@@ -682,9 +752,11 @@ $start = [DateTime]::UtcNow.AddHours(-3).ToString("o")
 $end = [DateTime]::UtcNow.AddMinutes(1).ToString("o")
 uv @cli query --provider KNMI --station 0-20000-0-06249 --start "$start" --end "$end" --limit 12
 
-# 9-11. Work state, an immediate repeat and persistence across processes.
+# 9-11. Inspect and preview. Run the optional second request only once.
 uv @cli event-status
-uv @cli process-knmi --execute --max-requests 1
+uv @cli process-knmi
+# If there is a second eligible group, or the first missing tick is due:
+# uv @cli process-knmi --execute --max-requests 1
 uv @cli event-status
 
 # 12. SQLite integrity, foreign keys and stored columns.
@@ -705,6 +777,10 @@ with closing(sqlite3.connect(uri, uri=True)) as db:
         for row in db.execute(f"PRAGMA table_info({table})")
     }
     assert not any("payload" in name or "url" in name for name in columns)
+    assert db.execute(
+        "SELECT COUNT(*) FROM historical_imports WHERE acquisition_kind = 'event'"
+        " AND reported_ticks IS NULL"
+    ).fetchone() == (0,)
     for table in ("notification_events", "notification_work", "notification_event_work"):
         print(table, db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
     for state, count in db.execute(
@@ -721,7 +797,8 @@ What to check:
   `Test-Path` prints `False`.
 - The live run prints `Connected`, `Subscribed` with QoS 1 for both topics and
   `durable yes`, one line per delivery, and ends with `Provider requests 0`.
-  `Acknowledged` equals `Received`.
+  With QoS 1 on every delivery, `Acknowledged` equals `Received` and QoS 0 is
+  zero. If any delivery has QoS 0, report the degraded sample separately.
 - `event-status` in the new process shows the same events and work, the
   receiver session and the gate `eligible` with health `unknown`.
 - The plan names Berkhout, `ff,ta` and the tick range of the received events.
@@ -730,18 +807,18 @@ What to check:
 - The execution prints `Provider requests 1` and a `Request` line with
   `result stored`. The query shows rows valid on the ten-minute grid matching
   the event validity, with the KNMI collection as source and the retrieval time
-  as acquisition.
-- The repeat prints `Provider requests 0` with either `No eligible work` or a
-  gate deferral. The work shows `completed`, `retry-wait` with a due time, or
-  `eligible` if more groups remain than the budget of one.
+  as acquisition, plus `acquisition event-driven`.
+- The second preview sends zero requests. The optional second execution can
+  send one request after source spacing if more work is eligible or a retry
+  has become due. Both executions together can send at most two requests.
 
 A valid live sample can be incomplete:
 
 - Only `created` or only `updated` events, or fewer than three deliveries
   before the time limit.
-- A `retry 1` tick and `retry-wait` work: EDR had not published that window
-  yet. Run `process-knmi --execute --max-requests 1` once more only after the
-  due time shown, or stop and keep the archive.
+- A `retry 1` tick and `retry-wait` work after a stored response means EDR
+  omitted that window. Use the optional second request after the due time
+  and gate opening, or stop and keep the archive.
 - An `updated` event for an earlier file that creates `correction` work.
 - `partial` when a station omits a parameter.
 
@@ -770,11 +847,10 @@ because KNMI may have changed any station. Unchanged values get a new receipt.
 Changed values get a new revision.
 
 **D. Provider rate limiting.** EDR answers HTTP 429 with `Retry-After`. The
-gate records `rate-limited` until that time, the request counts as an
-unsuccessful attempt and the work waits for its retry. Later cycles, refreshes
-and imports on this archive defer without sending. Five failed requests make
-the work `incomplete`, and only a new event reactivates it. Recovery of such
-windows is part of Task 023C.
+gate records `rate-limited` and uses the later of backoff and `Retry-After`.
+The data-availability count is unchanged. Later cycles, refreshes and imports
+on this archive defer while the gate is closed. Work can continue when the
+gate reopens even after repeated rate limits.
 
 **E. Process interruption.** If the receiver stops before its commit, nothing
 is stored and the delivery is not acknowledged. If it stops after the commit,
@@ -784,14 +860,15 @@ requested again. Observations are only stored together with the work outcome.
 
 **F. Partial station coverage.** One event creates work for Berkhout and De
 Kooy. Each station is its own group and request. If De Kooy fails, Berkhout can
-still be `completed` while De Kooy waits in `retry-wait`. Status lists each
-station's work separately.
+still be `completed` while De Kooy waits after a temporary scope failure.
+A reported tick missing a parameter is `completed` with result `partial`.
+Status lists each station's work separately.
 
 **G. Update during acquisition.** The cycle claims the 15:00 work at generation
 1 and sends its request. An update arrives, raising the generation to 2 with a
-new 60-second deadline. The cycle stores the response, but the work stays
-pending with last result `updated` because generation 2 has not been served.
-The next cycle requests it again.
+new 60-second deadline. Later updates during that claim keep the same deadline.
+The cycle reports `updated` whether the older request succeeds or fails. The
+newer work stays pending until its deadline and the shared gate permit a request.
 
 ```mermaid
 sequenceDiagram
@@ -822,7 +899,7 @@ sequenceDiagram
 
 ### Work states
 
-`pending`, `completed` and `incomplete` are stored. The other conditions are
+`pending`, `completed`, `incomplete` and `invalid` are stored. The other conditions are
 derived from pending work and the clock.
 
 ```mermaid
@@ -835,23 +912,29 @@ stateDiagram-v2
     state "future" as future
     state "completed" as completed
     state "incomplete" as incomplete
+    state "invalid" as invalid
     [*] --> coalescing: new event
     [*] --> future: valid after the local clock
-    future --> eligible: validity reached
+    future --> coalescing: validity reached before deadline
+    future --> eligible: validity and deadline reached
     coalescing --> eligible: deadline reached
     eligible --> in_progress: claim
     interrupted --> in_progress: claim
     in_progress --> interrupted: reservation expired
     in_progress --> completed: complete or partial
-    in_progress --> retry_wait: not yet available or failure
-    in_progress --> incomplete: fifth unsuccessful attempt
-    in_progress --> coalescing: updated during request
+    in_progress --> retry_wait: omitted tick, local error or temporary scope failure
+    in_progress --> eligible: source failure, shared gate defers
+    in_progress --> incomplete: fifth durably recorded omission
+    in_progress --> invalid: permanent scope rejection
+    in_progress --> coalescing: newer update and deadline ahead
+    in_progress --> eligible: newer update and deadline passed
     retry_wait --> eligible: retry due
     retry_wait --> coalescing: new event resets attempts
     completed --> coalescing: later event reactivates
     incomplete --> coalescing: later event reactivates
     completed --> [*]: pruned after retention
     incomplete --> [*]: pruned after retention
+    invalid --> [*]: pruned after retention
 ```
 
 A late result from an expired claim that another process has taken over is
@@ -871,12 +954,12 @@ sequenceDiagram
     R->>B: subscribe at QoS 1 when needed
     B->>R: file event
     R->>A: BEGIN IMMEDIATE, event and work, COMMIT
-    R->>B: PUBACK
+    R->>B: PUBACK for QoS 1 only
     Note over P: later, explicitly
-    P->>A: claim gate and work
+    P->>A: take write lock, timestamp and claim gate and work
     P->>E: location query for a closed tick range
     E-->>P: CoverageJSON
-    P->>A: observations, provenance, outcome, gate release
+    P->>A: write lock, local timestamp, observations, provenance, outcome, gate release
 ```
 
 ## Glossary
@@ -887,7 +970,7 @@ sequenceDiagram
 | Reporting interval | The ten minutes a measurement summarizes, 14:50 to 15:00 for the 15:00 file |
 | Measurement validity | The time a value applies to, here the interval end |
 | Retrieval time | When Habiwise received the provider response |
-| Local availability | When the archive committed a value, used for as-of queries |
+| Local availability | Archive publish transaction timestamp used for as-of queries |
 | Provider event | A KNMI notification that a file was created or updated |
 | CloudEvents | The standard envelope of KNMI events; `source` and `id` identify an event |
 | MQTT | The publish-subscribe protocol of KNMI's notification service |
@@ -937,23 +1020,27 @@ Everything else is a Habiwise engineering default, not a measurement.
 | Reservation expiry | 2 min | Longer than one request with its timeouts |
 | Source backoff | 10 min doubling to 1 h, or a later `Retry-After` | Fair-use backoff |
 | Work retry delays | 10, 20, 40, 60 min | Gives late publication time; not measured latency |
-| Work attempts | 5 unsuccessful attempts | Then `incomplete` |
+| Data-availability attempts | 5 durably recorded omissions | Then `incomplete` |
+| Temporary scope retry | 10 min | Per-work wait for an unusable response without source-wide backoff |
+| Local persistence retry | 5 min | Per-work wait before retrying an archive error |
+| Notification validity | From 2012-01-01 UTC through receipt + 10 min | Limit to the EDR collection and tolerate one reporting interval of clock skew |
 | Priority horizons | Current 1 h, recent 24 h | Serve new publications first |
 | Retention | 8 days | Seven-day correction window plus the 24 h session horizon |
-| Retained events | 10,000 | Bounded storage |
+| Retained event target | 10,000 | Prune settled event identities toward this target |
+| Event admission limit | 12,000 | Hard identity count with room above the target for two prune batches |
 | Pending work | 5,000 | Bounded planning and backpressure |
 | Prune batch | 1,000 events and 1,000 finished work items per cycle | Short transactions |
 | MQTT session | Clean start off, 86,400 s expiry, QoS 1, manual acknowledgement | Durable receipt |
-| MQTT flow | 1 unacknowledged delivery, 9 KiB packet, 8 KiB payload | Bounded memory |
+| MQTT flow | 1 unacknowledged QoS 1 delivery, 9 KiB packet, 8 KiB payload | Bounded memory |
 | Receive session | 1–1,800 s, 1–100 deliveries; default 1,800 s and 3 | Explicit sampling |
 | Selection | Up to 4 stations; parameters from `ta,dd,ff,gff` | Small explicit scope |
 
 ## Measurements
 
 `scripts/benchmark_event_collection.py` measures the offline cost with four
-fictional station IDs and `ta,ff`. It ran on Windows 11 with Python 3.12.3 and
-SQLite 3.45.1. The numbers describe this desktop and are not Raspberry Pi
-estimates.
+fictional station IDs and `ta,ff`. The table records the initial Task 023B
+run on Windows 11 with Python 3.12.3 and SQLite 3.45.1. These measurements
+describe that desktop.
 
 | Measurement | Result |
 | --- | --- |
@@ -971,7 +1058,14 @@ estimates.
 SQLite uses the unique event index for duplicate checks and the unique work
 index for merges. The backlog check at receipt and claims scan the partial
 pending index, which the 5,000 limit bounds. Status scans retained events and
-work, bounded by retention and the event limit. Archive ingestion and query
+work. The admission limit bounds event identities. Pruning removes eligible
+event and work rows in batches. Archive ingestion and query
 benchmarks at 10,000 and 100,000 observations showed no difference beyond
 run-to-run noise compared with the starting commit. The new tables and indexes
 add a constant 36,864 bytes to the archive file.
+
+The Task 023B.2 rerun reproduced 576 and 668 requests for the two streaming
+cases and eight requests for the one-day backlog. In a separate same-host
+comparison, median new receipt time was 16.25 ms before and 16.46 ms after
+the corrections. At 10,000 logical observations, latest, history and as-of
+result hashes matched the review baseline. These are short offline samples.

@@ -284,10 +284,10 @@ prior snapshot for comparison.
 
 Task 023B implemented durable receipt in the archive, a per-archive
 production client ID with clean start off and 24-hour expiry, manual
-acknowledgement after commit, CloudEvents source and ID deduplication,
-coalesced and prioritized EDR work, correction revisits, bounded retries,
-a request gate shared with refresh and historical imports, and bounded
-retention. [Weather data collection](../weather-data-collection.md) describes
+QoS 1 acknowledgement after commit, CloudEvents source and ID deduplication,
+coalesced and prioritized EDR work, correction revisits, bounded invocations
+and bounded event admission. `refresh-knmi`, `process-knmi` and `import-knmi`
+share one request gate per archive. [Weather data collection](../weather-data-collection.md) describes
 the implementation, its defaults and its limitations.
 
 Still planned for Task 023C:
@@ -295,5 +295,6 @@ Still planned for Task 023C:
 - Reconnection with bounded backoff and jitter, and long-running operation.
 - Detection of a lost or expired broker session and bounded reconciliation of
   recent windows through EDR, with separate limits for gaps and corrections.
+- Fairness across processing cycles that stop before their oldest-work slot.
 - Verification of broker redelivery after interruption and of event ID
   stability across redeliveries.

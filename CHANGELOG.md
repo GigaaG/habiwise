@@ -7,11 +7,13 @@
   are committed before manual QoS 1 acknowledgement and deduplicated by
   CloudEvents source and ID. Work for the selected stations and parameters is
   coalesced into closed-tick EDR requests, prioritized, retried within bounds
-  and revisited for corrections. Retention is bounded. Refresh, event
-  processing and `import-knmi` now share one KNMI request gate per archive;
+  and revisited for corrections. Only archived responses with missing ticks
+  use the data-availability budget. Event admission is bounded, and event
+  snapshots keep provenance separately from historical resume checkpoints.
+  `refresh-knmi`, `process-knmi` and `import-knmi` share one KNMI request gate per archive;
   historical imports therefore space requests by ten seconds instead of four
-  and defer across processes. Schema v1 evolves again: archives from before
-  this change, including refresh archives, are rejected unchanged and need a
+  and defer across processes. Schema v1 evolves again: earlier development
+  archives, including the initial Task 023B layout, are rejected unchanged and need a
   fresh path. Automated coverage is offline; maintainer live validation is
   pending (#44). [Weather data collection](docs/weather-data-collection.md)
 

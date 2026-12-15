@@ -107,9 +107,10 @@ fresh path. The earlier checkout can still read its own layout.
 `receive-knmi`, `process-knmi` and `event-status` store KNMI file events and
 fetch the announced windows for selected stations. Schema v1 adds four tables
 for the receiver session, event identities, acquisition work and their links.
-Archives from before Task 023B, including Task 022 refresh archives, are
-rejected unchanged and need a fresh path. Observations from event work are
-stored through the historical import path with chunk provenance.
+Earlier v1 archives, including the initial Task 023B layout, are rejected
+unchanged and need a fresh path. Event work uses the chunk receipt format
+with an acquisition kind and the reported tick axis. These snapshots never
+satisfy a historical import resume checkpoint.
 [Weather data collection](weather-data-collection.md) describes the workflow,
 storage, retention and runbook.
 
@@ -285,10 +286,10 @@ live content at that instant rejects the whole batch. Historical receipts are
 identified by the logical observation and import chunk, with conflicts within
 the same chunk rejected. They leave live receipts intact.
 
-The archive orders receipts by UTC availability. Live receipts become available
-at their recorded retrieval time. Historical receipts become available at the
-import time recorded in the successful local transaction, even if they were
-acquired or published earlier. At equal availability the live receipt comes
+The archive orders receipts by UTC availability. Managed refresh, historical
+import and event acquisition use a timestamp sampled within the publish
+transaction. Direct ingestion of a live snapshot uses its recorded retrieval
+time. At equal availability the live receipt comes
 first, then historical receipts in committed chunk order. Revision boundaries
 use only eligible receipts. Backfilling an actual earlier live retrieval can
 change historical results on this basis. Acquiring or publishing an artifact
