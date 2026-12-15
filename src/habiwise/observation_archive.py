@@ -4,12 +4,23 @@ import json
 import sqlite3
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TypedDict, cast
 
 from habiwise.home import Coordinates
+from habiwise.provider_refresh import (
+    Acquisition,
+    LocalReading,
+    RefreshCompletion,
+    RefreshPolicy,
+    RefreshScope,
+    RefreshState,
+    RefreshStatus,
+    RefreshWriteError,
+    plan,
+)
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
     MeasurementInterval,
@@ -108,6 +119,9 @@ _SCHEMA = (
     )
     """,
     """
+    CREATE INDEX observation_refresh_lookup ON observations (station_key, variable, valid_at)
+    """,
+    """
     CREATE TABLE historical_imports (
         id INTEGER PRIMARY KEY,
         station_key INTEGER NOT NULL REFERENCES stations(id),
@@ -160,6 +174,29 @@ _SCHEMA = (
             REFERENCES historical_imports(station_key, imported_at, id),
         CHECK (receipt_order = COALESCE(import_id, 0)),
         CHECK (station_retrieved_at <= available_at)
+    ) WITHOUT ROWID
+    """,
+    """
+    CREATE TABLE refresh_sources (
+        source TEXT PRIMARY KEY,
+        attempted_at TEXT NOT NULL,
+        next_attempt TEXT NOT NULL,
+        reserved_until TEXT,
+        health TEXT NOT NULL,
+        failures INTEGER NOT NULL
+    ) WITHOUT ROWID
+    """,
+    """
+    CREATE TABLE refresh_scopes (
+        source TEXT NOT NULL REFERENCES refresh_sources(source),
+        station_id TEXT NOT NULL,
+        parameters TEXT NOT NULL,
+        attempted_at TEXT NOT NULL,
+        response_at TEXT,
+        result TEXT NOT NULL,
+        next_attempt TEXT,
+        failures INTEGER NOT NULL,
+        PRIMARY KEY (source, station_id, parameters)
     ) WITHOUT ROWID
     """,
 )
@@ -519,6 +556,8 @@ def _check_schema(connection: sqlite3.Connection, *, create: bool) -> None:
                            WHERE type = 'table' AND name = 'historical_source_records')
                AND EXISTS (SELECT 1 FROM pragma_table_info('observations')
                            WHERE name = 'source_uuid')
+               AND (SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table'
+                    AND name IN ('refresh_sources', 'refresh_scopes')) = 2
         """).fetchone()[0]
         if not current:
             raise ArchiveError(
@@ -612,6 +651,92 @@ class ObservationArchive:
         """Create an empty archive or verify an existing archive."""
         with self._connect(write=True, create=True):
             pass
+
+    def refresh_state(self, scope: RefreshScope, now: datetime) -> RefreshState:
+        """Read refresh coordination and usable observations in one snapshot."""
+        with self._connect() as db:
+            return _refresh_state(db, scope, now)
+
+    def reserve_refresh(
+        self, scope: RefreshScope, now: datetime, policy: RefreshPolicy
+    ) -> RefreshStatus:
+        """Atomically check eligibility and commit the attempt before provider I/O."""
+        with self._connect(write=True) as db:
+            state = _refresh_state(db, scope, now)
+            status = plan(scope, state, now, policy)
+            if status.decision != "eligible":
+                return status
+            db.execute(
+                """
+                INSERT INTO refresh_sources VALUES (?, ?, ?, ?, 'unknown', 0)
+                ON CONFLICT (source) DO UPDATE SET attempted_at = excluded.attempted_at,
+                    next_attempt = excluded.next_attempt, reserved_until = excluded.reserved_until
+                """,
+                (
+                    scope.source,
+                    _timestamp(now),
+                    _timestamp(now + policy.request_spacing),
+                    _timestamp(now + policy.reservation_time),
+                ),
+            )
+            db.execute(
+                """
+                INSERT INTO refresh_scopes VALUES (?, ?, ?, ?, NULL, 'pending', NULL, 0)
+                ON CONFLICT (source, station_id, parameters) DO UPDATE SET
+                    attempted_at = excluded.attempted_at, result = 'pending'
+                """,
+                (*_refresh_key(scope), _timestamp(now)),
+            )
+            return replace(status, decision="reserved")
+
+    def finish_refresh(
+        self,
+        scope: RefreshScope,
+        attempted_at: datetime,
+        completion: RefreshCompletion,
+        acquisition: Acquisition | None = None,
+    ) -> None:
+        """Commit observations and completion together, fenced by the reservation."""
+        try:
+            with self._connect(write=True) as db:
+                scope_update = db.execute(
+                    """
+                    UPDATE refresh_scopes SET result = ?,
+                        response_at = COALESCE(?, response_at), next_attempt = ?,
+                        failures = CASE WHEN ? IS NULL THEN 0 ELSE failures + 1 END
+                    WHERE source = ? AND station_id = ? AND parameters = ?
+                        AND attempted_at = ? AND result = 'pending'
+                    """,
+                    (
+                        completion.result,
+                        _optional_timestamp_key(completion.response_at),
+                        _optional_timestamp_key(completion.next_scope_attempt),
+                        _optional_timestamp_key(completion.next_scope_attempt),
+                        *_refresh_key(scope),
+                        _timestamp(attempted_at),
+                    ),
+                )
+                source_update = db.execute(
+                    """
+                    UPDATE refresh_sources SET reserved_until = NULL, health = ?,
+                        next_attempt = MAX(next_attempt, COALESCE(?, next_attempt)),
+                        failures = CASE WHEN ? IS NULL THEN 0 ELSE failures + 1 END
+                    WHERE source = ? AND attempted_at = ? AND reserved_until IS NOT NULL
+                    """,
+                    (
+                        completion.source_health,
+                        _optional_timestamp_key(completion.next_source_attempt),
+                        _optional_timestamp_key(completion.next_source_attempt),
+                        scope.source,
+                        _timestamp(attempted_at),
+                    ),
+                )
+                if scope_update.rowcount != 1 or source_update.rowcount != 1:
+                    raise ArchiveError("The refresh reservation was superseded.")
+                if acquisition is not None and acquisition.observations:
+                    _record_refresh_observations(db, scope, acquisition)
+        except ArchiveError as error:
+            raise RefreshWriteError(str(error)) from None
 
     def ingest(
         self,
@@ -1041,6 +1166,114 @@ class ObservationArchive:
         with self._connect() as db:
             rows = db.execute(query, params)
             return [_decode_observation(row, station) for row in rows]
+
+
+def _refresh_key(scope: RefreshScope) -> tuple[str, str, str]:
+    return scope.source, scope.station.station_id, _json(scope.parameters)
+
+
+def _optional_timestamp_key(value: datetime | None) -> str | None:
+    return _timestamp(value) if value is not None else None
+
+
+def _refresh_state(
+    db: sqlite3.Connection, scope: RefreshScope, now: datetime
+) -> RefreshState:
+    source = db.execute(
+        "SELECT * FROM refresh_sources WHERE source = ?", (scope.source,)
+    ).fetchone()
+    scope_row = db.execute(
+        """
+        SELECT * FROM refresh_scopes WHERE source = ? AND station_id = ? AND parameters = ?
+        """,
+        _refresh_key(scope),
+    ).fetchone()
+    (last_attempt,) = db.execute(
+        "SELECT MAX(attempted_at) FROM refresh_scopes WHERE source = ? AND station_id = ?",
+        (scope.source, scope.station.station_id),
+    ).fetchone()
+    station_key = _station_key(db, scope.station)
+    cutoff = _timestamp(now)
+    readings = []
+    for variable in scope.variables:
+        row = db.execute(
+            """
+            SELECT o.valid_at, r.available_at FROM observations AS o
+            JOIN observation_retrievals AS r ON r.observation_id = o.id
+                AND (r.available_at, r.receipt_order) = (
+                    SELECT available_at, receipt_order FROM observation_retrievals
+                    WHERE observation_id = o.id AND available_at <= :cutoff
+                    ORDER BY available_at DESC, receipt_order DESC LIMIT 1
+                )
+            JOIN observation_content AS c ON c.id = r.content_id
+            WHERE o.station_key = :station AND o.valid_at <= :cutoff AND o.variable = :variable
+                AND (json_type(c.body, '$.value') IN ('real', 'integer')
+                     OR json_type(c.body, '$.value.int') = 'text')
+                AND json_extract(c.body, '$.quality') NOT IN ('missing', 'invalid', 'suspect')
+            ORDER BY o.valid_at DESC, r.available_at DESC LIMIT 1
+            """,
+            {
+                "station": station_key,
+                "cutoff": cutoff,
+                "variable": variable_id(variable),
+            },
+        ).fetchone()
+        readings.append(
+            LocalReading(datetime.fromisoformat(row[0]), datetime.fromisoformat(row[1]))
+            if row is not None
+            else None
+        )
+    return RefreshState(
+        tuple(readings),
+        last_station_attempt=_optional_timestamp(last_attempt),
+        last_attempt=_optional_timestamp(scope_row["attempted_at"])
+        if scope_row
+        else None,
+        last_response=_optional_timestamp(scope_row["response_at"])
+        if scope_row
+        else None,
+        result=scope_row["result"] if scope_row else "never",
+        scope_next=_optional_timestamp(scope_row["next_attempt"])
+        if scope_row
+        else None,
+        scope_failures=scope_row["failures"] if scope_row else 0,
+        source_attempt=_optional_timestamp(source["attempted_at"]) if source else None,
+        source_next=_optional_timestamp(source["next_attempt"]) if source else None,
+        source_health=source["health"] if source else "unknown",
+        source_failures=source["failures"] if source else 0,
+        reserved_until=_optional_timestamp(source["reserved_until"])
+        if source
+        else None,
+    )
+
+
+def _record_refresh_observations(
+    db: sqlite3.Connection, scope: RefreshScope, acquisition: Acquisition
+) -> None:
+    retrieved_at = _timestamp(acquisition.retrieved_at)
+    station_key = _station_key(db, scope.station)
+    metadata = db.execute(
+        "SELECT 1 FROM station_retrievals WHERE station_key = ? AND retrieved_at <= ? LIMIT 1",
+        (station_key, retrieved_at),
+    ).fetchone()
+    if metadata is None:
+        station = acquisition.station
+        if station is None or station.identity != scope.station:
+            raise ArchiveError(
+                "The refresh returned no metadata for the selected station."
+            )
+        _record_station(db, station, retrieved_at)
+        station_key = _station_key(db, scope.station)
+    assert station_key is not None
+    for observation in acquisition.observations:
+        if (
+            observation.station != scope.station
+            or observation.variable not in scope.variables
+            or observation.retrieved_at != acquisition.retrieved_at
+            or observation.valid_at > acquisition.retrieved_at
+        ):
+            raise ArchiveError("The refresh returned an observation outside its scope.")
+        _record_observation(db, station_key, observation, retrieved_at)
 
 
 def _ensure_station(db: sqlite3.Connection, identity: StationIdentity) -> bool:

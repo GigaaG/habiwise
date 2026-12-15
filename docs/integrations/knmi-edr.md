@@ -37,7 +37,7 @@ Public WGS84 station coordinates are kept in the adapter's results for
 Python callers. A station-specific `parameter-name` list, when
 reported, supplies any supported quantities it identifies unambiguously.
 Country, region and station-specific reporting cadence remain unknown.
-The ten-minute collection cadence describes publication frequency.
+The ten-minute collection cadence describes the reporting grid.
 
 Measurement output includes the selected station ID, UTC retrieval and valid
 times, units, aggregation, known duration, quality and recognized companion
@@ -125,6 +125,150 @@ nine measurement mappings worked for that request. Sensor accuracy,
 catalogue completeness and KNMI quality codes remain unverified.
 [KNMI dataset](https://dataplatform.knmi.nl/dataset/10-minute-in-situ-meteorological-observations-1-0)
 · [KNMI dataset variable reference](https://dataplatform.knmi.nl/dataset/docs/10-minute-in-situ-meteorological-observations-1-0)
+
+## Refresh selected observations
+
+The archive CLI previews, runs and reports one KNMI refresh cycle. Initialize
+a fresh private archive and use exact station IDs from the existing catalogue
+or station discovery. Each invocation accepts up to four selected stations
+and a nonempty selection from `ta,dd,ff,gff`. Repeat `--station` to select
+more than one. The cycle reuses usable local observations from this KNMI
+collection, including those from manual or historical ingestion. Each
+eligible station request asks for the previous hour of data in one EDR
+location query. The query contains the selected station ID, parameters and
+UTC window. Catalogue lookups and home coordinates are unnecessary.
+
+| Policy | KNMI refresh default |
+| --- | --- |
+| Reporting grid | Ten minutes, measured at the preceding interval's end. |
+| Expected publication delay | Allow five minutes as a planning assumption. KNMI describes a delay of a few minutes and possible longer station delays. |
+| Desired freshness | At most 15 minutes old for every requested parameter. |
+| Stale threshold | More than 30 minutes old for the oldest latest usable parameter. |
+| Minimum spacing | Ten minutes between attempts for the same station, across parameter selections. Ten seconds between requests for this source in one archive. |
+| Request budget | Three requests per cycle at most, with at most one attempt per station. The least recently attempted eligible station goes first. A station still waiting for its time gate is deferred to another cycle. |
+| Retry timing | Begin at ten minutes, double on consecutive failures in the affected scope and cap the computed delay at one hour. Honor a valid longer HTTP `Retry-After` delay or UTC date. The cycle never sleeps or retries a failed request. |
+
+KNMI documents a registered EDR limit of 200 requests per second and an hourly
+quota of 1,000 per key. Its fair-use policy calls for polling no more often
+than the data is updated and for exponential backoff on HTTP 429 and 5xx.
+Habiwise uses the station reporting grid for minimum station spacing and
+allows additional time for publication when assessing freshness.
+[KNMI EDR API](https://developer.dataplatform.knmi.nl/edr-api)
+· [KNMI fair use](https://developer.dataplatform.knmi.nl/fair-use)
+· [KNMI dataset](https://dataplatform.knmi.nl/dataset/10-minute-in-situ-meteorological-observations-1-0)
+
+**Fresh** means every selected parameter has a usable reading within 15 minutes.
+**Delayed** means some usable data exists, the oldest latest usable reading is
+within 30 minutes, and freshness or completeness falls short. **Stale** means
+at least one of the latest usable readings is more than 30 minutes old.
+**Unavailable** means the archive has zero usable readings for the selection.
+Status shows each parameter's validity and archive availability. Zero is
+usable. Null, suspect and invalid readings cannot establish freshness.
+Observations acquired just now can still be stale.
+
+Source health and the last result for the exact station and parameter selection
+are reported separately. An accepted empty response establishes provider
+health and records the response time. It contributes zero measurements. An
+accepted response with explicit null readings can store those readings
+without establishing usable coverage. Provider failures preserve earlier
+observations. A failed archive transaction can record an accepted provider
+response alongside an archive error, with zero observations from the failed
+transaction committed. The request gate shows the earliest time allowed by
+spacing, reservations and backoff. Fresh observations can still suppress a
+request after the gate opens. Without a local EDR key, refresh is disabled and
+status still shows archived readings.
+
+The source identity includes the EDR endpoint generation, collection and
+dataset version. The station scope uses the exact ID and sorted parameter
+IDs. This slice uses a fixed freshness target and lookback. Equivalent
+callers share the same scope, and overlapping scopes can reuse suitable
+readings. SQLite reserves the source before provider I/O, so separate
+processes opening the same archive coordinate during an active attempt.
+An unresolved attempt stays reserved for two minutes and then appears
+interrupted. Normal request spacing still applies. A process that outlives
+its reservation may overlap a later request. After a later claim takes over,
+the earlier process cannot publish its result. The archive stores timestamps,
+scope IDs and structured outcomes. The key stays in the local environment.
+
+Rate limits, timeouts, network errors, server failures, credential and access
+failures, and failed HTTP requests with a valid `Retry-After` defer this source
+across stations in the archive. Other HTTP and invalid response failures
+back off for the selected scope. The same-station spacing still applies
+across parameter selections. Manual observation and historical import
+commands, other archives and other applications can share the same key
+without sharing these gates. The cycle therefore provides coordination for
+this archive and cannot account for total key usage.
+
+MQTT notification triggers and historical gap recovery are future work
+under [#44](https://github.com/GigaaG/habiwise/issues/44). Forecast run-aware
+refresh is tracked by [#58](https://github.com/GigaaG/habiwise/issues/58)
+and recurring WOW access by [#51](https://github.com/GigaaG/habiwise/issues/51).
+The current workflow runs on a local Windows or Linux machine with no
+household hardware or background service.
+
+### Windows maintainer validation
+
+Run from the repository root in PowerShell with the existing
+`HABIWISE_KNMI_EDR_API_KEY` available privately in the environment. Use one
+exact KNMI station ID with verified recent temperature and wind data, such
+as the station already used for EDR validation. Each command launches a new
+process. The first run should report zero provider requests in preview, one
+on the first execution, and zero on the immediate repeat and status check.
+
+```powershell
+$db = Join-Path $env:LOCALAPPDATA ("Habiwise\refresh-validation-{0}.sqlite3" -f [guid]::NewGuid())
+$station = Read-Host "Exact KNMI EDR location ID"
+$archive = @("--database", $db)
+$selection = @("--station", $station, "--parameters", "ta,ff")
+uv run --locked python -m habiwise.observation_archive_cli @archive init
+uv run --locked python -m habiwise.observation_archive_cli @archive refresh-knmi @selection
+uv run --locked python -m habiwise.observation_archive_cli @archive refresh-knmi @selection --execute
+uv run --locked python -m habiwise.observation_archive_cli @archive refresh-knmi @selection --execute
+uv run --locked python -m habiwise.observation_archive_cli @archive refresh-status @selection
+uv run --locked python -m habiwise.observation_archive_cli @archive stats --lightweight
+$start = [DateTime]::UtcNow.AddHours(-1).ToString("o")
+$end = [DateTime]::UtcNow.AddMinutes(1).ToString("o")
+uv run --locked python -m habiwise.observation_archive_cli @archive query --provider KNMI --station "$station" --start "$start" --end "$end" --limit 8
+@'
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+
+with closing(sqlite3.connect(Path(sys.argv[1]).absolute().as_uri() + "?mode=ro", uri=True)) as db:
+    assert db.execute("PRAGMA user_version").fetchone() == (1,)
+    assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+    assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+print("Schema 1, SQLite integrity and foreign keys verified.")
+'@ | uv run --locked python - "$db"
+```
+
+Check that the query shows the selected station and normalized observations
+with their UTC validity and retrieval times. Compare those times with the
+per-parameter status. The immediate repeat should report `fresh` when both
+parameters are current or defer when observations are delayed, partial or
+absent. Check the persisted last attempt, accepted response and last result
+in the new status process. If the first attempt reports an empty response
+or a failure, retain the archive and inspect the reported state before
+considering another live attempt. Rate-limit and failure scenarios are
+covered by offline tests.
+
+### Linux workflow
+
+Run in a POSIX shell from the checkout with the same private key setup.
+Supply one known KNMI location ID when prompted.
+
+```sh
+db="$(mktemp -d)/observations.sqlite3"
+printf 'Exact KNMI EDR location ID: '
+read -r station
+uv run --locked python -m habiwise.observation_archive_cli --database "$db" init
+uv run --locked python -m habiwise.observation_archive_cli --database "$db" refresh-knmi --station "$station" --parameters 'ta,ff'
+uv run --locked python -m habiwise.observation_archive_cli --database "$db" refresh-knmi --station "$station" --parameters 'ta,ff' --execute
+uv run --locked python -m habiwise.observation_archive_cli --database "$db" refresh-knmi --station "$station" --parameters 'ta,ff' --execute
+uv run --locked python -m habiwise.observation_archive_cli --database "$db" refresh-status --station "$station" --parameters 'ta,ff'
+uv run --locked python -m habiwise.observation_archive_cli --database "$db" stats --lightweight
+```
 
 ## Historical EDR imports
 

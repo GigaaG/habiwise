@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add an explicit KNMI observation refresh cycle with offline preview and status,
+  shared archive freshness, concurrent request deduplication and persistent
+  spacing and backoff. The current development schema stays at v1 and requires
+  a fresh archive path (#44).
+  [KNMI refresh guide](docs/integrations/knmi-edr.md#refresh-selected-observations)
+
 - Add resumable historical KNMI EDR imports with offline scope preview and
   record successful maintainer live validation on Windows. Stream selected
   WOW historical observations from local monthly gzip files, retaining source

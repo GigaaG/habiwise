@@ -38,6 +38,10 @@ privacy-focused home intelligence.
   Preview and resume bounded historical KNMI EDR imports, validated live by
   the maintainer on Windows. Stream selected historical WOW observations from
   local gzip files and query their provenance offline.
+  Preview or explicitly run a bounded KNMI station refresh. It reuses recent
+  archived measurements and reports freshness, provider failures and when
+  another request is allowed. The refresh cycle is covered by offline tests.
+  [KNMI refresh guide](docs/integrations/knmi-edr.md#refresh-selected-observations)
   [Observation archive guide](docs/observation-archive.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring

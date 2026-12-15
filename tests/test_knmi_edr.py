@@ -4,14 +4,22 @@ import sys
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from email.message import Message
+from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request
 
 import pytest
 
-from habiwise import knmi_edr, weather_observations_cli
+from habiwise import (
+    knmi_edr,
+    knmi_refresh,
+    observation_archive_cli,
+    weather_observations_cli,
+)
+from habiwise.observation_archive import ObservationArchive
+from habiwise.provider_refresh import AcquisitionFailure
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
     MeasurementInterval,
@@ -269,6 +277,117 @@ def test_missing_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(knmi_edr.API_KEY_ENV, raising=False)
     with pytest.raises(knmi_edr.KnmiConfigurationError, match=knmi_edr.API_KEY_ENV):
         knmi_edr.list_stations()
+
+
+def test_refresh_cli_fetches_only_one_bounded_location_and_replays_offline(
+    tmp_path: Path,
+    coverage: dict[str, Any],
+    opener: InstallOpener,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(observation_archive_cli, "_utc_now", lambda: NOW)
+    coverage["coverages"][0]["domain"]["axes"]["t"]["values"][0] = (
+        "2026-12-14T13:50:00Z"
+    )
+    coverage["coverages"][0]["domain"]["axes"]["t"]["values"][1] = (
+        "2026-12-14T14:00:00Z"
+    )
+    calls = opener(coverage)
+    path = tmp_path / "weather.sqlite3"
+    base = ["--database", str(path)]
+    selection = ["--station", STATION, "--parameters", "ta,ff"]
+
+    assert observation_archive_cli.main(base + ["init"]) == 0
+    assert observation_archive_cli.main(base + ["refresh-knmi"] + selection) == 0
+    assert calls == []
+    assert (
+        observation_archive_cli.main(base + ["refresh-knmi", "--execute"] + selection)
+        == 0
+    )
+    first = capsys.readouterr().out
+    assert (
+        "Provider requests  1" in first and "decision stored  freshness fresh" in first
+    )
+    [(request, _)] = calls
+    url = urlsplit(request.full_url)
+    assert url.path.endswith(f"/locations/{STATION}")
+    assert parse_qs(url.query) == {
+        "datetime": ["2026-12-14T13:00:00Z/2026-12-14T14:00:00Z"],
+        "parameter-name": ["ff,ta"],
+    }
+    assert (
+        observation_archive_cli.main(base + ["refresh-knmi", "--execute"] + selection)
+        == 0
+    )
+    assert observation_archive_cli.main(base + ["refresh-status"] + selection) == 0
+    assert len(calls) == 1
+    assert capsys.readouterr().out.count("Provider requests  0") == 2
+    assert ObservationArchive(path).lightweight_stats().observations == 4
+
+
+@pytest.mark.parametrize(
+    ("body", "reason", "source_wide"),
+    [
+        (TimeoutError(KEY), "timeout", True),
+        (URLError(KEY), "network-error", True),
+        (b'{"private":', "invalid-response", False),
+        (
+            {"type": "CoverageCollection", "coverages": [], "links": [{"rel": "next"}]},
+            "invalid-response",
+            False,
+        ),
+    ],
+)
+def test_refresh_classifies_transport_and_invalid_response_failures(
+    opener: InstallOpener, body: Payload, reason: str, source_wide: bool
+) -> None:
+    calls = opener(body)
+    (scope,) = knmi_refresh.scopes([STATION], ["ta"])
+    with pytest.raises(AcquisitionFailure, match=reason) as error:
+        knmi_refresh.acquire(scope)
+    assert error.value.source_wide is source_wide
+    assert KEY not in str(error.value)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("code", "header", "reason", "retry"),
+    [
+        (404, None, "http-error", None),
+        (401, None, "credentials-rejected", None),
+        (403, None, "access-denied", None),
+        (503, "120", "server-error", timedelta(minutes=2)),
+        (429, "1200", "rate-limited", timedelta(minutes=20)),
+        (
+            403,
+            "Mon, 14 Dec 2026 14:30:00 GMT",
+            "rate-limited",
+            NOW + timedelta(minutes=30),
+        ),
+        (429, KEY, "rate-limited", None),
+    ],
+)
+def test_refresh_uses_structured_http_failures_and_safe_retry_after(
+    opener: InstallOpener,
+    code: int,
+    header: str | None,
+    reason: str,
+    retry: datetime | timedelta | None,
+) -> None:
+    headers = Message()
+    if header is not None:
+        headers["Retry-After"] = header
+    calls = opener(
+        HTTPError(f"https://example.invalid/{KEY}", code, KEY, headers, io.BytesIO())
+    )
+    (scope,) = knmi_refresh.scopes([STATION], ["ta"])
+    with pytest.raises(AcquisitionFailure, match=reason) as error:
+        knmi_refresh.acquire(scope)
+    assert error.value.source_wide is (code != 404)
+    assert error.value.retry_after == retry
+    assert KEY not in str(error.value)
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize(
