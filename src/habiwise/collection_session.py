@@ -19,7 +19,11 @@ from habiwise.event_collection import (
     WorkStore,
     run_cycle,
 )
-from habiwise.knmi_notifications import NotificationError, SessionLimits
+from habiwise.knmi_notifications import (
+    MAX_MESSAGES,
+    NotificationError,
+    SessionLimits,
+)
 from habiwise.provider_refresh import RefreshPolicy
 from habiwise.recovery import TRANSIENT, ReconnectPolicy
 
@@ -47,7 +51,12 @@ class SessionBudget:
     def __post_init__(self) -> None:
         for value, low, high, name in (
             (self.seconds, 1, 3600, "reception seconds from 1 to 3600"),
-            (self.messages, 1, 1000, "message limit from 1 to 1000"),
+            (
+                self.messages,
+                1,
+                MAX_MESSAGES,
+                f"message limit from 1 to {MAX_MESSAGES}",
+            ),
             (self.connections, 1, 10, "connection attempts from 1 to 10"),
             (self.requests, 1, 10, "request budget from 1 to 10"),
             (self.idle_wait, 0, 600, "idle wait from 0 to 600 seconds"),

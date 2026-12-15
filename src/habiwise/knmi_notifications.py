@@ -24,6 +24,9 @@ from habiwise.knmi_edr import HISTORY_START, HISTORY_STEP
 from habiwise.recovery import LOCAL, PERMANENT, TRANSIENT
 
 API_KEY_ENV = credentials.NOTIFICATION_API_KEY_ENV
+# The one supported delivery limit for a reception session and for the delivery
+# budget of a collection session, which is a sum of such sessions.
+MAX_MESSAGES = 100
 DATASET = "10-minute-in-situ-meteorological-observations"
 VERSION = "1.0"
 _EVENT_TYPES = ("created", "updated")
@@ -78,8 +81,8 @@ class SessionLimits:
     def __post_init__(self) -> None:
         if type(self.seconds) is not int or not 1 <= self.seconds <= 1800:
             raise NotificationError("Choose a session duration from 1 to 1800 seconds.")
-        if type(self.messages) is not int or not 1 <= self.messages <= 100:
-            raise NotificationError("Choose a message limit from 1 to 100.")
+        if type(self.messages) is not int or not 1 <= self.messages <= MAX_MESSAGES:
+            raise NotificationError(f"Choose a message limit from 1 to {MAX_MESSAGES}.")
 
 
 @dataclass(frozen=True, slots=True)

@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Never
 
@@ -10,6 +11,22 @@ from habiwise._timestamps import parse_aware_iso_timestamp
 _TIMESTAMP_HINT = "Use an ISO 8601 timestamp with a valid UTC offset."
 STATION_IDENTITY_HINT = "Use PROVIDER:STATION_ID."
 _FALLBACK = "Invalid command or arguments. See --help for usage."
+_RANGE_HINT = "Use a whole number from "
+
+
+def bounded_whole_number(low: int, high: int) -> Callable[[str], int]:
+    """Build an argument type that accepts a whole number within fixed bounds."""
+
+    def parse(value: str) -> int:
+        try:
+            number = int(value)
+        except ValueError:
+            number = low - 1
+        if not low <= number <= high:
+            raise argparse.ArgumentTypeError(f"{_RANGE_HINT}{low} to {high}.")
+        return number
+
+    return parse
 
 
 def iso_timestamp(value: str) -> datetime:
@@ -57,6 +74,8 @@ class SafeArgumentParser(argparse.ArgumentParser):
             if name in names:
                 if detail == _TIMESTAMP_HINT:
                     return f"Invalid timestamp for {name}.\n{_TIMESTAMP_HINT}"
+                if detail.startswith(_RANGE_HINT):
+                    return f"Invalid number for {name}. {detail}"
                 if detail == STATION_IDENTITY_HINT:
                     return (
                         f"Invalid station identity for {name}. {STATION_IDENTITY_HINT}"

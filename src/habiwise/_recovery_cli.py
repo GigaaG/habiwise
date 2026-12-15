@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 from habiwise import knmi_edr, knmi_refresh
 from habiwise import knmi_notifications as notifications
-from habiwise._cli import SafeArgumentParser, iso_timestamp
+from habiwise._cli import SafeArgumentParser, bounded_whole_number, iso_timestamp
 from habiwise._event_cli import (
     ReceptionPrinter,
     _print_counts,
@@ -28,6 +28,7 @@ from habiwise.collection_session import (
     receive_with_reconnect,
 )
 from habiwise.event_collection import ArchiveReceiver
+from habiwise.knmi_notifications import MAX_MESSAGES
 from habiwise.observation_archive import ObservationArchive
 from habiwise.provider_refresh import RefreshScope
 from habiwise.recovery import TRANSIENT, RecoveryPlan, ScopeRecovery
@@ -99,7 +100,12 @@ def add_commands(commands: "argparse._SubParsersAction[SafeArgumentParser]") -> 
     )
     defaults = SessionBudget()
     collect.add_argument("--seconds", type=int, default=defaults.seconds)
-    collect.add_argument("--max-messages", type=int, default=defaults.messages)
+    collect.add_argument(
+        "--max-messages",
+        type=bounded_whole_number(1, MAX_MESSAGES),
+        default=defaults.messages,
+        help=f"stop after 1–{MAX_MESSAGES} deliveries (default {defaults.messages})",
+    )
     collect.add_argument("--max-connections", type=int, default=defaults.connections)
     collect.add_argument("--max-requests", type=int, default=defaults.requests)
     collect.add_argument("--idle-wait", type=int, default=defaults.idle_wait)

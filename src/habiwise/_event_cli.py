@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 from habiwise import knmi_edr, knmi_refresh
 from habiwise import knmi_notifications as notifications
-from habiwise._cli import SafeArgumentParser
+from habiwise._cli import SafeArgumentParser, bounded_whole_number
 from habiwise._weather_cli import safe_label, utc_timestamp
 from habiwise.event_collection import (
     PRIORITIES,
@@ -62,7 +62,10 @@ def add_commands(commands: "argparse._SubParsersAction[SafeArgumentParser]") -> 
         "--seconds", type=int, default=1800, help="session duration, 1–1800 seconds"
     )
     receive.add_argument(
-        "--max-messages", type=int, default=3, help="stop after 1–100 deliveries"
+        "--max-messages",
+        type=bounded_whole_number(1, notifications.MAX_MESSAGES),
+        default=3,
+        help=f"stop after 1–{notifications.MAX_MESSAGES} deliveries",
     )
     process = commands.add_parser(
         "process-knmi", help="preview or explicitly run one bounded event work cycle"
