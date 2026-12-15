@@ -161,6 +161,19 @@ def test_the_archive_layer_alone_follows_a_forward_jump_into_the_future(
         [scope], T0 + timedelta(hours=1), RECOVERY, EVENTS, admit=True
     )
     assert cursor(database) > T0 + timedelta(days=5)
+    # Nothing is silently lost: every tick between the honest cursor and the
+    # advanced one either has admitted work or lies in the reported unresolved
+    # range, which the documented import and --clear-unresolved path resolves.
+    with closing(sqlite3.connect(database)) as db:
+        worked = {
+            datetime.fromisoformat(row[0])
+            for row in db.execute("SELECT valid_at FROM notification_work")
+        }
+    low, high = result.unresolved
+    tick = honest
+    while tick < cursor(database):
+        assert tick in worked or low <= tick < high, tick
+        tick += STEP
 
 
 # The command boundary.
