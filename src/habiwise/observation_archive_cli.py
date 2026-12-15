@@ -706,7 +706,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run(args, ObservationArchive(args.database))
     except knmi_edr.KnmiCredentialError:
         print(
-            f"Set a valid {knmi_edr.API_KEY_ENV} in the local environment.",
+            "Set a valid HABIWISE_KNMI_EDR_API_KEY in the local environment.",
             file=sys.stderr,
         )
         return 2

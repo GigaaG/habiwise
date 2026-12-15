@@ -881,3 +881,22 @@ def test_an_idle_planning_call_writes_nothing(archive: ObservationArchive) -> No
     repeated = plan(archive, NOW + timedelta(minutes=1)).scopes[0]
     assert (repeated.examined, repeated.new, repeated.revisited) == (0, 0, 0)
     assert archive.path.read_bytes() == before
+
+
+def test_missing_edr_key_guidance_is_static_and_never_echoes_a_configured_key(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv(knmi_edr.API_KEY_ENV, raising=False)
+    monkeypatch.setenv(knmi_notifications.API_KEY_ENV, "dummy-notification-key")
+    command = ["--database", str(tmp_path / "a.sqlite3"), "collect-knmi"]
+    command += ["--station", "A", "--parameters", "ta", "--execute"]
+    assert main(command) == 2
+    captured = capsys.readouterr()
+    assert "dummy-notification-key" not in captured.out
+    assert (
+        captured.err
+        == "Set a valid HABIWISE_KNMI_EDR_API_KEY in the local environment.\n"
+    )
+    assert "dummy-notification-key" not in captured.err
