@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -96,7 +96,8 @@ _SCHEMA = (
         unit TEXT NOT NULL,
         aggregation TEXT NOT NULL,
         interval TEXT NOT NULL,
-        UNIQUE (station_key, valid_at, variable, aggregation, interval),
+        source_uuid TEXT NOT NULL DEFAULT '',
+        UNIQUE (station_key, valid_at, variable, aggregation, interval, source_uuid),
         UNIQUE (station_key, id)
     )
     """,
@@ -127,6 +128,20 @@ _SCHEMA = (
     CREATE INDEX historical_import_scope ON historical_imports (
         station_key, source, dataset_version, start_at, end_at, parameters, fingerprint
     )
+    """,
+    """
+    CREATE TABLE historical_source_records (
+        fingerprint TEXT NOT NULL,
+        source_uuid TEXT NOT NULL,
+        station_key INTEGER NOT NULL REFERENCES stations(id),
+        valid_at TEXT NOT NULL,
+        received_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        latitude REAL,
+        longitude REAL,
+        altitude REAL,
+        PRIMARY KEY (fingerprint, source_uuid)
+    ) WITHOUT ROWID
     """,
     """
     CREATE TABLE observation_retrievals (
@@ -224,12 +239,40 @@ class HistoricalImport:
 
 
 @dataclass(frozen=True, slots=True)
+class HistoricalSourceRecord:
+    source_uuid: str
+    valid_at: datetime
+    received_at: datetime
+    updated_at: datetime
+    latitude: float | None = None
+    longitude: float | None = None
+    altitude: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class HistoricalSourceRow:
+    station: StationIdentity
+    record: HistoricalSourceRecord
+    observations: tuple[WeatherObservation, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactImportStats:
+    chunks: int
+    observations_inserted: int
+    revisions_added: int
+    receipts_added: int
+    duplicate_receipts: int
+
+
+@dataclass(frozen=True, slots=True)
 class ArchivedObservation:
     observation: WeatherObservation
     first_retrieved_at: datetime | None
     station_metadata: ArchivedStationMetadata | None
     first_imported_at: datetime | None = None
     last_import: HistoricalImport | None = None
+    source_record: HistoricalSourceRecord | None = None
 
     @property
     def last_retrieved_at(self) -> datetime | None:
@@ -431,12 +474,24 @@ def _decode_observation(
             _decode_station(station, row["metadata"]),
             datetime.fromisoformat(row["station_retrieved_at"]),
         )
+    source_record = None
+    if row["source_uuid"]:
+        source_record = HistoricalSourceRecord(
+            row["source_uuid"],
+            observation.valid_at,
+            datetime.fromisoformat(row["source_received"]),
+            datetime.fromisoformat(row["source_updated"]),
+            row["latitude"],
+            row["longitude"],
+            row["altitude"],
+        )
     return ArchivedObservation(
         observation,
         _optional_timestamp(row["first_retrieved"]),
         metadata,
         _optional_timestamp(row["first_imported"]),
         last_import,
+        source_record,
     )
 
 
@@ -461,9 +516,9 @@ def _check_schema(connection: sqlite3.Connection, *, create: bool) -> None:
     if app_id == _APPLICATION_ID and version == SCHEMA_VERSION:
         current = connection.execute("""
             SELECT EXISTS (SELECT 1 FROM sqlite_schema
-                           WHERE type = 'table' AND name = 'historical_imports')
-               AND EXISTS (SELECT 1 FROM pragma_table_info('observation_retrievals')
-                           WHERE name = 'receipt_order' AND pk = 3)
+                           WHERE type = 'table' AND name = 'historical_source_records')
+               AND EXISTS (SELECT 1 FROM pragma_table_info('observations')
+                           WHERE name = 'source_uuid')
         """).fetchone()[0]
         if not current:
             raise ArchiveError(
@@ -701,18 +756,12 @@ class ObservationArchive:
                 )
             station_key = _station_key(db, chunk.station)
             assert station_key is not None
-            import_id = db.execute(
-                """
-                INSERT INTO historical_imports (
-                    station_key, source, dataset_version, start_at, end_at, parameters,
-                    fingerprint, acquired_at, published_at, imported_at, observation_count
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0) RETURNING id
-                """,
-                (station_key, *scope[2:], fingerprint, acquired, published, imported),
-            ).fetchone()[0]
+            import_id = _register_import(
+                db, station_key, chunk, fingerprint, acquired, published, imported
+            )
             inserted_observations = revisions = unchanged = retrievals = 0
             artifact = (
-                (chunk.source, chunk.dataset_version, fingerprint)
+                (chunk.source, fingerprint, chunk.dataset_version)
                 if fingerprint is not None
                 else None
             )
@@ -759,6 +808,96 @@ class ObservationArchive:
             revisions,
             unchanged,
             retrievals,
+        )
+
+    def import_source_artifact(
+        self,
+        chunks: Sequence[HistoricalChunk],
+        batches: Callable[
+            [frozenset[StationIdentity]], Iterable[Sequence[HistoricalSourceRow]]
+        ],
+        *,
+        fingerprint: str,
+        acquired_at: datetime | None = None,
+        published_at: datetime | None = None,
+    ) -> ArtifactImportStats:
+        """Consume bounded batches in one transaction through the verified artifact end."""
+        acquired = _timestamp(acquired_at) if acquired_at is not None else None
+        published = _timestamp(published_at) if published_at is not None else None
+        with self._connect(write=True) as db:
+            if acquired is not None and acquired > _timestamp(datetime.now(UTC)):
+                raise ArchiveError("The historical acquisition time is after import.")
+            pending = {}
+            for chunk in chunks:
+                scope = _scope_values(chunk)
+                completed = db.execute(
+                    f"SELECT 1 FROM historical_imports WHERE {_ARTIFACT_SCOPE} AND fingerprint = ? LIMIT 1",
+                    (*scope[:3], *scope[4:], fingerprint),
+                ).fetchone()
+                if completed is None:
+                    _ensure_station(db, chunk.station)
+                    key = _station_key(db, chunk.station)
+                    assert key is not None
+                    pending[chunk.station] = (chunk, key)
+            if not pending:
+                return ArtifactImportStats(0, 0, 0, 0, 0)
+            # Keep receipt keys on disk until the stream has verified its final gzip member.
+            db.execute("PRAGMA temp_store = FILE")
+            db.execute("""
+                CREATE TEMP TABLE pending_artifact_receipts (
+                    station_key INTEGER, observation_id INTEGER, content_id INTEGER NOT NULL,
+                    PRIMARY KEY (station_key, observation_id)
+                ) WITHOUT ROWID
+            """)
+            inserted = revisions = receipts = duplicates = 0
+            latest_valid = ""
+            for batch in batches(frozenset(pending)):
+                for row in batch:
+                    chunk, station_key = pending[row.station]
+                    if not chunk.start <= row.record.valid_at < chunk.end:
+                        raise ArchiveError(
+                            "A source timestamp is outside the selected month."
+                        )
+                    latest_valid = max(latest_valid, _timestamp(row.record.valid_at))
+                    _record_source_row(db, fingerprint, station_key, row.record)
+                    for observation in row.observations:
+                        if (
+                            observation.station != row.station
+                            or observation.valid_at != row.record.valid_at
+                            or observation.retrieved_at != acquired_at
+                            or variable_id(observation.variable) not in chunk.parameters
+                        ):
+                            raise ArchiveError(
+                                "A source observation is outside the import scope."
+                            )
+                        key, content_id, created = _record_content(
+                            db, station_key, observation, row.record.source_uuid
+                        )
+                        staged = _stage_artifact_receipt(
+                            db, station_key, key, content_id, chunk.source, fingerprint
+                        )
+                        inserted += created
+                        duplicates += not staged
+            imported = _timestamp(datetime.now(UTC))
+            if latest_valid > (acquired or imported) or (
+                acquired is not None and acquired > imported
+            ):
+                raise ArchiveError("A source timestamp is after acquisition or import.")
+            for chunk, station_key in pending.values():
+                import_id = _register_import(
+                    db, station_key, chunk, fingerprint, acquired, published, imported
+                )
+                added, recorded = _publish_artifact_receipts(
+                    db, station_key, import_id, imported
+                )
+                revisions += added
+                receipts += recorded
+                db.execute(
+                    "UPDATE historical_imports SET observation_count = ? WHERE id = ?",
+                    (recorded, import_id),
+                )
+        return ArtifactImportStats(
+            len(pending), inserted, revisions, receipts, duplicates
         )
 
     def lightweight_stats(self) -> ArchiveCounts:
@@ -977,28 +1116,25 @@ def _record_station(
     return inserted, updated, new_metadata
 
 
-def _record_observation(
+def _record_content(
     db: sqlite3.Connection,
     station_key: int,
     observation: WeatherObservation,
-    available_at: str,
-    *,
-    import_id: int | None = None,
-    station_time: str | None = None,
-    artifact: tuple[str, str, str] | None = None,
-) -> tuple[bool, int, bool]:
+    source_uuid: str = "",
+) -> tuple[int, int, bool]:
     logical_key = (
         station_key,
         _timestamp(observation.valid_at),
         variable_id(observation.variable),
         observation.aggregation.value,
         _interval_key(observation.interval),
+        source_uuid,
     )
     inserted = (
         db.execute(
             """
-        INSERT INTO observations(station_key, valid_at, variable, aggregation, interval, unit)
-        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+        INSERT INTO observations(station_key, valid_at, variable, aggregation, interval, source_uuid, unit)
+        VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
         """,
             (*logical_key, observation.unit),
         ).rowcount
@@ -1008,6 +1144,7 @@ def _record_observation(
         """
         SELECT id, unit FROM observations
         WHERE station_key = ? AND valid_at = ? AND variable = ? AND aggregation = ? AND interval = ?
+            AND source_uuid = ?
         """,
         logical_key,
     ).fetchone()
@@ -1032,22 +1169,115 @@ def _record_observation(
     content_id = db.execute(
         "SELECT id FROM observation_content WHERE body = ?", (body,)
     ).fetchone()["id"]
-    if artifact is not None:
-        already_recorded = db.execute(
-            """
-            SELECT r.content_id FROM observation_retrievals AS r
-            JOIN historical_imports AS h ON h.id = r.import_id
-            WHERE r.observation_id = ? AND h.source = ? AND h.dataset_version = ?
-                AND h.fingerprint = ? LIMIT 1
+    return key, content_id, inserted
+
+
+def _is_artifact_duplicate(
+    db: sqlite3.Connection,
+    key: int,
+    content_id: int,
+    source: str,
+    fingerprint: str,
+    dataset_version: str | None,
+) -> bool:
+    existing = db.execute(
+        """
+        SELECT r.content_id FROM observation_retrievals AS r
+        JOIN historical_imports AS h ON h.id = r.import_id
+        WHERE r.observation_id = ? AND h.source = ? AND h.fingerprint = ?
+            AND h.dataset_version = COALESCE(?, h.dataset_version) LIMIT 1
         """,
-            (key, *artifact),
+        (key, source, fingerprint, dataset_version),
+    ).fetchone()
+    if existing is None:
+        return False
+    if existing["content_id"] != content_id:
+        raise ArchiveError(
+            "Conflicting historical content for the same source artifact."
+        )
+    return True
+
+
+def _stage_artifact_receipt(
+    db: sqlite3.Connection,
+    station_key: int,
+    key: int,
+    content_id: int,
+    source: str,
+    fingerprint: str,
+) -> bool:
+    if _is_artifact_duplicate(db, key, content_id, source, fingerprint, None):
+        return False
+    inserted = db.execute(
+        "INSERT INTO pending_artifact_receipts VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+        (station_key, key, content_id),
+    ).rowcount
+    if not inserted:
+        existing = db.execute(
+            "SELECT content_id FROM pending_artifact_receipts WHERE station_key = ? AND observation_id = ?",
+            (station_key, key),
         ).fetchone()
-        if already_recorded is not None:
-            if already_recorded["content_id"] != content_id:
-                raise ArchiveError(
-                    "Conflicting historical content for the same source artifact."
-                )
-            return False, 0, False
+        if existing[0] != content_id:
+            raise ArchiveError(
+                "Conflicting historical content for the same source UUID."
+            )
+    return bool(inserted)
+
+
+def _publish_artifact_receipts(
+    db: sqlite3.Connection,
+    station_key: int,
+    import_id: int,
+    imported: str,
+) -> tuple[int, int]:
+    params = {"station": station_key, "imported": imported, "import_id": import_id}
+    revisions = db.execute(
+        """
+        SELECT COALESCE(SUM((previous IS NOT content_id) + CASE WHEN following IS NULL THEN 0
+            ELSE (following IS NOT content_id) - (following IS NOT previous) END), 0)
+        FROM (
+            SELECT s.content_id, (
+                SELECT r.content_id FROM observation_retrievals AS r
+                WHERE r.observation_id = s.observation_id
+                    AND (r.available_at, r.receipt_order) < (:imported, :import_id)
+                ORDER BY r.available_at DESC, r.receipt_order DESC LIMIT 1
+            ) AS previous, (
+                SELECT r.content_id FROM observation_retrievals AS r
+                WHERE r.observation_id = s.observation_id
+                    AND (r.available_at, r.receipt_order) > (:imported, :import_id)
+                ORDER BY r.available_at, r.receipt_order LIMIT 1
+            ) AS following
+            FROM pending_artifact_receipts AS s WHERE s.station_key = :station
+        )
+        """,
+        params,
+    ).fetchone()[0]
+    receipts = db.execute(
+        """
+        INSERT INTO observation_retrievals (
+            observation_id, available_at, receipt_order, import_id, station_key, content_id
+        )
+        SELECT observation_id, :imported, :import_id, :import_id, station_key, content_id
+        FROM pending_artifact_receipts WHERE station_key = :station
+        """,
+        params,
+    ).rowcount
+    return revisions, receipts
+
+
+def _record_observation(
+    db: sqlite3.Connection,
+    station_key: int,
+    observation: WeatherObservation,
+    available_at: str,
+    *,
+    import_id: int | None = None,
+    station_time: str | None = None,
+    artifact: tuple[str, str, str] | None = None,
+) -> tuple[bool, int, bool]:
+    key, content_id, inserted = _record_content(db, station_key, observation)
+    if artifact is not None and _is_artifact_duplicate(db, key, content_id, *artifact):
+        return False, 0, False
     receipt_key = (key, available_at, import_id or 0)
     previous = db.execute(
         """
@@ -1104,6 +1334,69 @@ def _record_observation(
     return inserted, added, True
 
 
+def _register_import(
+    db: sqlite3.Connection,
+    station_key: int,
+    chunk: HistoricalChunk,
+    fingerprint: str | None,
+    acquired: str | None,
+    published: str | None,
+    imported: str,
+) -> int:
+    row = db.execute(
+        """
+        INSERT INTO historical_imports (
+            station_key, source, dataset_version, start_at, end_at, parameters,
+            fingerprint, acquired_at, published_at, imported_at, observation_count
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0) RETURNING id
+        """,
+        (
+            station_key,
+            *_scope_values(chunk)[2:],
+            fingerprint,
+            acquired,
+            published,
+            imported,
+        ),
+    ).fetchone()
+    return cast(int, row[0])
+
+
+def _record_source_row(
+    db: sqlite3.Connection,
+    fingerprint: str,
+    station_key: int,
+    record: HistoricalSourceRecord,
+) -> None:
+    key = (fingerprint, record.source_uuid)
+    body = (
+        station_key,
+        _timestamp(record.valid_at),
+        _timestamp(record.received_at),
+        _timestamp(record.updated_at),
+        record.latitude,
+        record.longitude,
+        record.altitude,
+    )
+    inserted = db.execute(
+        """
+        INSERT INTO historical_source_records VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT DO NOTHING
+        """,
+        (*key, *body),
+    ).rowcount
+    if not inserted:
+        existing = db.execute(
+            """SELECT station_key, valid_at, received_at, updated_at, latitude, longitude, altitude
+            FROM historical_source_records WHERE fingerprint = ? AND source_uuid = ?""",
+            key,
+        ).fetchone()
+        if tuple(existing) != body:
+            raise ArchiveError(
+                "Conflicting historical provenance for the same source UUID."
+            )
+
+
 def _scope_values(chunk: HistoricalChunk) -> tuple[str, ...]:
     return (
         chunk.station.provider,
@@ -1119,6 +1412,11 @@ def _scope_values(chunk: HistoricalChunk) -> tuple[str, ...]:
 _IMPORT_SCOPE = """
     station_key = (SELECT id FROM stations WHERE provider = ? AND station_id = ?)
     AND source = ? AND dataset_version = ? AND start_at = ? AND end_at = ? AND parameters = ?
+"""
+
+_ARTIFACT_SCOPE = """
+    station_key = (SELECT id FROM stations WHERE provider = ? AND station_id = ?)
+    AND source = ? AND start_at = ? AND end_at = ? AND parameters = ?
 """
 
 
@@ -1155,7 +1453,7 @@ _HISTORY_RECEIPT = """
 # same order as run starts. Resolve the start and pinned metadata after paging.
 _OBSERVATION_QUERY = """
     WITH page AS (
-        SELECT o.id, o.valid_at, o.variable, o.aggregation, o.interval, o.unit,
+        SELECT o.id, o.valid_at, o.variable, o.aggregation, o.interval, o.unit, o.source_uuid,
                r.available_at AS last_available, r.receipt_order, r.import_id,
                r.content_id, r.station_key, r.station_retrieved_at
         FROM observations AS o
@@ -1165,7 +1463,7 @@ _OBSERVATION_QUERY = """
         )
         {filters}
         AND {eligibility}
-        ORDER BY o.valid_at, o.variable, o.aggregation, o.interval, r.available_at, r.receipt_order
+        ORDER BY o.valid_at, o.variable, o.aggregation, o.interval, o.source_uuid, r.available_at, r.receipt_order
         LIMIT :limit OFFSET :offset
     )
     SELECT page.*,
@@ -1174,7 +1472,8 @@ _OBSERVATION_QUERY = """
            last_import.source, last_import.dataset_version, last_import.start_at,
            last_import.end_at, last_import.parameters, last_import.fingerprint,
            last_import.acquired_at, last_import.published_at,
-           c.body AS content, m.body AS metadata
+           c.body AS content, m.body AS metadata, src.received_at AS source_received,
+           src.updated_at AS source_updated, src.latitude, src.longitude, src.altitude
     FROM page
     JOIN observation_content AS c ON c.id = page.content_id
     LEFT JOIN observation_retrievals AS prior ON prior.observation_id = page.id
@@ -1193,8 +1492,10 @@ _OBSERVATION_QUERY = """
         )
     LEFT JOIN historical_imports AS first_import ON first_import.id = first.import_id
     LEFT JOIN historical_imports AS last_import ON last_import.id = page.import_id
+    LEFT JOIN historical_source_records AS src ON src.fingerprint = last_import.fingerprint
+        AND src.source_uuid = page.source_uuid AND src.station_key = page.station_key
     LEFT JOIN station_retrievals AS sr ON sr.station_key = page.station_key
         AND sr.retrieved_at = page.station_retrieved_at
     LEFT JOIN station_metadata AS m ON m.id = sr.metadata_id
-    ORDER BY page.valid_at, page.variable, page.aggregation, page.interval, page.last_available, page.receipt_order
+    ORDER BY page.valid_at, page.variable, page.aggregation, page.interval, page.source_uuid, page.last_available, page.receipt_order
 """

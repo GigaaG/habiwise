@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 
-from habiwise import knmi_edr, wow
+from habiwise import knmi_edr, wow, wow_history
 from habiwise._cli import SafeArgumentParser, iso_timestamp
 from habiwise._weather_cli import safe_label, utc_timestamp
 from habiwise.observation_archive import (
@@ -140,6 +140,54 @@ def _parser() -> argparse.ArgumentParser:
         action="append",
         required=True,
         help="exact WOW site ID (repeatable)",
+    )
+    inspect_wow = commands.add_parser(
+        "inspect-wow", help="inspect a local WOW gzip header or bounded station sample"
+    )
+    inspect_wow.add_argument(
+        "--file", type=Path, required=True, help="local monthly gzip file"
+    )
+    inspect_wow.add_argument(
+        "--sample-rows",
+        type=int,
+        default=0,
+        help=f"sample up to {wow_history.MAX_SAMPLE_ROWS} rows for station IDs",
+    )
+    historical_wow = commands.add_parser(
+        "import-wow", help="preview or import a local monthly WOW gzip artifact"
+    )
+    historical_wow.add_argument(
+        "--file", type=Path, required=True, help="local monthly gzip file"
+    )
+    historical_wow.add_argument(
+        "--month", required=True, help="artifact month in YYYY-MM form"
+    )
+    historical_wow.add_argument(
+        "--station",
+        action="append",
+        required=True,
+        help="WOW station UUID (repeatable)",
+    )
+    historical_wow.add_argument(
+        "--variables",
+        required=True,
+        help=f"comma-separated IDs from {', '.join(wow_history.SUPPORTED_VARIABLES)}",
+    )
+    historical_wow.add_argument(
+        "--version-doi", help="verified version-specific DOI, if known"
+    )
+    historical_wow.add_argument(
+        "--acquired-at",
+        type=iso_timestamp,
+        help="verified acquisition time of the file, if known",
+    )
+    historical_wow.add_argument(
+        "--published-at",
+        type=iso_timestamp,
+        help="verified source publication time, if known",
+    )
+    historical_wow.add_argument(
+        "--execute", action="store_true", help="fingerprint and import the file"
     )
     return parser
 
@@ -334,6 +382,17 @@ def _print_observation(row: ArchivedObservation) -> None:
                 f"published {published}",
             )
         )
+    if row.source_record is not None:
+        record = row.source_record
+        details.extend(
+            (
+                f"source UUID {record.source_uuid}",
+                f"provider received {utc_timestamp(record.received_at)}",
+                f"provider updated {utc_timestamp(record.updated_at)}",
+            )
+        )
+        if row.last_import is not None and row.last_import.fingerprint is not None:
+            details.append(f"artifact SHA-256 {row.last_import.fingerprint}")
     if item.interval is not None:
         if item.interval.start is not None:
             details.append(f"interval start {utc_timestamp(item.interval.start)}")
@@ -354,9 +413,80 @@ def _print_counts(stats: ArchiveCounts | ArchiveStats | IngestionStats) -> None:
         print(f"{name.replace('_', ' ').capitalize()}  {value}")
 
 
+def _import_wow_history(args: argparse.Namespace, archive: ObservationArchive) -> int:
+    try:
+        chunks = wow_history.selection(
+            args.month, args.station, args.variables, args.version_doi
+        )
+    except wow_history.WowHistoryError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    info = wow_history.inspect(args.file, variables=chunks[0].parameters)
+    print(
+        f"WOW artifact month {args.month}  Stations {len(chunks)}  Variables {', '.join(chunks[0].parameters)}"
+    )
+    print(
+        f"Header columns {info.columns}  Compressed bytes {info.compressed_bytes}  Dataset version {chunks[0].dataset_version}"
+    )
+    if not args.execute:
+        print(
+            "Header preview only. Use --execute for fingerprinting and a full scan of pending selections."
+        )
+        return 0
+
+    def progress(counts: wow_history.ScanCounts) -> None:
+        print(
+            f"Scanned rows {counts.scanned_rows}  Selected rows {counts.selected_rows}  Expanded bytes {counts.expanded_bytes}",
+            flush=True,
+        )
+
+    print("Fingerprinting the local compressed artifact.", flush=True)
+    stats, counts, fingerprint, size = wow_history.import_file(
+        archive,
+        args.file,
+        chunks,
+        acquired_at=args.acquired_at,
+        published_at=args.published_at,
+        progress=progress,
+    )
+    print(f"Artifact SHA-256 {fingerprint}  Compressed bytes {size}")
+    if stats.chunks == 0:
+        print("Already processed. Zero rows rescanned and zero new receipts.")
+        return 0
+    progress(counts)
+    print(
+        f"Completed station scopes {stats.chunks}  New observations {stats.observations_inserted}  New revisions {stats.revisions_added}"
+    )
+    print(
+        f"New receipts {stats.receipts_added}  Duplicate receipts {stats.duplicate_receipts}  Selected missing values {counts.explicit_missing}"
+    )
+    return 0
+
+
 def _run(args: argparse.Namespace, archive: ObservationArchive) -> int:
     if args.command == "import-knmi":
         return _import_knmi(args, archive)
+    if args.command == "import-wow":
+        return _import_wow_history(args, archive)
+    if args.command == "inspect-wow":
+        if not 0 <= args.sample_rows <= wow_history.MAX_SAMPLE_ROWS:
+            print(
+                f"Choose a sample size from 0 to {wow_history.MAX_SAMPLE_ROWS} rows.",
+                file=sys.stderr,
+            )
+            return 2
+        info = wow_history.inspect(args.file, sample_rows=args.sample_rows)
+        print(
+            f"Header columns {info.columns}  Compressed bytes {info.compressed_bytes}"
+        )
+        print(f"Available variables {', '.join(info.available_variables) or 'none'}")
+        if args.sample_rows:
+            print(f"Sampled rows {info.sampled_rows}. Station IDs in this sample:")
+            for station_id in info.stations:
+                print(station_id)
+        else:
+            print("Header inspection only. Use --sample-rows to sample station IDs.")
+        return 0
     if args.command == "init":
         archive.initialize()
         print("Archive ready.")
@@ -443,7 +573,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     except ArchiveError as error:
         print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
+    except wow_history.WowHistoryError as error:
+        print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
     except KeyboardInterrupt:
+        if args.command == "import-wow":
+            print(
+                "WOW import interrupted. Rerun the same scope to check completion.",
+                file=sys.stderr,
+            )
+            return 130
         if args.command != "import-knmi":
             raise
         print(
