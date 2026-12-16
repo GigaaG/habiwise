@@ -12,6 +12,7 @@ Diagnostics name a line number at most.
 
 import os
 import re
+import sys
 import tempfile
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -145,7 +146,7 @@ def write_private_text(path: Path, text: str) -> None:
         raise CredentialFileError("The private file cannot be written.") from None
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as file:
-            if os.name == "posix":
+            if sys.platform != "win32":  # mypy narrows on this form
                 os.fchmod(file.fileno(), 0o600)
             file.write(text)
             file.flush()
