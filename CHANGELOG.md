@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Make the time-integrity enforcement exact at the provider boundary (Task
-  023D.4, #65, #66, #67, #68). The clock is decided again immediately before
+  023D.4, #65, #66, #68). The clock is decided again immediately before
   every provider dispatch, not only at reservation: a step after a reservation
   now stops the request before any transport work (`Reserved but not dispatched`,
   exit status 3, hold and gate kept, no failure invented) in the loops and in the

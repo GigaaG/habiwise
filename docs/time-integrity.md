@@ -419,6 +419,31 @@ file, medians over 300 events:
 | Evidence read at startup including stored availability stamps | not applicable | 36 to 42 ms |
 | `plan_recovery` preview | 16 to 26 ms (noisy) | 15.5 to 17.7 ms |
 
+**Cost of the dispatch decision, the commit-time recheck and ownership (Task
+023D.4).** `scripts/benchmark_time_integrity.py` runs each scenario once without a
+guard and once under an active guard on a synthetic archive of 1, 7 and 8 processed
+days (294 to 1,302 events, 1 to 6 MB), with fake clocks and a fixed synchronization
+probe. Medians of 25 repeats on the Windows development machine, the pre-change
+commit `26a924d` against this implementation, on the same workload:
+
+| Scenario (guarded) | 1 day | 7 days | 8 days |
+| --- | --- | --- | --- |
+| Idle planning | 3.1 → 3.1 ms | 11.2 → 12.0 ms | 12.2 → 11.0 ms |
+| Recovery admission | 12.8 → 15.7 ms | 23.5 → 23.4 ms | 24.6 → 23.8 ms |
+| Event receipt | 13.7 → 13.0 ms | 17.8 → 17.3 ms | 16.9 → 20.1 ms |
+| Receipt, reservation and settlement (stored) | 43.7 → 49.5 ms | 57.5 → 61.2 ms | 60.3 → 58.8 ms |
+| Receipt, reservation and settlement (failure) | 48.9 → 45.5 ms | 56.5 → 60.8 ms | 59.2 → 63.1 ms |
+| Evidence read, shallow / deep | 1.9 / 3.7 → 1.8 / 2.1 ms | 7.6 / 5.4 → 5.9 / 6.1 ms | 5.1 / 7.9 → 7.5 / 7.9 ms |
+
+The differences are within the run-to-run variance of a few milliseconds
+(several unguarded-versus-guarded differences are even negative). The sequences
+that settle a request are about 2 to 6 ms slower at 7 to 8 days, where the commit
+recheck and the ownership token add one more kernel probe and step check to each
+write; they do not grow with the archive size beyond the baseline's own growth. An
+earlier run with 7 repeats suggested a larger settlement cost. It was noise, and
+the 25-repeat comparison above replaces it. These are desktop figures, not
+Raspberry Pi measurements (issue #50).
+
 The guarded write costs about 18 ms more at the admission limit, because schema v1
 has no index on `notification_events.received_at` or the work time columns, so
 their maxima need a scan of at most 12,000 rows. At a few hundred events the cost
@@ -499,15 +524,18 @@ events, event-linked work, claimed or attempted work and all provenance stay
 exactly as they were. Provider times are evidence and are never backdated,
 rewritten or deleted. The classification is:
 
-| Evidence | Origin | Treated as |
+| Evidence | Kind | Effect on the clock |
 | --- | --- | --- |
-| `notification_events` receipt and delivery times, observation and retrieval times | the provider or a real receipt | provider evidence; a contradiction with the clock stays an anomaly |
-| `notification_work` linked to a provider event, or already claimed or attempted | a provider event or a real attempt | provider evidence |
-| `notification_work` created by recovery ahead of the clock, still untouched | a local tick | local; capped by the repair |
-| `recovery_scopes.scan_cursor` | the local planner | local; moved back by the repair |
+| `valid_at` of every `notification_events` row, and of `notification_work` whose motivation is `publication` or `correction` or that is linked to a provider event | provider evidence | a time ahead of the clock is a provider contradiction: the clock is anomalous and the repair is refused |
+| Creation, waiting, claim and finish stamps of any `notification_work`, receipt and delivery stamps, scan and attempt stamps | recorded history (the application's own stamps) | a stamp ahead of the clock is `behind-recorded-history`; durable writes are refused, but the repair is still permitted on a synchronized clock |
+| `valid_at` of recovery or reconciliation work with no event link | neither: a local tick identity | ignored as evidence; the row keeps its identity |
+| `recovery_scopes.scan_cursor` | the local planner | held when ahead; moved back by the repair |
 
-A row that cannot be shown to be local stays as evidence, and the clock stays
-refused until time passes it.
+Recovery work that nobody attempted is therefore never a provider claim, which is
+what lets the repair cap its local stamps. Claimed or attempted recovery work keeps
+its stamps (they record something that happened), so such a stamp ahead of the
+clock still counts as recorded history and keeps durable writes refused until
+time passes it, as described in the next section.
 
 **Operating a poisoned archive.** Preserve the poisoned file read-only (copy it
 aside, and do not edit it with SQLite tooling). Restore synchronization, confirm
