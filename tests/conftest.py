@@ -1,8 +1,10 @@
 """Keep automated tests offline from collection through teardown."""
 
 import os
+import shutil
 import socket
 import sys
+import tempfile
 from collections.abc import Callable, Iterator
 from contextvars import ContextVar
 from functools import wraps
@@ -69,6 +71,19 @@ def _allow_socketpair(
 
 _ISOLATION = Path(__file__).parent / "_isolation"
 _KNMI_KEYS = ("HABIWISE_KNMI_EDR_API_KEY", "HABIWISE_KNMI_NOTIFICATION_API_KEY")
+_LOG = "HABIWISE_ISOLATION_LOG"
+_OWN_LOG = pytest.StashKey[Path]()
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """Fail a plain run in which a guarded child recorded a violation."""
+    log = session.config.stash.get(_OWN_LOG, None)
+    if log is not None and log.exists() and log.read_text(encoding="utf-8").strip():
+        print(
+            "\nISOLATION VIOLATIONS RECORDED:\n" + log.read_text(encoding="utf-8"),
+            file=sys.stderr,
+        )
+        session.exitstatus = 99
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -81,6 +96,14 @@ def pytest_configure(config: pytest.Config) -> None:
     for name in _KNMI_KEYS:
         patch.delenv(name, raising=False)
     patch.setenv("HABIWISE_NETWORK_ISOLATION", "1")
+    # A guarded child must be able to report a violation. The isolation wrapper
+    # (what CI runs) supplies the log and checks it. A plain `pytest` run creates
+    # one and fails the session at the end if a child recorded a violation.
+    if not os.environ.get(_LOG):
+        directory = tempfile.mkdtemp(prefix="habiwise-isolation-")
+        config.add_cleanup(lambda: shutil.rmtree(directory, ignore_errors=True))
+        patch.setenv(_LOG, str(Path(directory, "violations.log")))
+        config.stash[_OWN_LOG] = Path(directory, "violations.log")
     patch.setenv(
         "PYTHONPATH",
         os.pathsep.join(filter(None, [str(_ISOLATION), os.environ.get("PYTHONPATH")])),

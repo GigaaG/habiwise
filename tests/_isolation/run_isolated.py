@@ -106,8 +106,6 @@ def verify() -> None:
         _expect_blocked("mqtt", lambda: client.connect("provider.invalid", 8883))
     except ImportError:
         pass
-    # The first self-check wrote the log; reset it so only the target counts.
-    log.write_text("", encoding="utf-8")
     left, right = socket.socketpair()
     left.close()
     right.close()
@@ -143,35 +141,76 @@ def child_proof() -> None:
         )
 
 
+GRANDCHILD = (
+    "import socket\n"
+    "try:\n"
+    "    socket.socket().connect(('192.0.2.12', 9))\n"
+    "except BaseException as error:\n"
+    "    raise SystemExit(0 if type(error).__name__ == 'NetworkIsolationViolation' else 7)\n"
+    "raise SystemExit(8)\n"
+)
+CHILD = (
+    "import os, socket, subprocess, sys\n"
+    "ok = getattr(socket, '_habiwise_isolated', False)\n"
+    "keys = [os.environ.get(k, '') for k in ('HABIWISE_KNMI_EDR_API_KEY',"
+    " 'HABIWISE_KNMI_NOTIFICATION_API_KEY')]\n"
+    "try:\n"
+    "    socket.socket().connect(('192.0.2.11', 9))\n"
+    "except BaseException as error:\n"
+    "    blocked = type(error).__name__ == 'NetworkIsolationViolation'\n"
+    "else:\n"
+    "    blocked = False\n"
+    # The grandchild is started with an environment that has no log at all.
+    "bare = {k: v for k, v in os.environ.items() if 'ISOLATION' not in k}\n"
+    f"grand = subprocess.run([sys.executable, '-c', {GRANDCHILD!r}], env=bare).returncode\n"
+    "sys.exit(0 if ok and blocked and grand == 0 and "
+    "all(k.startswith('dummy-') for k in keys) else 7)\n"
+)
+
+
 def permitted_child_proof() -> None:
-    """A child the guard permits must itself start guarded, even with a bare environment."""
-    code = (
-        "import os, socket, subprocess, sys\n"
-        "ok = getattr(socket, '_habiwise_isolated', False)\n"
-        "keys = [os.environ.get(k, '') for k in ('HABIWISE_KNMI_EDR_API_KEY',"
-        " 'HABIWISE_KNMI_NOTIFICATION_API_KEY')]\n"
-        "try:\n"
-        "    subprocess.run(['not-an-approved-program'])\n"
-        "except BaseException as error:\n"
-        "    blocked = type(error).__name__ == 'NetworkIsolationViolation'\n"
-        "else:\n"
-        "    blocked = False\n"
-        "sys.exit(0 if ok and blocked and all(k.startswith('dummy-') for k in keys) else 7)\n"
-    )
-    # An environment that tries to switch the guard off: the guard must repair it.
-    bare = {
+    """Permitted children start guarded and report to this run, whatever their environment.
+
+    A child, and the grandchild it starts, each cause a violation that they catch
+    and hide. Both must nevertheless appear in this run's log, whether the child's
+    environment omits the log, empties it, names another file or is bare.
+    """
+    base = {
         key: value
         for key, value in os.environ.items()
         if key not in ("PYTHONPATH", "HABIWISE_NETWORK_ISOLATION")
     }
-    bare["HABIWISE_KNMI_EDR_API_KEY"] = "real-looking-key-that-must-be-replaced"
-    # The child provokes a violation on purpose: keep it out of the run's log.
-    bare["HABIWISE_ISOLATION_LOG"] = str(log.with_name("proof-child.log"))
-    result = subprocess.run([sys.executable, "-c", code], env=bare)
-    if result.returncode != 0:
-        raise SystemExit(
-            "isolation self-check: a permitted child interpreter did not start guarded"
-        )
+    elsewhere = log.with_name("elsewhere.log")
+    variants = {
+        "omitted": {k: v for k, v in base.items() if k != "HABIWISE_ISOLATION_LOG"},
+        "empty": {**base, "HABIWISE_ISOLATION_LOG": ""},
+        "different": {**base, "HABIWISE_ISOLATION_LOG": str(elsewhere)},
+        "bare": {
+            k: v
+            for k, v in base.items()
+            if k.upper() in ("PATH", "SYSTEMROOT", "SYSTEMDRIVE", "TEMP", "TMP")
+        },
+    }
+    for name, environment in variants.items():
+        # An environment that tries to switch the guard off: the guard must repair it.
+        environment["HABIWISE_KNMI_EDR_API_KEY"] = "real-looking-key-to-replace"
+        log.write_text("", encoding="utf-8")
+        result = subprocess.run([sys.executable, "-c", CHILD], env=environment)
+        recorded = log.read_text(encoding="utf-8")
+        if result.returncode != 0:
+            raise SystemExit(
+                f"isolation self-check {name} child: a permitted child interpreter "
+                "did not start guarded"
+            )
+        if "192.0.2.11" not in recorded or "192.0.2.12" not in recorded:
+            raise SystemExit(
+                f"isolation self-check {name} child: its violations were not "
+                "reported to this run"
+            )
+    if elsewhere.exists() and elsewhere.read_text(encoding="utf-8"):
+        raise SystemExit("isolation self-check: a child reported to a log of its own")
+    # The proofs provoked violations on purpose: only the target's count.
+    log.write_text("", encoding="utf-8")
 
 
 if __name__ == "__main__":
@@ -180,9 +219,14 @@ if __name__ == "__main__":
     import sitecustomize  # noqa: E402  (installs the guard: the flag is set)
 
     Violation = sitecustomize.NetworkIsolationViolation
+    # This run owns the log it created above. When this wrapper is itself a child
+    # (a nested boundary), it reports through its own exit status, not the parent's.
+    sitecustomize.use_log(log)
     sitecustomize.install()  # idempotent
     precheck()
     verify()
+    # The self-checks provoked violations on purpose: only the target's count.
+    log.write_text("", encoding="utf-8")
     permitted_child_proof()
     target, *rest = sys.argv[1:]
     sys.argv = [target, *rest]

@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -36,20 +37,33 @@ def test_a_child_python_process_starts_isolated_with_dummy_credentials(
         "    sys.exit('connection was not blocked')\n"
     )
 
-    # Use the interpreter directly: tests never start an unguarded program.
-    # The child provokes a violation on purpose, so it logs to its own file and
-    # never to the log of an enclosing wrapper run.
-    env = os.environ.copy()
-    env["HABIWISE_ISOLATION_LOG"] = str(tmp_path / "child.log")
-    child = subprocess.run(
-        [sys.executable, "-c", code],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        env=env,
-    )
+    # The child provokes a violation on purpose, so it runs inside a nested
+    # boundary with a log of its own and never reports to the enclosing run.
+    child = contained(tmp_path, code)
 
     assert child.returncode == 0, child.stderr
+    assert "NETWORK ISOLATION VIOLATION" in (tmp_path / "child.log").read_text(
+        encoding="utf-8"
+    )
+
+
+def contained(tmp_path: Path, code: str) -> subprocess.CompletedProcess[str]:
+    """Run `code` in a guarded child whose violations go to `tmp_path/child.log`.
+
+    The log is handed over as an argument, not through the environment, because the
+    guard forces the enclosing run's log onto every child's environment.
+    """
+    return subprocess.run(
+        [
+            sys.executable,
+            str(ISOLATION / "contained.py"),
+            str(tmp_path / "child.log"),
+            code,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
 
 
 def run_isolated(
@@ -173,15 +187,7 @@ def test_a_child_with_a_warm_cache_imports_the_mqtt_client_and_still_blocks_proc
         "else:\n"
         "    raise SystemExit('a process was started')\n"
     )
-    env = os.environ.copy()
-    env["HABIWISE_ISOLATION_LOG"] = str(tmp_path / "child.log")
-    child = subprocess.run(
-        [sys.executable, "-c", code],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        env=env,
-    )
+    child = contained(tmp_path, code)
 
     assert child.returncode == 0, child.stderr
 
@@ -189,17 +195,9 @@ def test_a_child_with_a_warm_cache_imports_the_mqtt_client_and_still_blocks_proc
 # --- Child processes: fail closed, with narrow verified exceptions ------------------------------
 
 
-def guarded_child(tmp_path: Path, code: str, env: dict[str, str] | None = None) -> str:
-    """Run `code` in a guarded Python child and return its standard output."""
-    environment = dict(os.environ if env is None else env)
-    environment["HABIWISE_ISOLATION_LOG"] = str(tmp_path / "child.log")
-    result = subprocess.run(
-        [sys.executable, "-c", code],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        env=environment,
-    )
+def guarded_child(tmp_path: Path, code: str) -> str:
+    """Run `code` in a guarded child (violations in `tmp_path/child.log`); return stdout."""
+    result = contained(tmp_path, code)
     assert result.returncode == 0, result.stderr
     return result.stdout
 
@@ -335,3 +333,266 @@ def test_powershell_runs_only_a_verified_fake_executable_script(
         assert output == "NetworkIsolationViolation"
     else:
         assert output.startswith("STARTED")
+
+
+# --- The violation log: every violation reaches the enclosing run ---------------------------------
+#
+# A permitted Python child may be started with a reduced environment. Whatever that
+# environment says about the violation log (nothing, an empty value or another
+# file), a violation the child catches and hides must still fail the enclosing
+# validation run. These tests run the target through the shipped wrapper.
+
+LOG = "HABIWISE_ISOLATION_LOG"
+CHILD_DONE = "CHILD-DONE"
+PROVOKE_AND_HIDE = (
+    "import socket\n"
+    "try:\n"
+    "    socket.getaddrinfo('provider.invalid', 443)\n"
+    "except BaseException as error:\n"
+    "    print('CAUGHT', type(error).__name__)\n"
+    f"print({CHILD_DONE!r})\n"
+)
+NO_VIOLATION = f"print({CHILD_DONE!r})\n"
+# A child whose own child (the grandchild) is started with an environment that has
+# no isolation variable at all, and which provokes and hides the violation.
+WITH_GRANDCHILD = (
+    "import os, subprocess, sys\n"
+    "env = {k: v for k, v in os.environ.items() if 'ISOLATION' not in k}\n"
+    f"result = subprocess.run([sys.executable, '-c', {PROVOKE_AND_HIDE!r}], env=env,\n"
+    "    capture_output=True, text=True)\n"
+    "print(result.stdout, end='')\n"
+    "sys.exit(result.returncode)\n"
+)
+REDUCED_TARGET = (
+    '"""Start a permitted child with a reduced environment, as the review did."""\n'
+    "import os, subprocess, sys\n"
+    "variant, child_code, elsewhere, expected = sys.argv[1:5]\n"
+    "env = dict(os.environ)\n"
+    "if variant == 'omitted':\n"
+    f"    env.pop({LOG!r})\n"
+    "elif variant == 'empty':\n"
+    f"    env[{LOG!r}] = ''\n"
+    "elif variant == 'different':\n"
+    f"    env[{LOG!r}] = elsewhere\n"
+    "elif variant == 'minimal':\n"
+    "    keep = ('PATH', 'SYSTEMROOT', 'SYSTEMDRIVE', 'TEMP', 'TMP')\n"
+    "    env = {k: v for k, v in env.items() if k.upper() in keep}\n"
+    "result = subprocess.run([sys.executable, '-c', child_code], env=env,\n"
+    "    capture_output=True, text=True)\n"
+    "sys.stdout.write(result.stdout)\n"
+    "if result.returncode != 0:\n"
+    "    sys.stderr.write(result.stderr)\n"
+    "    sys.exit(3)  # the child failed for another reason: not the property under test\n"
+    "if expected not in result.stdout:\n"
+    "    sys.exit(4)  # the child did not do what the scenario requires\n"
+)
+
+
+def run_reduced(
+    tmp_path: Path, variant: str, child_code: str, expected: str
+) -> subprocess.CompletedProcess[str]:
+    return run_isolated(
+        tmp_path,
+        "reduced_target",
+        variant,
+        child_code,
+        str(tmp_path / "elsewhere.log"),
+        expected,
+        modules={"reduced_target": REDUCED_TARGET},
+    )
+
+
+@pytest.mark.parametrize("variant", ["omitted", "empty", "different", "minimal"])
+def test_a_violation_hidden_by_a_child_with_a_reduced_environment_fails_the_run(
+    tmp_path: Path, variant: str
+) -> None:
+    """The review scenario: the child catches the guard's exception and exits 0."""
+    result = run_reduced(
+        tmp_path,
+        variant,
+        PROVOKE_AND_HIDE,
+        f"CAUGHT NetworkIsolationViolation\n{CHILD_DONE}",
+    )
+
+    assert result.returncode == 99, (result.stdout, result.stderr)
+    assert "ISOLATION VIOLATIONS RECORDED" in result.stderr
+    assert "socket.getaddrinfo" in result.stderr
+    assert CHILD_DONE in result.stdout
+    elsewhere = tmp_path / "elsewhere.log"
+    assert not elsewhere.exists() or elsewhere.read_text(encoding="utf-8") == ""
+
+
+def test_a_violation_in_a_grandchild_started_without_a_log_fails_the_run(
+    tmp_path: Path,
+) -> None:
+    result = run_reduced(
+        tmp_path,
+        "omitted",
+        WITH_GRANDCHILD,
+        f"CAUGHT NetworkIsolationViolation\n{CHILD_DONE}",
+    )
+
+    assert result.returncode == 99, (result.stdout, result.stderr)
+    assert "socket.getaddrinfo" in result.stderr
+
+
+@pytest.mark.parametrize("variant", ["omitted", "empty", "different", "minimal"])
+def test_a_child_with_a_reduced_environment_and_no_violation_passes(
+    tmp_path: Path, variant: str
+) -> None:
+    result = run_reduced(tmp_path, variant, NO_VIOLATION, CHILD_DONE)
+
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert "VIOLATIONS RECORDED" not in result.stderr
+
+
+def unguarded_python(
+    monkeypatch: pytest.MonkeyPatch, code: str, environment: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Start Python the way a launcher without this guard would."""
+    original = getattr(
+        subprocess.Popen.__init__, "__wrapped__", subprocess.Popen.__init__
+    )
+    monkeypatch.setattr(subprocess.Popen, "__init__", original)
+    return subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=environment,
+    )
+
+
+@pytest.mark.parametrize("log", ["missing", "empty", "unwritable"])
+def test_an_interpreter_that_cannot_establish_the_log_does_not_run_at_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, log: str
+) -> None:
+    """Fail closed: `site` ignores an exception in the guard, so the process ends."""
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key.upper() not in (LOG, "PYTHONPATH")
+    }
+    environment["HABIWISE_NETWORK_ISOLATION"] = "1"
+    environment["PYTHONPATH"] = str(ISOLATION)
+    if log == "empty":
+        environment[LOG] = ""
+    elif log == "unwritable":
+        environment[LOG] = str(tmp_path / "no-such-directory" / "violations.log")
+
+    result = unguarded_python(monkeypatch, "print('THE CODE RAN')", environment)
+
+    assert result.returncode == 97, (result.stdout, result.stderr)
+    assert "THE CODE RAN" not in result.stdout
+    assert "cannot start" in result.stderr
+
+
+def test_a_violation_that_cannot_be_written_ends_the_process_with_a_failure(
+    tmp_path: Path,
+) -> None:
+    code = (
+        "import os, socket, sys\n"
+        f"sys.modules['sitecustomize']._log_path = {str(tmp_path / 'gone' / 'x.log')!r}\n"
+        "try:\n"
+        "    socket.getaddrinfo('provider.invalid', 443)\n"
+        "except BaseException:\n"
+        "    print('SURVIVED')\n"
+    )
+
+    result = contained(tmp_path, code)
+
+    assert result.returncode == 97
+    assert "SURVIVED" not in result.stdout
+    assert "violation log unavailable" in result.stderr
+
+
+def isolation_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """A private copy of the guard that is imported but never installed."""
+    spec = importlib.util.spec_from_file_location(
+        "isolation_log_under_test", ISOLATION / "sitecustomize.py"
+    )
+    assert spec and spec.loader
+    monkeypatch.delenv("HABIWISE_NETWORK_ISOLATION", raising=False)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    "given",
+    [None, "", "elsewhere.log"],
+    ids=["no-env", "empty-env", "another-file"],
+)
+def test_every_child_is_told_the_authoritative_log_whatever_it_was_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: str | None
+) -> None:
+    module = isolation_module(monkeypatch)
+    authoritative = str(tmp_path / "authoritative.log")
+    monkeypatch.setattr(module, "_log_path", authoritative)
+    environment = {"PATH": os.environ.get("PATH", "")}
+    if given is not None:
+        environment[LOG] = str(tmp_path / given) if given else ""
+    kwargs: dict[str, object] = {"env": environment}
+
+    assert module._vet_child([sys.executable, "-c", "0"], kwargs) is None
+
+    child_environment = kwargs["env"]
+    assert isinstance(child_environment, dict)
+    assert child_environment[LOG] == authoritative
+    assert child_environment["HABIWISE_NETWORK_ISOLATION"] == "1"
+    assert child_environment["HABIWISE_KNMI_EDR_API_KEY"].startswith("dummy-")
+
+
+@pytest.mark.skipif(
+    os.name != "nt", reason="variable names are case-insensitive only on Windows"
+)
+def test_a_differently_cased_log_variable_cannot_shadow_the_authoritative_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = isolation_module(monkeypatch)
+    monkeypatch.setattr(module, "_log_path", str(tmp_path / "authoritative.log"))
+    kwargs: dict[str, object] = {"env": {LOG.lower(): str(tmp_path / "other.log")}}
+
+    assert module._vet_child([sys.executable, "-c", "0"], kwargs) is None
+
+    child_environment = kwargs["env"]
+    assert isinstance(child_environment, dict)
+    assert [key for key in child_environment if key.upper() == LOG] == [LOG]
+
+
+def test_a_child_is_refused_where_no_log_is_established(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = isolation_module(monkeypatch)
+    monkeypatch.setattr(module, "_log_path", None)
+
+    problem = module._vet_child([sys.executable, "-c", "0"], {})
+
+    assert problem and "no violation log" in problem
+
+
+@pytest.mark.parametrize("given", [None, ""])
+def test_the_log_must_be_named_and_writable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: str | None
+) -> None:
+    module = isolation_module(monkeypatch)
+
+    with pytest.raises(module.IsolationLogError):
+        module.use_log(given)
+    with pytest.raises(module.IsolationLogError):
+        module.use_log(tmp_path / "no-such-directory" / "violations.log")
+
+
+def test_a_violation_is_written_to_the_log_fixed_at_install_not_to_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = isolation_module(monkeypatch)
+    authoritative = tmp_path / "authoritative.log"
+    monkeypatch.setattr(module, "_log_path", str(authoritative))
+    monkeypatch.setenv(LOG, str(tmp_path / "redirected.log"))
+    monkeypatch.setenv("HABIWISE_NETWORK_ISOLATION", "1")
+
+    module._violation("probe")
+
+    assert "probe" in authoritative.read_text(encoding="utf-8")
+    assert not (tmp_path / "redirected.log").exists()

@@ -45,6 +45,24 @@ provider-capable code outside it.
   message sends and fails the test. A violation is a `BaseException`, so
   `except Exception` cannot swallow it, and every violation is also written to a
   log that fails the run.
+- **Violation reporting.** The log's location is fixed when the guard installs and
+  is held in the guard, not re-read from the environment. Every permitted Python
+  child is started with that log written into its environment, so a child started
+  with a reduced environment (the variable missing, empty or naming another file)
+  still reports to the enclosing run, through any number of generations. A guard
+  that cannot name and write its log does not start: the process ends with status
+  97 before any other code runs, and a violation that cannot be written ends the
+  process the same way. A violation that a child catches and hides therefore still
+  ends the enclosing run with status 99. The isolation wrapper and
+  `tests/_isolation/contained.py` are the only nested boundaries that point at a log
+  of their own: self-tests that provoke violations on purpose use them, assert on
+  that log or exit status and leave the enclosing run's log clean. There is no
+  environment setting that redirects reporting. A plain `pytest` run, which installs
+  no process guard in the test process, creates a log for its children and fails
+  the session when one is recorded; the forced propagation above is the guarantee
+  of the wrapper run that CI uses. Processes that bypass `subprocess.Popen`
+  (native code, `multiprocessing` on Windows) and PowerShell children, which carry
+  no guard, are outside the reporting boundary.
 - **Child processes: fail closed, no switch.** There is no setting that enables
   child processes broadly. The guard permits only two narrow cases and refuses
   everything else, including shell command lines, explicit executables and any

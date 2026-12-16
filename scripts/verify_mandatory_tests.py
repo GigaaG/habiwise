@@ -19,6 +19,9 @@ EVERYWHERE = (
     "test_network_isolation.py::test_the_wrapper_verifies_isolation_then_runs_a_target",
     "test_network_isolation.py::test_an_unauthorized_or_unguarded_child_is_refused_before_it_starts",
     "test_network_isolation.py::test_a_permitted_child_starts_guarded_even_if_its_environment_tries_to_disable_that",
+    "test_network_isolation.py::test_a_violation_hidden_by_a_child_with_a_reduced_environment_fails_the_run[omitted]",
+    "test_network_isolation.py::test_a_violation_in_a_grandchild_started_without_a_log_fails_the_run",
+    "test_network_isolation.py::test_an_interpreter_that_cannot_establish_the_log_does_not_run_at_all[missing]",
     "test_time_integrity.py::test_the_timex_layout_matches_the_64_bit_linux_abi",
 )
 LINUX = (

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Close the isolation log reporting gap (Task 023D.7, #68). A permitted Python
+  child started with a reduced environment, one without the violation-log variable
+  or with it empty or pointing elsewhere, could catch a blocked network attempt and
+  leave the enclosing validation run green. The log is now fixed when the guard
+  installs and written into every permitted child's environment, through any number
+  of generations. A guard without a writable log does not start, and a violation
+  that cannot be recorded ends the process with status 97. Self-tests that provoke
+  violations on purpose run in an explicit nested boundary with a log of their own.
+  Test infrastructure only: no production, schema or dependency change.
+
 - Correct the final accounting and validation findings (Task 023D.6, #65, #66,
   #67, #68). `Unrecorded responses` now counts only provider responses that
   arrived (of any HTTP status) and could not be recorded, so a timeout followed

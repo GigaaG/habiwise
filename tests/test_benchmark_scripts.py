@@ -73,9 +73,7 @@ def test_the_environment_label_starts_no_process(
         "benchmark_time_integrity",
     ],
 )
-def test_every_benchmark_script_imports_under_the_isolation_guard(
-    script: str, tmp_path: Path
-) -> None:
+def test_every_benchmark_script_imports_under_the_isolation_guard(script: str) -> None:
     """Importing needs no process, network or exception for either."""
     code = (
         "import importlib.util, sys\n"
@@ -86,13 +84,9 @@ def test_every_benchmark_script_imports_under_the_isolation_guard(
         "spec.loader.exec_module(module)\n"
         "print('imported')\n"
     )
-    env = {**os.environ, "HABIWISE_ISOLATION_LOG": str(tmp_path / "log")}
+    # No violation is expected: this child reports to the enclosing run's log.
     result = subprocess.run(
-        [sys.executable, "-c", code],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        env=env,
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=60
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "imported"

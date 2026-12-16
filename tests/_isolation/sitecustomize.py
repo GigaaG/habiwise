@@ -4,8 +4,19 @@ Python imports this module at start-up when its directory is on PYTHONPATH, so a
 child process of the test suite is isolated before any application code runs.
 The guard raises `NetworkIsolationViolation`, a `BaseException`, so a handler
 written as `except Exception` cannot swallow it. Every violation is also
-recorded in the file named by HABIWISE_ISOLATION_LOG, so a violation that was
-caught by a bare handler is still visible afterwards.
+recorded in a violation log, so a violation that was caught by a bare handler is
+still visible afterwards.
+
+The violation log is established once, when the guard installs, from
+HABIWISE_ISOLATION_LOG, and is held in this module from then on. The guard never
+installs without a named, writable log (it ends the process with status 97 instead,
+because `site` would ignore an ordinary exception and leave the interpreter
+unguarded). Every permitted child is started with that log forced into its
+environment, whatever environment the caller passed: a missing, empty or different
+value is replaced, so the report reaches the enclosing run through any number of
+child generations. A violation that cannot be written ends the process with 97.
+Only the nested validation boundaries (`run_isolated.py`, `contained.py`) re-point
+the log with `use_log`, and report through their own exit status.
 
 The guard blocks, in this process:
 * DNS resolution (the `socket` module and `_socket`),
@@ -56,6 +67,7 @@ HERE = Path(__file__).resolve().parent
 MARKER = "# habiwise-isolation-allow:"
 POWERSHELL = frozenset({"powershell", "powershell.exe", "pwsh", "pwsh.exe"})
 KEYS = ("HABIWISE_KNMI_EDR_API_KEY", "HABIWISE_KNMI_NOTIFICATION_API_KEY")
+REPORT_FAILED = 97  # exit status when the guard cannot establish or write its log
 _pair = ContextVar("habiwise_socketpair", default=False)
 
 
@@ -63,12 +75,55 @@ class NetworkIsolationViolation(BaseException):
     """Raised for any attempted network use. Not an `Exception` on purpose."""
 
 
+class IsolationLogError(BaseException):
+    """The violation log required to report a violation cannot be established."""
+
+
+# The authoritative violation log of this process and every Python descendant. It is
+# fixed here, once, and is never re-read from the environment afterwards, so code
+# that edits `os.environ` cannot redirect or silence the report. Only `use_log`
+# changes it (see there).
+_log_path: str | None = None
+
+
+def use_log(path: str | os.PathLike[str] | None) -> None:
+    """Make `path` the one violation log of this process and its descendants.
+
+    The log must be named and appendable, or `IsolationLogError` is raised: a guard
+    that cannot report is not allowed to run. This is called once from the
+    environment at start-up (`install`). The only other callers are the nested
+    validation boundaries, `run_isolated.py` and `contained.py`, which own a log of
+    their own and report a violation through their own exit status.
+    """
+    target = os.fspath(path) if path else ""
+    if not target:
+        raise IsolationLogError(f"no violation log is named in {LOG}")
+    target = os.path.abspath(target)
+    try:
+        with open(target, "a", encoding="utf-8"):
+            pass
+    except OSError as error:
+        raise IsolationLogError(
+            f"the violation log {target!r} cannot be written: {error}"
+        ) from None
+    global _log_path
+    _log_path = target
+    os.environ[LOG] = target
+
+
 def _violation(what: str) -> NetworkIsolationViolation:
     message = f"NETWORK ISOLATION VIOLATION: {what}"
-    path = os.environ.get(LOG)
-    if path:
-        with open(path, "a", encoding="utf-8") as log:
+    try:
+        if _log_path is None:
+            raise OSError("no violation log was established")
+        with open(_log_path, "a", encoding="utf-8") as log:
             log.write(message + "\n")
+    except OSError as error:
+        # A violation that cannot be reported must not be survivable by a handler
+        # that swallows the exception: end the process with a failing status.
+        sys.stderr.write(f"{message}\nviolation log unavailable: {error}\n")
+        sys.stderr.flush()
+        os._exit(REPORT_FAILED)
     return NetworkIsolationViolation(message)
 
 
@@ -185,6 +240,24 @@ def _powershell_script_is_verified(argv: list[str]) -> str | None:
     return "the powershell script is not a verified fake executable"
 
 
+def _drop_env(env: dict[str, str], name: str) -> str | None:
+    """Remove `name` from `env` and return its value.
+
+    Windows treats variable names case-insensitively, so a caller's `habiwise_x`
+    must not survive beside the `HABIWISE_X` that is set afterwards.
+    """
+    found: str | None = None
+    for key in list(env):
+        if key == name or (os.name == "nt" and key.upper() == name.upper()):
+            found = env.pop(key)
+    return found
+
+
+def _set_env(env: dict[str, str], name: str, value: str) -> None:
+    _drop_env(env, name)
+    env[name] = value
+
+
 def _vet_child(command: object, kwargs: dict[str, Any]) -> str | None:
     """Return why this child process is refused, or None after fixing its environment."""
     if kwargs.get("shell"):
@@ -199,12 +272,20 @@ def _vet_child(command: object, kwargs: dict[str, Any]) -> str | None:
         problem = _python_options_are_safe(argv)
         if problem:
             return problem
+        if _log_path is None:
+            return "no violation log is established, so a child could not report"
         env = dict(os.environ if kwargs.get("env") is None else kwargs["env"])
-        env[ENABLE] = "1"
-        env.pop("HABIWISE_ISOLATION_PROCESSES", None)  # no setting weakens the guard
-        env["PYTHONPATH"] = os.pathsep.join(
-            [str(HERE), *[p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]]
+        _set_env(env, ENABLE, "1")
+        _drop_env(env, "HABIWISE_ISOLATION_PROCESSES")  # nothing weakens the guard
+        previous = _drop_env(env, "PYTHONPATH") or ""
+        _set_env(
+            env,
+            "PYTHONPATH",
+            os.pathsep.join([str(HERE), *[p for p in previous.split(os.pathsep) if p]]),
         )
+        # Whatever the caller passed (nothing, empty or another file), the child
+        # reports to this process's log, and so does every generation after it.
+        _set_env(env, LOG, _log_path)
         scrub_credentials(env)
         kwargs["env"] = env
         return None
@@ -227,7 +308,13 @@ def _guarded_popen(original: Callable[..., None]) -> Callable[..., None]:
 
 
 def install() -> None:
-    """Install the guard in this process. Idempotent."""
+    """Install the guard in this process. Idempotent.
+
+    The violation log is established first and the installation is refused without
+    one: a guard that could not report would let a swallowed violation pass.
+    """
+    if _log_path is None:
+        use_log(os.environ.get(LOG))
     if getattr(socket, "_habiwise_isolated", False):
         return
     _warm_platform_cache()
@@ -260,10 +347,29 @@ def scrub_credentials(environment: dict[str, str] | None = None) -> None:
     """Replace configured KNMI keys with obviously fake values."""
     target = os.environ if environment is None else environment
     for key in KEYS:
-        target[key] = "dummy-" + key.split("_")[-3].lower() + "-key-not-real"
+        value = "dummy-" + key.split("_")[-3].lower() + "-key-not-real"
+        if isinstance(target, dict):
+            _set_env(target, key, value)
+        else:
+            target[key] = value
+
+
+def _start() -> None:
+    """Install at interpreter start-up, or end the process if that is impossible.
+
+    `site` ignores an ordinary exception raised here and goes on, which would leave
+    the interpreter running unguarded. So a failure is reported on standard error
+    and the process is ended before any other code can run.
+    """
+    try:
+        install()
+    except IsolationLogError as error:
+        sys.stderr.write(f"habiwise isolation cannot start: {error}\n")
+        sys.stderr.flush()
+        os._exit(REPORT_FAILED)
+    scrub_credentials()
+    sys.modules.setdefault("habiwise_isolation", sys.modules[__name__])
 
 
 if os.environ.get(ENABLE) == "1":
-    install()
-    scrub_credentials()
-    sys.modules.setdefault("habiwise_isolation", sys.modules[__name__])
+    _start()
