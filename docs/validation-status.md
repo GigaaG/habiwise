@@ -21,6 +21,7 @@ repeating it.
 | Reconnect backoff and session-loss reconciliation in `collect-knmi` | Offline tests only |
 | Time integrity: fail-closed clock trust, transactional enforcement, scan-cursor holds ([guide](time-integrity.md)) | Offline tests with injected clocks and kernel readings, including a decision at every dispatch and a commit-time recheck. Awaiting independent targeted review. The Linux probe layout is tested and read-only checked on x86-64 only, not on ARM64 or a Raspberry Pi (#50) |
 | Group confirmation, credential protection at exception and output boundaries, one message limit | Offline tests only. Awaiting independent review |
+| [Morning Studio](morning-studio.md) prototype and its solar snapshot | Snapshot covered by offline tests. The prototype runs on simulated data and was checked by hand in Edge on Windows at 1920 × 1080; not on TV hardware, and the kiosk-mode command was not run |
 
 ## Not verified
 
