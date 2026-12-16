@@ -12,6 +12,8 @@ The guard blocks, in this process:
 * socket connections, connectionless sends and message sends (TCP, UDP, TLS,
   HTTP and MQTT clients all end here),
 * creation of new processes, because a child could be a program without a guard.
+  The one platform query the standard library may make with a process is resolved
+  before the guard starts (see `_warm_platform_cache`).
 
 Loopback pairs made by `socket.socketpair` stay available: Windows implements
 them with a temporary loopback connection.
@@ -84,10 +86,24 @@ def _allow_pair(operation: Callable[..., Any]) -> Callable[..., Any]:
     return pair
 
 
+def _warm_platform_cache() -> None:
+    """Resolve `platform.uname()` once, before any process can be refused.
+
+    `paho.mqtt.client` asks `platform.system()` when it is imported. Where the
+    Windows WMI query fails, the standard library falls back to starting `cmd`,
+    which the guard forbids: the import itself would then end in a violation. The
+    answer is cached, so later calls start nothing, and no process is ever allowed.
+    """
+    import platform
+
+    platform.uname()
+
+
 def install(*, block_processes: bool = True) -> None:
     """Install the guard in this process. Idempotent."""
     if getattr(socket, "_habiwise_isolated", False):
         return
+    _warm_platform_cache()
     socket._habiwise_isolated = True  # type: ignore[attr-defined]
     socket.socketpair = _allow_pair(socket.socketpair)
     for name in ("connect", "connect_ex", "sendto", "sendmsg", "sendmsg_afalg"):

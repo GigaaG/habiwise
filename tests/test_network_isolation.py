@@ -124,3 +124,38 @@ def test_an_exception_handler_cannot_catch_a_violation(tmp_path: Path) -> None:
 
     assert "SWALLOWED" not in result.stdout
     assert result.returncode != 0
+
+
+def test_a_host_whose_system_query_needs_a_process_still_imports_the_mqtt_client(
+    tmp_path: Path,
+) -> None:
+    """`paho.mqtt.client` asks `platform.system()` at import time.
+
+    On a Windows host where the WMI query fails, the standard library falls back to
+    starting `cmd`, which the guard rightly forbids. The guard therefore resolves
+    the platform once, before it blocks processes, and no process is ever allowed.
+    """
+    code = (
+        "import platform, subprocess\n"
+        "def failing_query(*args, **kwargs):\n"
+        "    raise OSError('the WMI query is unavailable on this host')\n"
+        "platform._wmi_query = failing_query\n"
+        "import paho.mqtt.client\n"
+        "try:\n"
+        "    subprocess.run(['cmd', '/c', 'ver'])\n"
+        "except BaseException as error:\n"
+        "    assert type(error).__name__ == 'NetworkIsolationViolation', error\n"
+        "else:\n"
+        "    raise SystemExit('a process was started')\n"
+    )
+    env = os.environ.copy()
+    env["HABIWISE_ISOLATION_LOG"] = str(tmp_path / "child.log")
+    child = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=env,
+    )
+
+    assert child.returncode == 0, child.stderr
