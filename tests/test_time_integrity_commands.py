@@ -639,9 +639,9 @@ def test_the_production_factory_follows_the_kernel_clock_state(
 
 
 def test_a_second_process_changing_the_archive_after_startup_is_seen(
-    clocks: Clocks, database: Path
+    clocks: Clocks, database: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Evidence is read inside each write, so another process's stamp is noticed."""
+    """The archive changes after this invocation started and before its write."""
     clocks.sync = SYNC
     assert admit(database) == 0
     poison = (
@@ -649,10 +649,146 @@ def test_a_second_process_changing_the_archive_after_startup_is_seen(
         'db.execute("UPDATE recovery_scopes SET scanned_at=?",(sys.argv[2],));'
         "db.commit()"
     )
-    subprocess.run(
-        [sys.executable, "-I", "-c", poison, str(database), stamp(T0 + DAYS_30)],
-        check=True,
-    )
-    before = snapshot(database)
+    original = ObservationArchive.plan_recovery
+    launched: list[bool] = []
+
+    def poisoned_then_planned(
+        self: ObservationArchive, *args: object, **kwargs: object
+    ) -> object:
+        if not launched:  # the guard exists and startup evidence was already read
+            launched.append(True)
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    poison,
+                    str(database),
+                    stamp(T0 + DAYS_30),
+                ],
+                check=True,
+            )
+        return original(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ObservationArchive, "plan_recovery", poisoned_then_planned)
+    clocks.run(600)
+    before_poison = snapshot(database)
     assert admit(database) == REFUSED
+    assert launched
+    after = snapshot(database)
+    assert (
+        after["recovery_scopes"] != before_poison["recovery_scopes"]
+    )  # only the poison
+    assert [
+        row
+        for table, rows in after.items()
+        if table != "recovery_scopes"
+        for row in rows
+    ] == [
+        row
+        for table, rows in before_poison.items()
+        if table != "recovery_scopes"
+        for row in rows
+    ]
+
+
+def test_planners_with_different_clocks_cannot_both_move_the_cursor(
+    clocks: Clocks, database: Path
+) -> None:
+    clocks.sync = SYNC
+    assert admit(database, "--since", stamp(T0 - timedelta(hours=1))) == 0
+    honest = cursor(database)
+    clocks.step(DAYS_30)  # a second process whose clock ran ahead, unproven
+    clocks.sync = SyncEvidence.UNKNOWN
+    assert admit(database) == REFUSED
+    assert cursor(database) == honest
+    clocks.step(-DAYS_30)
+    clocks.sync = SYNC
+    clocks.run(600)
+    assert admit(database) == 0
+    assert cursor(database) >= honest
+
+
+def test_the_remediation_path_keeps_every_recovery_obligation(
+    clocks: Clocks, database: Path
+) -> None:
+    """Refused runs keep pending work and cursors, and recovery needs no repair."""
+    clocks.sync = SYNC
+    assert admit(database, "--since", stamp(T0 - timedelta(hours=3))) == 0
+    archive = ObservationArchive(database)
+    pending = archive.pending_work(1000)
+    assert pending
+    before = snapshot(database)
+    clocks.step(DAYS_30)
+    clocks.sync = SyncEvidence.UNKNOWN
+    for arguments in (
+        ["recover-knmi", *SELECTION, "--admit", "--clear-unresolved"],
+        ["recover-knmi", *SELECTION, "--admit", "--sweep-hours", "24"],
+    ):
+        assert main(database, *arguments) == REFUSED
     assert snapshot(database) == before
+    clocks.step(-DAYS_30)
+    clocks.sync = SYNC
+    assert admit(database) == 0
+    assert {(item.id, item.valid_at) for item in archive.pending_work(1000)} >= {
+        (item.id, item.valid_at) for item in pending
+    }
+
+
+def test_a_backward_correction_protects_recorded_progress(
+    clocks: Clocks, database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clocks.sync = SYNC
+    clocks.run(3600)
+    assert admit(database) == 0
+    before = snapshot(database)
+    clocks.step(-timedelta(hours=1, minutes=30))  # synchronized, yet behind history
+    capsys.readouterr()
+    assert admit(database) == REFUSED
+    assert "earlier than times already in the archive" in capsys.readouterr().err
+    assert snapshot(database) == before
+    # Read-only inspection and previews stay available, with a warning.
+    assert main(database, "event-status") == 0
+    assert main(database, "recover-knmi", *SELECTION) == 0
+    assert "anomalous" in capsys.readouterr().err
+    assert snapshot(database) == before
+
+
+@pytest.mark.parametrize("command", ["refresh", "import"])
+def test_a_step_inside_the_first_fetch_of_a_loop_stores_nothing_and_exits_three(
+    clocks: Clocks,
+    database: Path,
+    providers: dict[str, Mock],
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+) -> None:
+    clocks.sync = SYNC
+    assert main(database, "init") == 0
+
+    fetched: list[str] = []
+
+    def respond(station_id: str, *args: object, **kwargs: object) -> object:
+        fetched.append(station_id)
+        clocks.step(DAYS_30)  # the jump happens inside the request
+        return edr_response(station_id)
+
+    if command == "refresh":
+        monkeypatch.setattr(knmi_edr, "fetch_observations", respond)
+        arguments = ["refresh-knmi", *SELECTION, "--execute"]
+    else:
+        monkeypatch.setattr(knmi_edr, "fetch_history", respond)
+        start = TICK - timedelta(hours=2)
+        arguments = [
+            "import-knmi",
+            *SELECTION,
+            *("--start", stamp(start), "--end", stamp(start + timedelta(hours=1))),
+            "--execute",
+        ]
+    before = snapshot(database)
+    assert main(database, *arguments) == REFUSED
+    after = snapshot(database)
+    for table in ("observations", "observation_retrievals", "stations"):
+        assert after[table] == before[table], table
+    assert fetched == ["A"], "exactly one request was made before the step"
+    changed = {table for table in after if after[table] != before[table]}
+    assert "refresh_sources" in changed, "the attempt stays recorded"

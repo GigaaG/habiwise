@@ -27,6 +27,10 @@ os.environ["HABIWISE_NETWORK_ISOLATION"] = "1"
 os.environ["PYTHONPATH"] = os.pathsep.join(
     filter(None, [str(HERE), os.environ.get("PYTHONPATH", "")])
 )
+# Set HABIWISE_ISOLATION_PROCESSES=0 to let a test suite start child processes.
+# Network access stays blocked here and in every Python child, which starts
+# isolated through sitecustomize.
+BLOCK_PROCESSES = os.environ.get("HABIWISE_ISOLATION_PROCESSES", "1") == "1"
 log = Path(tempfile.mkdtemp(prefix="habiwise-isolation-")) / "violations.log"
 os.environ["HABIWISE_ISOLATION_LOG"] = str(log)
 sys.path.insert(0, str(HERE))
@@ -59,8 +63,11 @@ def verify() -> None:
         _expect_blocked(
             "create_connection", lambda: socket.create_connection(("192.0.2.1", 1883))
         )
-        _expect_blocked("process", lambda: subprocess.run([sys.executable, "-c", "0"]))
-        _expect_blocked("os.system", lambda: os.system("echo x"))
+        if BLOCK_PROCESSES:
+            _expect_blocked(
+                "process", lambda: subprocess.run([sys.executable, "-c", "0"])
+            )
+            _expect_blocked("os.system", lambda: os.system("echo x"))
     finally:
         udp.close()
         tcp.close()
@@ -123,7 +130,7 @@ if __name__ == "__main__":
     import sitecustomize  # noqa: E402  (installs the guard: the flag is set)
 
     Violation = sitecustomize.NetworkIsolationViolation
-    sitecustomize.install()  # idempotent: also covers a module imported earlier
+    sitecustomize.install(block_processes=BLOCK_PROCESSES)  # idempotent
     precheck()
     verify()
     target, *rest = sys.argv[1:]

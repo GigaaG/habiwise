@@ -26,8 +26,10 @@
   exception and output boundary, with a broad handler that prints only the
   exception type (#65). A refused `process-knmi --expect-group` is mutation-free
   and skips housekeeping, and the Windows validation procedure was corrected and
-  tested (#68). The archive schema stays at version 1. Offline tests run under
-  verified network isolation; no provider, broker or time service was contacted.
+  tested (#68). The archive schema stays at version 1. The offline suite runs under
+  an in-process network guard and, in the validation run, inside a
+  self-verifying wrapper that also isolates Python child processes. No
+  provider, broker or time service was contacted.
   [Time integrity](docs/time-integrity.md) ·
   [Validation status](docs/validation-status.md)
 

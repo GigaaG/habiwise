@@ -706,7 +706,8 @@ function Invoke-ValidationRequest {
 }
 
 # 0. Clock check: offline and read-only. Continue only if the clock is trusted, or
-#    unverified and you attested to it above. Stop if it is anomalous.
+#    attested (you set $attestClock above). Stop if it is unverified without
+#    attestation, or anomalous.
 Invoke-Archive time-status
 
 # 1. Offline recovery and session previews: no file, no connection.

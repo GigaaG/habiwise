@@ -26,8 +26,10 @@ from habiwise.time_integrity import (
 COMMANDS = ("time-status",)
 # Read-only commands that report eligibility, freshness or coverage from the clock.
 _CLOCK_DEPENDENT_READS = ("event-status", "refresh-status")
-# Transactions that settle a provider request the command has already made.
-_IN_FLIGHT = ("finish_work", "fail_work", "finish_refresh", "release_source")
+# Transactions that store the outcome of a provider request already made. Settling
+# ones (fail_work, release_source) are authorized after a step, and run_cycle
+# reports a refused finish_work itself, so only these can reach this message.
+_IN_FLIGHT = ("finish_work", "finish_refresh")
 _IMPORT_FLIGHT = ("import_chunk", "ingest", "import_source_artifact")
 
 # One guard factory per process. Tests replace it with fake clocks and probes.

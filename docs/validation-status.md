@@ -46,6 +46,11 @@ reproductions are protected as follows:
   module under that guard and first proves that DNS, TCP, UDP, an MQTT-style
   connect and a child process are each refused, and that a child interpreter is
   isolated with dummy credentials, before any application code runs.
+- **Whole-suite runs.** `HABIWISE_ISOLATION_PROCESSES=0` lets the wrapper run a
+  test suite that starts Python children, which the tests need. Network access
+  stays blocked in the wrapper and in every Python child. PowerShell children
+  are not covered by `sitecustomize`; the PowerShell helper tests replace `uv`
+  with a fake function that prints fixtures.
 - **Scope of the guard.** It is a Python-level guard, not an operating-system
   firewall. It does not stop native extensions that open their own sockets.
   Do not run provider-capable code outside it.

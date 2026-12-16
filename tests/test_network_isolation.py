@@ -15,7 +15,9 @@ def test_the_test_process_holds_no_real_credential() -> None:
     assert all(not os.environ.get(name) for name in KEYS)
 
 
-def test_a_child_python_process_starts_isolated_with_dummy_credentials() -> None:
+def test_a_child_python_process_starts_isolated_with_dummy_credentials(
+    tmp_path: Path,
+) -> None:
     code = (
         "import os, socket, sys\n"
         "assert getattr(socket, '_habiwise_isolated', False), 'not isolated'\n"
@@ -33,8 +35,16 @@ def test_a_child_python_process_starts_isolated_with_dummy_credentials() -> None
     )
 
     # Use the interpreter directly: tests never start an unguarded program.
+    # The child provokes a violation on purpose, so it logs to its own file and
+    # never to the log of an enclosing wrapper run.
+    env = os.environ.copy()
+    env["HABIWISE_ISOLATION_LOG"] = str(tmp_path / "child.log")
     child = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, timeout=30
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=env,
     )
 
     assert child.returncode == 0, child.stderr
@@ -47,6 +57,7 @@ def run_isolated(
         (tmp_path / f"{name}.py").write_text(source, encoding="utf-8")
     env = os.environ.copy()
     env.pop("HABIWISE_NETWORK_ISOLATION")  # the wrapper installs its own guard
+    env["HABIWISE_ISOLATION_PROCESSES"] = "1"  # these runs test process blocking
     env["PYTHONPATH"] = os.pathsep.join([str(tmp_path), env.get("PYTHONPATH", "")])
     return subprocess.run(
         [sys.executable, str(ISOLATION / "run_isolated.py"), *argv],

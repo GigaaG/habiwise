@@ -647,6 +647,45 @@ def test_sibling_commands_in_other_threads_cannot_authorize_each_other(
     assert sorted(outcomes) == ["allowed", "refused"]
 
 
+def test_the_archive_layer_alone_follows_a_forward_jump_into_the_future(
+    database: Path,
+) -> None:
+    """Library use without a guard is unprotected. The boundary exists for this reason."""
+    archive = ObservationArchive(database)
+    archive.initialize()
+    (recovery_scope,) = knmi_refresh.scopes(["A"], ["ta"])
+    since = T0 - timedelta(days=2)
+    archive.plan_recovery(
+        [recovery_scope], T0, RECOVERY, EVENTS, session=SOURCE, since=since, admit=True
+    )
+    honest = cursor(database)
+    assert honest <= T0
+    jumped = T0 + 30 * DAY
+    assert time_integrity.current() is None  # no guard is installed here
+    plan = archive.plan_recovery([recovery_scope], jumped, RECOVERY, EVENTS, admit=True)
+    (result,) = plan.scopes
+    assert cursor(database) > T0 + timedelta(days=5), "the cursor ran into the future"
+    assert result.unresolved is not None, "valid ticks were declared unresolved"
+    assert result.new > 0, "work was admitted for ticks that had not happened"
+    # A later correction cannot undo it: the cursor stays ahead of real time.
+    archive.plan_recovery(
+        [recovery_scope], T0 + timedelta(hours=1), RECOVERY, EVENTS, admit=True
+    )
+    assert cursor(database) > T0 + timedelta(days=5)
+    # Nothing is silently lost: every tick between the honest cursor and the
+    # advanced one has admitted work or lies in the reported unresolved range.
+    with closing(sqlite3.connect(database)) as db:
+        worked = {
+            datetime.fromisoformat(row[0])
+            for row in db.execute("SELECT valid_at FROM notification_work")
+        }
+    low, high = result.unresolved
+    tick = honest
+    while tick < cursor(database):
+        assert tick in worked or low <= tick < high, tick
+        tick += STEP
+
+
 # --- Loops: every request and every import asks again ----------------------------------------
 
 

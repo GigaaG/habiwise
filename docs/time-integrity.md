@@ -426,6 +426,12 @@ historical import, and clear the marker only afterwards with `--clear-unresolved
 in a separate run. Nothing is deleted, rewound automatically or overwritten, and
 coverage is never declared complete.
 
+The repair rewinds to the start of the scope's coverage, not to the last
+trustworthy position. A scope that was scanned correctly for longer than the
+recovery horizon before it was poisoned therefore gets a conservatively large
+unresolved range. That is safe, since nothing is claimed as covered and the
+range is imported or cleared deliberately, but it can be larger than necessary.
+
 The repair needs positive evidence: a trusted clock, or a synchronized clock that
 only recorded history contradicts. Attestation is not accepted. It is refused
 with a step, a provider contradiction or an implausible date.
@@ -498,7 +504,9 @@ boundary refusals, in-flight handling, exit statuses, retention, scan-cursor
 holds and repair, concurrency and the production guard factory are covered by
 offline tests: `tests/test_time_integrity.py`,
 `tests/test_time_integrity_transactions.py`,
-`tests/test_time_integrity_commands.py` and a PUBACK case in
+`tests/test_time_integrity_commands.py` (including a second process that changes
+the archive after this invocation started, and a step inside the first fetch of
+`refresh-knmi` and `import-knmi`) and a PUBACK case in
 `tests/test_knmi_notifications.py`. The suite passes on the Windows development
 machine. That establishes the logic, not Raspberry Pi reliability.
 
