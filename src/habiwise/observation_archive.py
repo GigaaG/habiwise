@@ -1981,10 +1981,20 @@ _HAPPENED_AT: tuple[tuple[tuple[str, ...], str], ...] = (
                WHERE r.station_key = s.id) AS m FROM stations AS s)""",
     ),
 )
-# Times a provider named, which no local clock produced.
+# Times a provider named, which no local clock produced. A provider event names
+# its validity time. A work row's validity time is provider evidence only when the
+# row came from a provider event: published or corrected, or linked to an event
+# that is still retained. A recovery or reconciliation row is a tick Habiwise
+# generated itself from its own clock, so a clock that ran ahead made rows whose
+# validity times are not provider claims and must not outvote the clock.
+# (A row that came from an event whose identity was pruned and that recovery has
+# since reactivated no longer shows that origin: its provider evidence is then
+# older than the retention period, and this is the documented limit.)
 _PROVIDER_TIMES = (
     "SELECT MAX(valid_at) FROM notification_events",
-    "SELECT MAX(valid_at) FROM notification_work",
+    """SELECT MAX(valid_at) FROM notification_work AS w
+       WHERE w.motivation IN ('publication', 'correction')
+          OR EXISTS (SELECT 1 FROM notification_event_work AS l WHERE l.work_id = w.id)""",
 )
 # Read once at startup and for time-status, not in every write transaction:
 # observation_retrievals has no index that leads with the availability time, so
@@ -2318,6 +2328,7 @@ def _plan_scope(
         "SELECT * FROM recovery_scopes WHERE source = ? AND station_id = ? AND parameters = ?",
         key,
     ).fetchone()
+    restamped = 0
     unresolved: tuple[datetime, datetime] | None = None
     sweep: tuple[datetime, datetime] | None = None
     if row is None:
@@ -2363,6 +2374,7 @@ def _plan_scope(
         coverage = min(coverage, end)
         cursor = coverage
         clear_unresolved = False  # one explicit decision at a time
+        restamped = _restamp_future_work(db, key, now)
     cursor_before = cursor
     if clear_unresolved:
         unresolved = None
@@ -2530,7 +2542,47 @@ def _plan_scope(
         unresolved,
         tuple(ranges(missing, policy.step)[:_MAX_RANGES]),
         next_revisit,
+        restamped=restamped,
     )
+
+
+def _restamp_future_work(
+    db: sqlite3.Connection, key: tuple[str, str, str], now: datetime
+) -> int:
+    """Return poisoned recovery placeholders to honest planning times.
+
+    A clock that ran ahead leaves pending recovery rows whose creation, waiting
+    and due times lie in the future. Those times are local planning stamps, not
+    provider evidence, yet they hold recorded history ahead of the real clock
+    and defer the rows until the stamp is reached. Only rows that carry no
+    history are touched: pending, never claimed, never attempted and not
+    derived from a provider event. Their identity (the tick), generation and
+    motivation stay, so deduplication and revisit rules are unchanged, and a
+    row for a tick that is not yet due still waits for that tick. Nothing is
+    deleted, and rows with any attempt or provider link are left as they are.
+    """
+    limit, stamp = _timestamp(now + FUTURE_MARGIN), _timestamp(now)
+    return db.execute(
+        """
+        UPDATE notification_work SET created_at = MIN(created_at, :now),
+            pending_since = MIN(pending_since, :now), due_at = MIN(due_at, :now)
+        WHERE source = :source AND station_id = :station AND parameters = :parameters
+            AND state = 'pending' AND attempts = 0 AND claimed_at IS NULL
+            AND motivation IN ('recovery', 'reconciliation')
+            AND (created_at > :limit OR pending_since > :limit OR due_at > :limit)
+            AND NOT EXISTS (
+                SELECT 1 FROM notification_event_work AS l
+                WHERE l.work_id = notification_work.id
+            )
+        """,
+        {
+            "now": stamp,
+            "limit": limit,
+            "source": key[0],
+            "station": key[1],
+            "parameters": key[2],
+        },
+    ).rowcount
 
 
 def _revisit(

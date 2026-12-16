@@ -177,6 +177,12 @@ def _print_scope(scope: ScopeRecovery) -> None:
             " Inspect with time-status. Explicit repair: recover-knmi --admit"
             " --repair-future-cursor."
         )
+    if scope.restamped:
+        print(
+            f"  Repaired the scan pointer. Restamped {scope.restamped} pending"
+            " recovery rows whose planning times lay ahead of the clock. No row,"
+            " tick or observation was removed, and no provider evidence changed."
+        )
     if scope.unresolved is not None:
         low, high = scope.unresolved
         print(
