@@ -23,6 +23,7 @@ from habiwise.zonneplan_api import (
     DEFAULT_OPENER,
     PROVIDER_TIMEZONE,
     Opener,
+    RateLimited,
     TokenStore,
     ZonneplanClient,
     ZonneplanError,
@@ -36,7 +37,9 @@ from habiwise.zonneplan_cache import (
     State,
     StateError,
     StateFile,
+    check_cooldown,
     is_due,
+    record_rate_limit,
     refresh,
     state_file_path,
 )
@@ -306,6 +309,8 @@ def _show(file: StateFile, now: datetime) -> int:
     selection = state.selection
     if selection is None:
         print("No Zonneplan snapshot yet. Run `login`, then `refresh --section all`.")
+        if state.blocked_until is not None and now < state.blocked_until:
+            print(f"Zonneplan asked for a pause until {_clock(state.blocked_until)}.")
         return 1
     lines = [
         f"Zonneplan energy snapshot from the local cache, {_clock(now)} "
@@ -329,6 +334,13 @@ def _show(file: StateFile, now: datetime) -> int:
         )
     print("\n".join(lines))
     return 0
+
+
+def _remember_pause(file: StateFile, error: RateLimited, now: datetime) -> None:
+    try:
+        record_rate_limit(file, error, now)
+    except (StateError, local_credentials.CredentialFileError) as problem:
+        print(f"The pause could not be recorded: {problem}", file=sys.stderr)
 
 
 # -- entry point --------------------------------------------------------------
@@ -375,6 +387,9 @@ def _main(
     try:
         if args.command == "show":
             return _show(file, now())
+        # Every network command honors a pause that Zonneplan asked for, before
+        # it prompts, writes or sends anything.
+        check_cooldown(file, now())
         credentials = local_credentials.credentials_file()
         client = ZonneplanClient(
             TokenStore(credentials),
@@ -399,6 +414,10 @@ def _main(
     except ClockError as error:
         report_error(error)
         return REFUSED
+    except RateLimited as error:
+        report_error(error)
+        _remember_pause(file, error, now())
+        return 1
     except (
         ZonneplanError,
         NotSelected,

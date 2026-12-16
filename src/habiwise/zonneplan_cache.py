@@ -61,7 +61,6 @@ TARIFF_MIN_GAP = timedelta(minutes=15)  # between fetches that find nothing curr
 TOMORROW_RETRY = timedelta(hours=1)  # between searches for tomorrow's prices
 TOMORROW_FROM_HOUR = 13  # local; day-ahead prices are published around this time
 DEFAULT_COOLDOWN = timedelta(minutes=15)  # without a usable Retry-After
-MAX_COOLDOWN = timedelta(hours=24)
 _CLOCK_TOLERANCE = timedelta(minutes=5)
 
 
@@ -363,11 +362,31 @@ def _connection(selection: Selection, name: str) -> str | None:
 
 
 def _cooldown(error: RateLimited, now: datetime) -> datetime:
+    """When requests may resume: the provider's Retry-After in full, else a default.
+
+    A missing, malformed, zero or past Retry-After is not a usable instruction,
+    so it gets the conservative default instead of no pause at all.
+    """
     wait = error.retry_delay
-    until = (
-        now + wait if isinstance(wait, timedelta) else wait or now + DEFAULT_COOLDOWN
-    )
-    return min(max(until, now), now + MAX_COOLDOWN)
+    try:
+        until = now + wait if isinstance(wait, timedelta) else wait
+    except OverflowError:
+        until = None
+    return until if until is not None and until > now else now + DEFAULT_COOLDOWN
+
+
+def check_cooldown(file: StateFile, now: datetime) -> None:
+    """Refuse before any network use while Zonneplan has asked for a pause."""
+    until = file.load().blocked_until
+    if until is not None and now < until:
+        raise CoolingDown(until)
+
+
+def record_rate_limit(file: StateFile, error: RateLimited, now: datetime) -> None:
+    """Persist the pause that an HTTP 429 asked for, whichever command met it."""
+    state = file.load()
+    state.blocked_until = _cooldown(error, now)
+    file.save(state)
 
 
 def refresh(

@@ -376,6 +376,40 @@ def _quarter(start: str, end: str, **extra: object) -> dict[str, object]:
     }
 
 
+def _window_with(totals: dict[str, object], sum_: dict[str, object]) -> object:
+    group = {
+        "type": "hours",
+        "date": "2026-12-15T23:00:00.000000Z",
+        "totals": totals,
+        "total": totals["d"],
+        "meta": sum_,
+    }
+    return {"measurement_groups": [group]}
+
+
+@pytest.mark.parametrize(
+    ("totals", "meta", "shown"),
+    [
+        ({"d": 0, "p": 0}, {"energy_delivered_sum": None}, False),  # pending
+        ({"d": 0, "p": None}, {"energy_delivered_sum": None}, False),
+        ({"d": 120, "p": 0}, {"energy_delivered_sum": None}, True),  # real usage
+        ({"d": 0, "p": 0}, {"energy_delivered_sum": 0}, True),  # measured zero
+        ({"d": 0, "p": 0}, {}, True),  # no statement about the sum
+    ],
+)
+def test_zero_totals_the_provider_marks_as_missing_are_not_measured_zero(
+    totals: dict[str, object], meta: dict[str, object], shown: bool
+) -> None:
+    window = _window_with(totals, meta)
+    for parse in (zonneplan_api.parse_electricity, zonneplan_api.parse_gas):
+        kinds = {
+            reading.quantity
+            for reading in parse(window)
+            if reading.unit in (Unit.KILOWATT_HOUR, Unit.CUBIC_METER)
+        }
+        assert bool(kinds) is shown
+
+
 def test_missing_prices_and_scores_are_omitted_not_zeroed() -> None:
     chart = zonneplan_api.parse_electricity_prices(
         _prices(

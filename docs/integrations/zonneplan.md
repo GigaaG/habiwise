@@ -45,8 +45,8 @@ identifiers are kept, in the private cache file.
 | Section | Endpoint | Provides |
 | --- | --- | --- |
 | `summary` (meter) | `GET /connections/{id}/summary` | Net power in W with its measurement time (`usage.value`, `usage.measured_at`). Without a measurement time the value is unavailable, not 0 W. |
-| `electricity` (meter) | `GET /connections/{id}/electricity-delivered` | Imported and exported kWh and the cost of imported energy (EUR, incl. and excl. tax) per window. |
-| `gas` | `GET /connections/{id}/gas` | Gas in m³ and its cost per window. |
+| `electricity` (meter) | `GET /connections/{id}/electricity-delivered` | Imported and exported kWh and the cost of imported energy (EUR, incl. and excl. tax) per window. A window whose zero totals come with an explicit `energy_delivered_sum: null` has no measurement yet and is shown as unavailable, not as 0 kWh. A non-zero total, or a zero beside a present sum, is shown. |
+| `gas` | `GET /connections/{id}/gas` | Gas in m³ and its cost per window, with the same rule for a window that is still pending. |
 | `electricity_tariffs` (prices) | `GET /api/connections/{id}/consumer-prices/charts/electricity-quarter-hourly` | 15-minute prices in EUR/kWh, incl. and excl. tax, and the sustainability score per interval. |
 | `gas_tariff` (prices) | `GET /api/connections/{id}/consumer-prices/charts/gas-daily` | Daily price in EUR/m³, incl. and excl. tax. |
 
@@ -95,8 +95,15 @@ request. A refresh fetches only the sections you ask for, and only when due:
 Quarter-hour prices are used; the hourly price endpoint is not requested.
 There is no automatic retry. A failure, a rejected login or a rate limit stops
 the run and keeps the last successful snapshot, which `show` labels stale when
-it has aged. On HTTP 429, Habiwise records `Retry-After` (15 minutes if absent,
-at most 24 hours) and makes no request until then.
+it has aged.
+
+On HTTP 429 from any command (`login`, `select` or `refresh`), Habiwise stores a
+pause in the cache. Until it ends, `login`, `select` and `refresh` make no
+request, prompt for nothing and change no credential. They exit with status 1
+and name the time the pause ends. `show` reads only the cache, so it keeps
+working and reports the pause. A valid `Retry-After` (seconds or an HTTP date in
+the future) is honored in full, however long. A missing, malformed, zero or past
+value gets a conservative 15-minute pause.
 
 ## Files
 

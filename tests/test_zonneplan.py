@@ -314,6 +314,24 @@ def test_show_labels_old_data_stale_and_missing_data_unavailable(ready: Home) ->
     assert " 0 W" not in out
 
 
+def test_a_pending_meter_window_is_shown_unavailable_not_as_zero(ready: Home) -> None:
+    pending = {
+        "measurement_groups": [
+            {
+                "type": "hours",
+                "date": "2026-12-15T23:00:00.000000Z",
+                "totals": {"d": 0, "p": 0},
+                "meta": {"energy_delivered_sum": None},
+            }
+        ]
+    }
+    opener = provider().on("GET", P1_ELECTRICITY, data(pending))
+    ready.run("refresh", "--section", "meter", opener=opener)
+    _, out, _ = ready.run("show")
+    assert "unavailable: Zonneplan returned no values" in out
+    assert "0.000 kWh" not in out and "0 kWh" not in out
+
+
 def test_show_before_any_selection_explains_what_to_do(home: Home) -> None:
     code, out, _ = home.run("show")
     assert code == 1 and "login" in out
@@ -352,11 +370,87 @@ def test_rate_limit_pauses_all_requests_until_retry_after(ready: Home) -> None:
     assert resumed.paths == [SUMMARY, P1_ELECTRICITY]
 
 
-def test_a_rate_limit_without_retry_after_waits_a_bounded_default(ready: Home) -> None:
-    limited = provider().on("GET", SUMMARY, Reply(429))
+@pytest.mark.parametrize(
+    ("header", "wait"),
+    [
+        ("172800", timedelta(days=2)),  # a long provider instruction is honored
+        (None, zonneplan_cache.DEFAULT_COOLDOWN),
+        ("soon", zonneplan_cache.DEFAULT_COOLDOWN),
+        ("0", zonneplan_cache.DEFAULT_COOLDOWN),
+        ("-5", zonneplan_cache.DEFAULT_COOLDOWN),
+        ("9" * 30, zonneplan_cache.DEFAULT_COOLDOWN),
+    ],
+)
+def test_retry_after_is_honored_in_full_else_a_conservative_default_applies(
+    ready: Home, header: str | None, wait: timedelta
+) -> None:
+    reply = Reply(429, None, {} if header is None else {"Retry-After": header})
+    limited = provider().on("GET", SUMMARY, reply)
     ready.run("refresh", "--section", "meter", opener=limited)
     state = zonneplan_cache.StateFile(ready.cache).load()
-    assert state.blocked_until == NOW + zonneplan_cache.DEFAULT_COOLDOWN
+    assert state.blocked_until == NOW + wait
+
+
+COMMANDS = [
+    ("login", "--installation-name", "Habiwise test"),
+    ("select",),
+    ("refresh", "--section", "all"),
+]
+
+
+@pytest.mark.parametrize("command", COMMANDS, ids=lambda command: command[0])
+def test_every_network_command_waits_out_a_rate_limit_pause(
+    ready: Home, monkeypatch: pytest.MonkeyPatch, command: tuple[str, ...]
+) -> None:
+    ready.run("refresh", "--section", "meter", opener=provider())
+    limited = provider().on("GET", SUMMARY, Reply(429, None, {"Retry-After": "600"}))
+    ready.run(
+        "refresh", "--section", "meter", opener=limited, at=NOW + timedelta(minutes=6)
+    )
+
+    def forbidden() -> str:
+        raise AssertionError("prompted during a pause")
+
+    monkeypatch.setattr(zonneplan, "_prompt_email", forbidden)
+    monkeypatch.setattr(zonneplan, "_prompt_otp", forbidden)
+    credentials = ready.credentials.read_bytes()
+    opener = login_routes(provider())
+    code, _, err = ready.run(*command, opener=opener, at=NOW + timedelta(minutes=8))
+    assert code == 1 and "No request was made" in err and opener.calls == []
+    assert ready.credentials.read_bytes() == credentials
+    code, out, _ = ready.run("show", at=NOW + timedelta(minutes=8))
+    assert code == 0 and "662 W" in out  # the cache stays readable
+
+
+@pytest.mark.parametrize(
+    ("command", "limited_path"),
+    [
+        (
+            ("login", "--installation-name", "Habiwise test"),
+            "/oauth/authorize-challenge",
+        ),
+        (("select",), ACCOUNTS[1]),
+    ],
+    ids=["login", "select"],
+)
+def test_a_rate_limit_met_by_login_or_select_is_persisted(
+    home: Home, command: tuple[str, ...], limited_path: str
+) -> None:
+    home.sign_in()
+    opener = provider().on(
+        "POST", limited_path, Reply(429, None, {"Retry-After": "7200"})
+    )
+    opener.on("GET", limited_path, Reply(429, None, {"Retry-After": "7200"}))
+    code, _, err = home.run(*command, opener=opener)
+    assert code == 1 and "rate limit" in err
+    state = zonneplan_cache.StateFile(home.cache).load()
+    assert state.blocked_until == NOW + timedelta(hours=2)
+    again = provider()
+    code, _, err = home.run(
+        "refresh", "--section", "all", opener=again, at=NOW + timedelta(hours=1)
+    )
+    assert code == 1 and "No request was made" in err and again.calls == []
+    assert home.run("select", opener=again, at=NOW + timedelta(hours=2))[0] == 0
 
 
 def test_a_transient_failure_stops_and_keeps_the_last_snapshot(ready: Home) -> None:

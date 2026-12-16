@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Complete the Zonneplan fair-use handling (Task 024A, additional work on #76).
+  A persisted HTTP 429 pause now stops `login`, `select` and `refresh` before any
+  prompt or request, while the cache-only `show` stays available. A 429 met by
+  `login` or `select` is persisted like one met by `refresh`. A valid
+  `Retry-After` is honored in full instead of being capped at 24 hours; a missing
+  or invalid value keeps the 15-minute fallback. A window with zero totals and an
+  explicit null `energy_delivered_sum` is reported unavailable rather than as a
+  measured zero. Offline tests only. See the
+  [Zonneplan guide](docs/integrations/zonneplan.md#fair-use-and-caching).
 - Add the Zonneplan energy integration and portable local credentials (Task 024,
   #75, #76; part of #6). `python -m habiwise.zonneplan` logs in with the App
   API's OAuth authorization-code flow with PKCE and an emailed one-time code,

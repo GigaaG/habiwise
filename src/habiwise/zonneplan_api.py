@@ -495,6 +495,22 @@ def _costs(
     return readings
 
 
+def _pending(
+    group: dict[str, Any], totals: list[tuple[Quantity, Unit, object]]
+) -> bool:
+    """True when the provider says the window has no measurement yet.
+
+    A window that is still waiting for its meter data reports zero totals next to
+    an explicit `energy_delivered_sum: null`. That zero is a placeholder, not a
+    measurement, so it must not be presented as measured. A non-zero total, or
+    a window whose sum is present, is taken at its word.
+    """
+    meta = group.get("meta")
+    if not isinstance(meta, dict) or meta.get("energy_delivered_sum", 0) is not None:
+        return False
+    return all(_number(raw) in (None, 0) for _, _, raw in totals)
+
+
 def _period_readings(
     group: dict[str, Any],
     start: datetime,
@@ -503,6 +519,8 @@ def _period_readings(
     cost: Quantity,
 ) -> list[EnergyReading]:
     readings = []
+    if _pending(group, totals):
+        totals = []
     for quantity, unit, raw in totals:
         amount = _number(raw)
         if amount is not None and amount >= 0:  # a negative total is not credible
