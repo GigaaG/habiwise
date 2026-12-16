@@ -453,14 +453,21 @@ class CycleResult:
     outcomes: tuple[WorkOutcome, ...]
     stopped: ClaimResult | None
     pruned: int
-    # Dispatched requests whose response could not be stored, or whose failure
-    # could not be accounted, because the clock stopped being trustworthy first.
-    # Their reservations stay until they expire.
+    # Provider responses that arrived (of any HTTP status) but whose result or
+    # failure could not be recorded because the clock stopped being trustworthy
+    # first. A transport attempt that ended without a response, such as a timeout,
+    # is a dispatched request but never an unrecorded response. Their
+    # reservations stay until they expire.
     unrecorded: int = 0
     # Reservations committed whose dispatch was refused because the clock lost
     # trust in between. No provider request was made. The reservation and the
     # provider gate hold stay until they expire; nothing is released early.
     undispatched: int = 0
+    # The refusal that stopped retention after the acquisition work committed.
+    # Set only when retention was permitted and the clock then lost trust before
+    # the retention transaction committed (it rolled back). A retention skipped
+    # by policy, such as under an attested clock, is not a refusal.
+    retention_refusal: time_integrity.ClockRefused | None = None
 
 
 def run_cycle(
@@ -539,15 +546,19 @@ def run_cycle(
             break
         dispatched += 1  # counted before the call: an interrupted call was made
         started = time_integrity.transports()
+        answered = time_integrity.responses()
         try:
             acquisition = acquire(claim)
         except time_integrity.DispatchRefused:
-            # The transport layer refused before it started any network work.
+            # The transport layer refused a later attempt of this acquisition.
             if time_integrity.transports() == started:
+                # It refused before starting any network work: no request.
                 dispatched -= 1
                 undispatched += 1
-            else:
-                unrecorded += 1
+            elif time_integrity.responses() > answered:
+                unrecorded += 1  # an earlier attempt was answered, then dropped
+            # else: earlier attempts ended without a response (a timeout, say).
+            # That is a request made and counted, and nothing to leave unrecorded.
             stopped = ClaimResult("clock-untrusted")
             break
         except AcquisitionFailure as failure:
@@ -556,7 +567,8 @@ def run_cycle(
                     store.fail_work(claim, clock(), policy, gate_policy, failure)
                 )
             except time_integrity.ClockRefused:
-                unrecorded += 1
+                if time_integrity.responses() > answered:
+                    unrecorded += 1  # an error response whose hold was not stored
                 stopped = ClaimResult("clock-untrusted")
                 break
             continue
@@ -577,13 +589,24 @@ def run_cycle(
         # leaves no outcome, but the request was made.
         return CycleResult(dispatched, (), stopped, 0, unrecorded, undispatched)
     pruned = 0
+    retention_refusal: time_integrity.ClockRefused | None = None
     if may_prune():
         try:
             pruned = store.prune_notifications(clock(), policy)
-        except time_integrity.ClockRefused:
-            pass  # retention waits for a trusted clock; nothing was deleted
+        except time_integrity.ClockRefused as refusal:
+            # The clock lost the trust that permitted retention while the
+            # transaction ran, so it rolled back and nothing was deleted. The
+            # acquisition above stays committed and counted; the caller reports
+            # the refusal instead of ending quietly with success.
+            retention_refusal = refusal
     return CycleResult(
-        dispatched, tuple(outcomes), stopped, pruned, unrecorded, undispatched
+        dispatched,
+        tuple(outcomes),
+        stopped,
+        pruned,
+        unrecorded,
+        undispatched,
+        retention_refusal,
     )
 
 

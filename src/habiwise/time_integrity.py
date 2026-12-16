@@ -282,6 +282,7 @@ class TimeGuard:
         self._latched: Assessment | None = None
         self._owned: set[tuple[object, ...]] = set()
         self._transports = 0
+        self._responses = 0
         # The anchor is taken once and never replaced during this invocation.
         self._anchor_wall = wall()
         self._anchor_mono = monotonic()
@@ -385,6 +386,20 @@ class TimeGuard:
         """Provider requests and connections initiated through the transport layer."""
         return self._transports
 
+    @property
+    def responses(self) -> int:
+        """Provider responses received through the transport layer."""
+        return self._responses
+
+    def note_response(self) -> None:
+        """Record that a provider response arrived, of any HTTP status.
+
+        A transport attempt alone proves nothing arrived: a timeout, a refused
+        connection or a reset ends an attempt with no response. Only a response
+        can be left unrecorded, so only this counter feeds that report.
+        """
+        self._responses += 1
+
     def own(self, token: tuple[object, ...]) -> None:
         """Record that this invocation committed the reservation, claim or hold `token`."""
         self._owned.add(token)
@@ -440,6 +455,19 @@ def transports() -> int:
     """Requests and connections initiated so far through the transport layer."""
     guard = _active.get()
     return guard.transports if guard is not None else 0
+
+
+def responses() -> int:
+    """Provider responses received by the active guard so far (0 without one)."""
+    guard = _active.get()
+    return guard.responses if guard is not None else 0
+
+
+def note_response() -> None:
+    """Record that a provider response arrived (no effect without a guard)."""
+    guard = _active.get()
+    if guard is not None:
+        guard.note_response()
 
 
 def own(token: tuple[object, ...]) -> None:
@@ -601,4 +629,6 @@ __all__ = [
     "own",
     "permits",
     "transports",
+    "responses",
+    "note_response",
 ]

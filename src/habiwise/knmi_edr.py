@@ -183,6 +183,7 @@ def _request(path: str, accept: str) -> tuple[dict[str, object], datetime]:
     time_integrity.check_dispatch(Operation.ACQUIRE, "knmi-edr", transport=True)
     try:
         with _OPENER.open(request, timeout=_TIMEOUT) as response:
+            time_integrity.note_response()  # a response arrived, whatever it holds
             partial = getattr(response, "status", 200) == 206
             headers = getattr(response, "headers", None)
             length = headers.get("Content-Length") if headers is not None else None
@@ -190,6 +191,7 @@ def _request(path: str, accept: str) -> tuple[dict[str, object], datetime]:
                 partial = True
             body = response.read(_MAX_BYTES + 1)
     except HTTPError as error:
+        time_integrity.note_response()  # an error status is still a response
         error.close()
         header = error.headers.get("Retry-After") if error.headers is not None else None
         retry = retry_after(header)

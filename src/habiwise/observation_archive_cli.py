@@ -434,6 +434,7 @@ def _import_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
                 ),
                 flush=True,
             )
+            started = time_integrity.transports()
             try:
                 # The reservation above is no authority to dispatch now.
                 time_integrity.check_dispatch(Operation.ACQUIRE, "import_dispatch")
@@ -444,8 +445,10 @@ def _import_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
                     parameters=chunk.parameters,
                 )
             except time_integrity.DispatchRefused:
-                # Nothing was requested: the claim stays held, never released early.
-                attempted -= 1
+                # The claim stays held, never released early. It counts as a
+                # request unless the refusal came before any transport work.
+                if time_integrity.transports() == started:
+                    attempted -= 1
                 raise
             except knmi_edr.KnmiConfigurationError:
                 attempted -= 1

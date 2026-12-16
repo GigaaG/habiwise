@@ -326,7 +326,9 @@ def test_a_refusal_after_the_transport_started_is_counted_not_forgotten(
         raise AssertionError("unreachable")
 
     result = cycle(FakeStore(claim), clocks, second_request_refused)
-    assert (result.requests, result.unrecorded, result.undispatched) == (1, 1, 0)
+    # The first attempt is a request made and counted. No response arrived, so
+    # there is nothing to leave unrecorded (see test_time_integrity_accounting).
+    assert (result.requests, result.unrecorded, result.undispatched) == (1, 0, 0)
 
 
 def test_a_provider_failure_without_an_outcome_object_is_still_a_request(
@@ -343,7 +345,8 @@ def test_a_provider_failure_without_an_outcome_object_is_still_a_request(
         raise AcquisitionFailure("timeout", source_wide=True)
 
     result = cycle(store, clocks, timeout)
-    assert (result.requests, result.unrecorded, result.undispatched) == (1, 1, 0)
+    # Still a request. A timeout delivers no response, so none is unrecorded.
+    assert (result.requests, result.unrecorded, result.undispatched) == (1, 0, 0)
 
 
 # --- The other dispatching commands -------------------------------------------------------------

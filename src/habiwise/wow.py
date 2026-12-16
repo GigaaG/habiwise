@@ -82,8 +82,10 @@ def _request() -> tuple[object, datetime]:
     time_integrity.check_dispatch(Operation.ACQUIRE, "wow", transport=True)
     try:
         with _OPENER.open(request, timeout=_TIMEOUT) as response:
+            time_integrity.note_response()  # a response arrived, whatever it holds
             body = response.read(_MAX_BYTES + 1)
     except HTTPError as error:
+        time_integrity.note_response()  # an error status is still a response
         error.close()
         if error.code == 429:
             message = "WOW's rate limit was reached." + retry_after(

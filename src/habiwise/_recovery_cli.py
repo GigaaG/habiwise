@@ -471,6 +471,8 @@ def _collect(args: argparse.Namespace, archive: ObservationArchive) -> int:
         print("Provider requests 0  Acquisition skipped. Use --execute to acquire.")
     print_recovery_progress(archive)
     _print_counts(archive, _utc_now())
+    if args.execute and acquisition.retention_refusal is not None:
+        raise acquisition.retention_refusal  # see process-knmi: exit status 3
     if args.execute and (
         acquisition.stopped is not None
         and acquisition.stopped.decision == "clock-untrusted"

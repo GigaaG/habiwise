@@ -200,6 +200,11 @@ class Acquisition:
     stopped: ClaimResult | None
     waited: float
 
+    @property
+    def retention_refusal(self) -> time_integrity.ClockRefused | None:
+        """The clock refusal that stopped retention after committed acquisition."""
+        return self.cycles[-1].retention_refusal if self.cycles else None
+
 
 def acquire_within_budget(
     store: WorkStore,
@@ -240,6 +245,8 @@ def acquire_within_budget(
         cycles.append(cycle)
         requests += cycle.requests
         stopped = cycle.stopped
+        if cycle.retention_refusal is not None:
+            break  # the clock lost trust: no further cycle starts
         if stopped is None or stopped.decision != "idle" or stopped.next_due is None:
             break
         wait = (stopped.next_due - clock()).total_seconds()

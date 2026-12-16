@@ -305,6 +305,10 @@ def _process(args: argparse.Namespace, archive: ObservationArchive) -> int:
     else:
         print("Retention skipped: pruning needs a trusted clock. Nothing was deleted.")
     _print_counts(archive, _utc_now())
+    if result.retention_refusal is not None:
+        # Acquisition committed and stays counted, but the run did not finish
+        # safely: report the refusal and exit with the clock status.
+        raise result.retention_refusal
     if result.stopped is not None and result.stopped.decision == "clock-untrusted":
         return REFUSED
     refused = result.stopped is not None and result.stopped.decision in (
