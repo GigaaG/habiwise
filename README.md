@@ -67,7 +67,7 @@ Your home's location already shapes today's calculations.
 briefing could look on a TV, using simulated data. [Product vision](docs/vision.md)
 
 <p align="center">
-  <img src="docs/assets/morning-studio/mobility-traffic.jpg" alt="Morning Studio prototype with simulated data: an A9 incident adds 49 minutes, so the advice is to work from home first and leave at 09:15." width="720">
+  <img src="docs/assets/morning-studio/mobility-traffic.jpg" alt="Morning Studio prototype with simulated data: a simplified route map with Dutch road shields shows an A9 incident adding 49 minutes and two alternative routes; the advice is to work from home first and leave at 09:15." width="720">
   <br><sub>Morning Studio prototype, simulated scenario</sub>
 </p>
 

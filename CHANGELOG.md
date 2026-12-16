@@ -14,6 +14,21 @@
   [Morning Studio](docs/morning-studio.md) ·
   [Design specification](docs/morning-studio-design.md)
 
+- Refine the Morning Studio design after review (Task 025, PR #79). Urgent advice
+  stays visible while other relevant advice and the news lead story rotate.
+  Certainty badges are gone from cards; the wording and the explanation sheet
+  carry it. Sunrise and sunset move from the opening screen to the weather
+  scene. The weather layout no longer overflows, household appliances share one
+  card style in time order, and traffic events read as plain sentences. The
+  mobility scene shows a hand-drawn, simplified route map with Dutch road shields
+  and two alternative routes; it is not a map service or routing. The news scene
+  leads with one rotating story with a drawn illustration, summary and source.
+  Breaking changes to the unstable briefing contract (still `0.1.0`):
+  `morning.advice` holds all relevant advice with `pinned`, `morning.solar` moved
+  to `weather.solar`, `mobility.alternative` became `mobility.alternatives[]`,
+  and route segments and news items gained `path` and `art`. Background animation
+  is unchanged (#80). No new dependency or provider request.
+
 - Close the isolation log reporting gap (Task 023D.7, #68). A permitted Python
   child started with a reduced environment, one without the violation-log variable
   or with it empty or pointing elsewhere, could catch a blocked network attempt and
