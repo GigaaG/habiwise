@@ -329,10 +329,10 @@ def test_the_output_protection_restores_the_streams_and_redacts_both_keys() -> N
     assert out.getvalue().count(credentials.REDACTED) == 3
 
 
-def test_a_key_split_across_two_writes_is_a_documented_limit() -> None:
+def test_a_key_split_across_two_writes_is_redacted() -> None:
     out = io.StringIO()
     with redirect_stdout(out), credentials.protected_output():
         sys.stdout.write(EDR_KEY[:10])
         sys.stdout.write(EDR_KEY[10:])
-    # Application code writes whole messages. This pins the stated limit.
-    assert EDR_KEY in out.getvalue()
+    assert_no_key(out.getvalue())
+    assert out.getvalue() == credentials.REDACTED
