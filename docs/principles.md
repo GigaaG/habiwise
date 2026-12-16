@@ -24,6 +24,21 @@ These principles guide decisions rather than mandate speculative infrastructure.
 | Documentation matters | Update affected docs with behavior changes and verify them at release. |
 | Token efficiency | Keep tasks bounded, instructions concise and deterministic checks automated. |
 
+## Proportional engineering
+
+Habiwise is a personal home intelligence project, not an enterprise-critical transaction platform.
+
+- Prioritize visible household value, learning and enjoyment.
+- Match engineering effort, testing and review depth to actual risk.
+- Prefer the smallest useful implementation over theoretical completeness.
+- Reuse existing infrastructure when beneficial, but do not require it universally.
+- Escalate scope growth before implementation, rather than automatically expanding acceptance criteria.
+- Block integration only for material defects, safety or security risks, or unmet agreed requirements.
+- Defer speculative improvements until a concrete use case justifies them.
+- Once the agreed functionality works reliably enough, move on.
+
+Build for one, design for many. Fun is a feature. Progress is a feature too.
+
 ## Resolving trade-offs
 
 Safety, privacy, correctness and agreed public contracts outrank convenience or token savings. Prefer the least complex solution that satisfies the acceptance criteria. Record consequential architectural decisions briefly when they arise. Do not introduce layers merely to satisfy terminology. If a principle cannot reasonably be met, explain the trade-off in the pull request rather than silently ignoring it.
