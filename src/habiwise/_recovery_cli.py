@@ -19,7 +19,7 @@ from habiwise._event_cli import (
     _print_stop,
     print_recovery_progress,
 )
-from habiwise._weather_cli import safe_label, utc_timestamp
+from habiwise._weather_cli import report_error, safe_label, utc_timestamp
 from habiwise.collection_session import (
     SessionBudget,
     SessionBudgetError,
@@ -227,7 +227,7 @@ def _recover(args: argparse.Namespace, archive: ObservationArchive) -> int:
     try:
         sweep = _sweep_start(args, now)
     except ValueError as error:
-        print(str(error), file=sys.stderr)
+        report_error(error)
         return 2
     if args.clear_unresolved and not args.admit:
         print("Use --clear-unresolved together with --admit.", file=sys.stderr)
@@ -272,7 +272,7 @@ def _collect(args: argparse.Namespace, archive: ObservationArchive) -> int:
             args.idle_wait,
         )
     except SessionBudgetError as error:
-        print(str(error), file=sys.stderr)
+        report_error(error)
         return 2
     selection = _selection(args)
     now = _utc_now()

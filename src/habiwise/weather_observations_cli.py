@@ -1,12 +1,11 @@
 """Inspect KNMI station measurements on demand."""
 
-import sys
 from collections.abc import Sequence
 from datetime import timedelta
 
-from habiwise import knmi_edr
+from habiwise import _credentials, knmi_edr
 from habiwise._cli import SafeArgumentParser
-from habiwise._weather_cli import safe_label, utc_timestamp
+from habiwise._weather_cli import report_error, safe_label, utc_timestamp
 from habiwise.weather_observations import WeatherStation
 
 _STALE_AFTER = timedelta(minutes=30)
@@ -55,6 +54,11 @@ def _print_observations(result: knmi_edr.StationObservations) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    with _credentials.protected_output():
+        return _main(argv)
+
+
+def _main(argv: Sequence[str] | None) -> int:
     parser = SafeArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument(
@@ -94,10 +98,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(_SOURCE)
             _print_observations(result)
     except knmi_edr.KnmiConfigurationError as error:
-        print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
+        report_error(error)
         return 2
     except knmi_edr.KnmiProviderError as error:
-        print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
+        report_error(error)
         return 1
     return 0
 

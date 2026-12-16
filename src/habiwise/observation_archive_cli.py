@@ -26,7 +26,7 @@ from habiwise import (
     wow_history,
 )
 from habiwise._cli import SafeArgumentParser, iso_timestamp
-from habiwise._weather_cli import safe_label, utc_timestamp
+from habiwise._weather_cli import report_error, safe_label, utc_timestamp
 from habiwise.observation_archive import (
     DEFAULT_ARCHIVE_PATH,
     MAX_PAGE_SIZE,
@@ -371,7 +371,7 @@ def _import_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
     try:
         plan = _historical_plan(args)
     except knmi_edr.KnmiConfigurationError as error:
-        print(str(error), file=sys.stderr)
+        report_error(error)
         return 2
     try:
         completed = archive.completed_chunks(plan) if archive.path.exists() else set()
@@ -573,7 +573,7 @@ def _import_wow_history(args: argparse.Namespace, archive: ObservationArchive) -
             args.month, args.station, args.variables, args.version_doi
         )
     except wow_history.WowHistoryError as error:
-        print(str(error), file=sys.stderr)
+        report_error(error)
         return 2
     info = wow_history.inspect(args.file, variables=chunks[0].parameters)
     print(
@@ -725,6 +725,11 @@ def _argument_texts(args: argparse.Namespace) -> list[str]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    with credentials.protected_output():
+        return _main(argv)
+
+
+def _main(argv: Sequence[str] | None) -> int:
     args = _parser().parse_args(argv)
     # Before the archive is opened or any provider is selected.
     if credentials.contains_secret(_argument_texts(args)):
@@ -754,16 +759,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
     except ArchiveError as error:
-        print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
+        report_error(error)
     except provider_refresh.RefreshWriteError:
         print(
             "Could not record refresh completion. Inspect the archive before retrying.",
             file=sys.stderr,
         )
     except wow_history.WowHistoryError as error:
-        print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
+        report_error(error)
     except knmi_notifications.NotificationError as error:
-        print(str(error), file=sys.stderr)
+        report_error(error)
     except AssertionError:
         raise  # Programming invariants and test guards carry no provider text.
     except Exception as error:

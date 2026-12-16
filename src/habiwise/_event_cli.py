@@ -9,7 +9,7 @@ from datetime import datetime
 from habiwise import knmi_edr, knmi_refresh, time_integrity
 from habiwise import knmi_notifications as notifications
 from habiwise._cli import SafeArgumentParser, bounded_whole_number, group_id
-from habiwise._weather_cli import safe_label, utc_timestamp
+from habiwise._weather_cli import report_error, safe_label, utc_timestamp
 from habiwise.event_collection import (
     PRIORITIES,
     ArchiveReceiver,
@@ -108,7 +108,7 @@ def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
     try:
         limits = notifications.SessionLimits(args.seconds, args.max_messages)
     except notifications.NotificationError as error:
-        print(str(error), file=sys.stderr)
+        report_error(error)
         return 2
     selection = knmi_refresh.scopes(
         args.station, tuple(part.strip() for part in args.parameters.split(","))

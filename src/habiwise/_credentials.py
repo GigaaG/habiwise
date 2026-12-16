@@ -13,7 +13,10 @@ arguments to other local users, or from shell history and external tooling.
 """
 
 import os
-from collections.abc import Iterable
+import sys
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from typing import TextIO
 
 EDR_API_KEY_ENV = "HABIWISE_KNMI_EDR_API_KEY"
 NOTIFICATION_API_KEY_ENV = "HABIWISE_KNMI_NOTIFICATION_API_KEY"
@@ -44,3 +47,40 @@ def redact(value: str) -> str:
     for secret in configured_secrets():
         value = value.replace(secret, REDACTED)
     return value
+
+
+class _RedactingStream:
+    """A text stream that removes configured keys from everything written to it.
+
+    It is the last line of defence at the process boundary: call sites still
+    format their own diagnostics, but a structured exception, a provider message
+    or a record that was not formatted safely cannot reach the terminal with a
+    configured key in it. Each write is redacted whole, so a key that a caller
+    splits across two writes is not matched. Application code writes whole
+    messages.
+    """
+
+    def __init__(self, stream: TextIO) -> None:
+        self._stream = stream
+
+    def write(self, text: str) -> int:
+        self._stream.write(redact(text))
+        return len(text)
+
+    def writelines(self, lines: Iterable[str]) -> None:
+        for line in lines:
+            self.write(line)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._stream, name)
+
+
+@contextmanager
+def protected_output() -> Iterator[None]:
+    """Redact configured keys on standard output and standard error."""
+    out, err = sys.stdout, sys.stderr
+    sys.stdout, sys.stderr = _RedactingStream(out), _RedactingStream(err)
+    try:
+        yield
+    finally:
+        sys.stdout, sys.stderr = out, err

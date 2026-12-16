@@ -1,9 +1,11 @@
 """Keep automated tests offline from collection through teardown."""
 
+import os
 import socket
 from collections.abc import Callable, Iterator
 from contextvars import ContextVar
 from functools import wraps
+from pathlib import Path
 from typing import Concatenate, Never, ParamSpec, TypeVar
 
 import pytest
@@ -57,9 +59,24 @@ def _allow_socketpair(
     return create_pair
 
 
+_ISOLATION = Path(__file__).parent / "_isolation"
+_KNMI_KEYS = ("HABIWISE_KNMI_EDR_API_KEY", "HABIWISE_KNMI_NOTIFICATION_API_KEY")
+
+
 def pytest_configure(config: pytest.Config) -> None:
     patch = pytest.MonkeyPatch()
     config.add_cleanup(patch.undo)
+    # No real credential may reach a test or any child process. Tests that need a
+    # key set an obviously fake one themselves. Children also start isolated:
+    # tests/_isolation/sitecustomize.py runs in every Python child that inherits
+    # this environment and blocks DNS, sockets and new processes there.
+    for name in _KNMI_KEYS:
+        patch.delenv(name, raising=False)
+    patch.setenv("HABIWISE_NETWORK_ISOLATION", "1")
+    patch.setenv(
+        "PYTHONPATH",
+        os.pathsep.join(filter(None, [str(_ISOLATION), os.environ.get("PYTHONPATH")])),
+    )
     patch.setattr(socket, "socketpair", _allow_socketpair(socket.socketpair))
     for name in ("connect", "connect_ex", "sendto", "sendmsg"):
         operation = getattr(socket.socket, name, None)
