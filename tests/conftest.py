@@ -2,6 +2,7 @@
 
 import os
 import socket
+import sys
 from collections.abc import Callable, Iterator
 from contextvars import ContextVar
 from functools import wraps
@@ -11,7 +12,10 @@ from typing import Concatenate, Never, ParamSpec, TypeVar
 import pytest
 
 from habiwise import _time_cli
-from habiwise.time_integrity import SyncEvidence, TimeGuard
+from habiwise.time_integrity import Assessment, Evidence, SyncEvidence, TimeGuard
+
+# Shared test helpers live beside the tests; importlib mode does not add this directory.
+sys.path.insert(0, str(Path(__file__).parent))
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
@@ -92,6 +96,18 @@ def pytest_configure(config: pytest.Config) -> None:
         patch.setattr(socket, name, _block_network)
 
 
+class _EvidenceBlindGuard(TimeGuard):
+    """A synchronized guard that ignores archive evidence, for unrelated tests.
+
+    Unrelated tests stamp the archive with their own fake clocks, which a guard
+    reading the real clock would rightly call inconsistent. Time-integrity tests
+    never use this class: they pass explicit guards or the production factory.
+    """
+
+    def assess(self, evidence: Evidence | None = None) -> Assessment:
+        return super().assess(Evidence())
+
+
 @pytest.fixture(autouse=True)
 def synchronized_clock_for_unrelated_tests() -> Iterator[None]:
     """Keep command tests independent of the host's real clock synchronization.
@@ -100,7 +116,9 @@ def synchronized_clock_for_unrelated_tests() -> Iterator[None]:
     """
     previous = _time_cli._factory[0]
     _time_cli.use_guard_factory(
-        lambda archive, override: TimeGuard(probe=lambda: SyncEvidence.SYNCHRONIZED)
+        lambda archive, attested: _EvidenceBlindGuard(
+            probe=lambda: SyncEvidence.SYNCHRONIZED, attested=attested
+        )
     )
     yield
     _time_cli.use_guard_factory(previous)

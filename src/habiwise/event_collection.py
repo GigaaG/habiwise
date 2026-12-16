@@ -443,6 +443,9 @@ class CycleResult:
     outcomes: tuple[WorkOutcome, ...]
     stopped: ClaimResult | None
     pruned: int
+    # Requests made whose response could not be recorded because the clock stopped
+    # being trustworthy first. Their reservations stay until they expire.
+    unrecorded: int = 0
 
 
 def run_cycle(
@@ -477,26 +480,35 @@ def run_cycle(
         raise ValueError("A confirmed group needs a budget of exactly one request.")
     outcomes: list[WorkOutcome] = []
     stopped: ClaimResult | None = None
+    unrecorded = 0
     for slot in range(limit):
         if not proceed():
             stopped = ClaimResult("clock-untrusted")
             break
         oldest = limit > 1 and slot == limit - 1
-        result = store.claim_work(
-            clock, policy, gate_policy, oldest=oldest, expected_group=expected_group
-        )
-        gate = result.gate
-        if result.decision == "spacing" and gate is not None and gate.opens_at:
-            delay = gate.opens_at - clock()
-            if delay <= gate_policy.request_spacing:
-                sleep(max(delay.total_seconds(), 0.0))
-                result = store.claim_work(
-                    clock,
-                    policy,
-                    gate_policy,
-                    oldest=oldest,
-                    expected_group=expected_group,
-                )
+        try:
+            result = store.claim_work(
+                clock, policy, gate_policy, oldest=oldest, expected_group=expected_group
+            )
+            gate = result.gate
+            if result.decision == "spacing" and gate is not None and gate.opens_at:
+                delay = gate.opens_at - clock()
+                if delay <= gate_policy.request_spacing:
+                    sleep(max(delay.total_seconds(), 0.0))
+                    if not proceed():  # the wait may have outlived the clock's trust
+                        stopped = ClaimResult("clock-untrusted")
+                        break
+                    result = store.claim_work(
+                        clock,
+                        policy,
+                        gate_policy,
+                        oldest=oldest,
+                        expected_group=expected_group,
+                    )
+        except time_integrity.ClockRefused:
+            # The reservation transaction itself refused: nothing was reserved.
+            stopped = ClaimResult("clock-untrusted")
+            break
         if result.claim is None:
             stopped = result
             break
@@ -504,20 +516,38 @@ def run_cycle(
         try:
             acquisition = acquire(claim)
         except AcquisitionFailure as failure:
-            outcomes.append(
-                store.fail_work(claim, clock(), policy, gate_policy, failure)
-            )
+            try:
+                outcomes.append(
+                    store.fail_work(claim, clock(), policy, gate_policy, failure)
+                )
+            except time_integrity.ClockRefused:
+                unrecorded += 1
+                stopped = ClaimResult("clock-untrusted")
+                break
             continue
         assessment = assess(claim.group, variables(claim.group.parameters), acquisition)
-        outcomes.append(
-            store.finish_work(claim, clock, policy, acquisition, assessment)
-        )
+        try:
+            outcomes.append(
+                store.finish_work(claim, clock, policy, acquisition, assessment)
+            )
+        except time_integrity.ClockRefused:
+            # The response is not stored and no availability stamp is invented.
+            unrecorded += 1
+            stopped = ClaimResult("clock-untrusted")
+            break
     if expected_group is not None and not outcomes:
         # A confirmation that was refused, is stale or could not be checked is not
         # an occasion for housekeeping: nothing in the archive changes.
         return CycleResult(0, (), stopped, 0)
-    pruned = store.prune_notifications(clock(), policy) if may_prune() else 0
-    return CycleResult(len(outcomes), tuple(outcomes), stopped, pruned)
+    pruned = 0
+    if may_prune():
+        try:
+            pruned = store.prune_notifications(clock(), policy)
+        except time_integrity.ClockRefused:
+            pass  # retention waits for a trusted clock; nothing was deleted
+    return CycleResult(
+        len(outcomes) + unrecorded, tuple(outcomes), stopped, pruned, unrecorded
+    )
 
 
 class ReceiptStore(Protocol):

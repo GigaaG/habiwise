@@ -8,6 +8,8 @@ from typing import Never
 
 from habiwise._timestamps import parse_aware_iso_timestamp
 
+REFUSED = 3  # exit status: the clock cannot be trusted for this operation
+
 _TIMESTAMP_HINT = "Use an ISO 8601 timestamp with a valid UTC offset."
 STATION_IDENTITY_HINT = "Use PROVIDER:STATION_ID."
 _FALLBACK = "Invalid command or arguments. See --help for usage."

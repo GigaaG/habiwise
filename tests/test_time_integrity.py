@@ -1,363 +1,553 @@
-"""Clock trust: anchoring, evidence rules, the behavior matrix and recovery."""
+"""Clock classification, the immutable anchor, the execution-local context and the matrix."""
 
+import contextvars
+import sys
+import threading
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
+from _time_support import T0, Clocks
 
 from habiwise import time_integrity
 from habiwise.time_integrity import (
     EARLIEST_PLAUSIBLE,
     FORWARD_LIMIT,
-    PROBE_INTERVAL,
-    STABLE_AFTER,
+    SYNC_MAXERROR,
     TOLERANCE,
+    ClockRefused,
     Evidence,
+    FutureScope,
+    KernelClock,
     Operation,
     SyncEvidence,
     TimeGuard,
     TimeState,
     behavior_matrix,
+    classify,
 )
 
-START = datetime(2026, 12, 15, 15, 0, tzinfo=UTC)
-UNKNOWN = SyncEvidence.UNKNOWN
 SYNC = SyncEvidence.SYNCHRONIZED
 UNSYNC = SyncEvidence.UNSYNCHRONIZED
-ALL = list(Operation)
-WRITES = [Operation.RECEIVE, Operation.ADMIT, Operation.ACQUIRE, Operation.PRUNE]
+UNKNOWN = SyncEvidence.UNKNOWN
+DAY = timedelta(days=1)
 
 
-class Clocks:
-    """A wall clock and a monotonic clock that tests move independently."""
-
-    def __init__(self, wall: datetime = START) -> None:
-        self.wall, self.mono = wall, 1000.0
-        self.sync = UNKNOWN
-        self.probes = 0
-
-    def read_wall(self) -> datetime:
-        return self.wall
-
-    def read_mono(self) -> float:
-        return self.mono
-
-    def probe(self) -> SyncEvidence:
-        self.probes += 1
-        return self.sync
-
-    def run(self, seconds: float) -> None:
-        """Real time passes on both clocks."""
-        self.mono += seconds
-        self.wall += timedelta(seconds=seconds)
-
-    def step(self, delta: timedelta) -> None:
-        """Only the wall clock moves: a step, a jump or a correction."""
-        self.wall += delta
-
-    def guard(
-        self, evidence: Evidence = Evidence(), *, override: bool = False
-    ) -> TimeGuard:
-        return TimeGuard(
-            wall=self.read_wall,
-            monotonic=self.read_mono,
-            probe=self.probe,
-            evidence=evidence,
-            override=override,
-        )
+def state(
+    sync: SyncEvidence,
+    *,
+    now: datetime = T0,
+    evidence: Evidence = Evidence(),
+    attested: bool = False,
+    stepped: bool = False,
+) -> TimeState:
+    return classify(now, sync, evidence, stepped=stepped, attested=attested).state
 
 
-def test_anchored_time_follows_elapsed_monotonic_time() -> None:
-    clocks = Clocks()
-    guard = clocks.guard()
-    clocks.run(90)
-    assert guard.now() == START + timedelta(seconds=90)
-    assert not guard.stepped
-
-
-@pytest.mark.parametrize("seconds", [-90, 45, 90])
-def test_ordinary_small_corrections_are_not_steps(seconds: int) -> None:
-    clocks = Clocks()
-    guard = clocks.guard()
-    clocks.run(300)
-    clocks.step(timedelta(seconds=seconds))
-    assert not guard.stepped
-    assert guard.permits(Operation.ACQUIRE)
+# --- Classification ---------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    "jump",
+    ("sync", "attested", "expected"),
     [
-        timedelta(days=30),
-        timedelta(hours=2),
-        timedelta(minutes=-10),
-        timedelta(days=-400),
+        (SYNC, False, TimeState.TRUSTED),
+        (SYNC, True, TimeState.TRUSTED),
+        (UNKNOWN, False, TimeState.UNVERIFIED),
+        (UNKNOWN, True, TimeState.ATTESTED),
+        (UNSYNC, False, TimeState.UNVERIFIED),
+        (UNSYNC, True, TimeState.UNVERIFIED),  # attestation never beats the OS
     ],
-    ids=["forward 30 days", "forward 2 hours", "back 10 minutes", "back 400 days"],
 )
-def test_a_step_during_the_run_never_reaches_stored_time_and_stops_new_phases(
-    jump: timedelta,
+def test_evidence_and_attestation_decide_the_state(
+    sync: SyncEvidence, attested: bool, expected: TimeState
 ) -> None:
-    clocks = Clocks()
-    guard = clocks.guard()
-    clocks.run(60)
-    clocks.step(jump)
-    clocks.run(60)
-    assert guard.now() == START + timedelta(seconds=120)
-    assert guard.stepped
-    assert guard.assessment.state is TimeState.ANOMALOUS
-    assert "clock-stepped" in guard.assessment.reasons
-    for operation in WRITES:
-        assert not guard.permits(operation)
-    assert guard.permits(Operation.READ) and guard.permits(Operation.PREVIEW)
+    assert state(sync, attested=attested) is expected
 
 
-def test_startup_with_an_implausibly_old_date_is_anomalous_even_when_overridden() -> (
+def test_a_fresh_archive_with_a_clock_far_ahead_is_not_trusted_without_evidence() -> (
     None
 ):
-    clocks = Clocks(datetime(1970, 1, 1, tzinfo=UTC) + timedelta(seconds=40))
-    assessment = clocks.guard(override=True).assessment
-    assert assessment.state is TimeState.ANOMALOUS
-    assert assessment.reasons == ("implausibly-old",)
-    assert not assessment.permits(Operation.RECEIVE)
+    far = T0 + 30 * DAY
+    assert state(UNKNOWN, now=far) is TimeState.UNVERIFIED
+    assert state(UNSYNC, now=far) is TimeState.UNVERIFIED
+    assert state(SYNC, now=far) is TimeState.TRUSTED
+    assert state(UNKNOWN, now=far, attested=True) is TimeState.ATTESTED
+
+
+@pytest.mark.parametrize("days", [1, 6, 7, 8, 30])
+def test_a_forward_jump_over_recorded_history_needs_positive_evidence(
+    days: int,
+) -> None:
+    recorded = Evidence(high_water=T0)
+    now = T0 + days * DAY
+    assert state(UNKNOWN, now=now, evidence=recorded) is TimeState.UNVERIFIED
+    assert state(UNSYNC, now=now, evidence=recorded) is TimeState.UNVERIFIED
+    assert state(SYNC, now=now, evidence=recorded) is TimeState.TRUSTED
+    assessment = classify(now, UNKNOWN, recorded)
+    assert ("unverified-forward-step" in assessment.reasons) == (
+        timedelta(days=days) > FORWARD_LIMIT
+    )
+
+
+@pytest.mark.parametrize("days", [1, 7, 30])
+def test_a_large_backward_correction_below_history_is_anomalous_even_when_synchronized(
+    days: int,
+) -> None:
+    history = Evidence(high_water=T0 + days * DAY)
+    for sync in (SYNC, UNKNOWN, UNSYNC):
+        assessment = classify(T0, sync, history)
+        assert assessment.state is TimeState.ANOMALOUS
+        assert assessment.reasons == ("behind-recorded-history",)
+    assert classify(T0, UNKNOWN, history, attested=True).state is TimeState.ANOMALOUS
+
+
+def test_small_differences_inside_the_tolerance_are_not_contradictions() -> None:
+    assert (
+        state(SYNC, evidence=Evidence(high_water=T0 + TOLERANCE)) is TimeState.TRUSTED
+    )
+    assert (
+        state(SYNC, evidence=Evidence(provider_time=T0 + TOLERANCE))
+        is TimeState.TRUSTED
+    )
+    assert (
+        state(SYNC, evidence=Evidence(high_water=T0 + TOLERANCE + timedelta(seconds=1)))
+        is TimeState.ANOMALOUS
+    )
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "reason"),
+    [
+        ({"now": EARLIEST_PLAUSIBLE - timedelta(seconds=1)}, "implausibly-old"),
+        ({"evidence": Evidence(provider_time=T0 + DAY)}, "behind-provider-data"),
+        ({"stepped": True}, "clock-stepped"),
+    ],
+)
+def test_contradictions_are_anomalous_and_no_attestation_or_sync_overrides_them(
+    kwargs: dict[str, object], reason: str
+) -> None:
+    for sync in (SYNC, UNKNOWN, UNSYNC):
+        for attested in (False, True):
+            assessment = classify(
+                kwargs.get("now", T0),  # type: ignore[arg-type]
+                sync,
+                kwargs.get("evidence", Evidence()),  # type: ignore[arg-type]
+                stepped=bool(kwargs.get("stepped", False)),
+                attested=attested,
+            )
+            assert assessment.state is TimeState.ANOMALOUS
+            assert reason in assessment.reasons
 
 
 def test_the_floor_is_exclusive_of_the_first_plausible_instant() -> None:
-    assert Clocks(EARLIEST_PLAUSIBLE).guard().assessment.state is TimeState.UNVERIFIED
+    assert state(SYNC, now=EARLIEST_PLAUSIBLE) is TimeState.TRUSTED
 
 
-def test_a_plausible_clock_without_evidence_behaves_as_before() -> None:
-    assessment = Clocks().guard().assessment
-    assert assessment.state is TimeState.UNVERIFIED
-    assert assessment.reasons == ("no-synchronization-evidence",)
-    assert all(assessment.permits(operation) for operation in ALL)
-
-
-def test_an_unsynchronized_report_pauses_acquisition_and_retention_only() -> None:
-    clocks = Clocks()
-    clocks.sync = UNSYNC
-    assessment = clocks.guard().assessment
-    assert assessment.reasons == ("os-reports-unsynchronized",)
-    allowed = {operation for operation in ALL if assessment.permits(operation)}
-    assert allowed == {
-        Operation.READ,
-        Operation.PREVIEW,
-        Operation.RECEIVE,
-        Operation.ADMIT,
-    }
-
-
-def test_synchronization_evidence_makes_the_clock_trusted() -> None:
-    clocks = Clocks()
-    clocks.sync = SYNC
-    assessment = clocks.guard().assessment
-    assert assessment.state is TimeState.TRUSTED and assessment.reasons == ()
-    assert all(assessment.permits(operation) for operation in ALL)
-
-
-def test_delayed_synchronization_upgrades_the_clock_within_the_probe_interval() -> None:
-    clocks = Clocks()
-    clocks.sync = UNSYNC
-    guard = clocks.guard()
-    assert not guard.permits(Operation.ACQUIRE)
-    clocks.sync = SYNC
-    clocks.run(PROBE_INTERVAL / 2)
-    assert not guard.permits(Operation.ACQUIRE), "probed again too soon"
-    clocks.run(PROBE_INTERVAL)
-    assert guard.permits(Operation.ACQUIRE)
-    assert guard.assessment.state is TimeState.TRUSTED
-
-
-def test_probing_is_rate_limited_while_unverified_and_stops_when_trusted() -> None:
-    clocks = Clocks()
-    guard = clocks.guard()
-    for _ in range(200):
-        guard.assessment
-        clocks.run(PROBE_INTERVAL / 100)
-    assert clocks.probes <= 1 + 200 * PROBE_INTERVAL / 100 / PROBE_INTERVAL + 1
-    clocks.sync = SYNC
-    clocks.run(PROBE_INTERVAL)
-    guard.assessment
-    seen = clocks.probes
-    for _ in range(50):
-        guard.assessment
-        clocks.run(1)
-    assert clocks.probes == seen
-
-
-H = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
-
-
-@pytest.mark.parametrize(
-    ("evidence", "reason", "wall"),
-    [
-        (
-            Evidence(high_water=START + timedelta(hours=1)),
-            "behind-recorded-history",
-            START,
-        ),
-        (
-            Evidence(provider_time=START + timedelta(hours=1)),
-            "behind-provider-data",
-            START,
-        ),
-        (Evidence(future_progress=True), "future-progress-recorded", START),
-        (
-            Evidence(high_water=START - FORWARD_LIMIT - timedelta(minutes=1)),
-            "unverified-forward-step",
-            START,
-        ),
-    ],
-    ids=["behind history", "behind provider", "future progress", "forward step"],
-)
-def test_contradicting_evidence_without_synchronization_is_anomalous(
-    evidence: Evidence, reason: str, wall: datetime
-) -> None:
-    assessment = Clocks(wall).guard(evidence).assessment
-    assert assessment.state is TimeState.ANOMALOUS and reason in assessment.reasons
-    assert not any(assessment.permits(operation) for operation in WRITES)
-    assert assessment.permits(Operation.READ) and assessment.permits(Operation.PREVIEW)
-
-
-def test_evidence_inside_the_tolerances_is_not_a_contradiction() -> None:
-    evidence = Evidence(
-        high_water=START + TOLERANCE,
-        provider_time=START + TOLERANCE,
-    )
-    assert Clocks().guard(evidence).assessment.state is TimeState.UNVERIFIED
-    quiet = Evidence(high_water=START - FORWARD_LIMIT)
-    assert Clocks().guard(quiet).assessment.state is TimeState.UNVERIFIED
-
-
-def test_an_extended_offline_period_is_trusted_only_with_positive_evidence() -> None:
-    evidence = Evidence(high_water=START - timedelta(days=30))
-    clocks = Clocks()
-    assert clocks.guard(evidence).assessment.state is TimeState.ANOMALOUS
-    clocks.sync = SYNC
-    assert clocks.guard(evidence).assessment.state is TimeState.TRUSTED
-
-
-def test_positive_evidence_keeps_a_warning_when_the_archive_is_ahead() -> None:
-    clocks = Clocks()
-    clocks.sync = SYNC
-    evidence = Evidence(high_water=START + timedelta(days=30), future_progress=True)
-    assessment = clocks.guard(evidence).assessment
+def test_scan_progress_ahead_of_the_clock_is_a_warning_not_an_anomaly() -> None:
+    held = FutureScope("s", "A", "ta", T0 + 9 * DAY, False)
+    assessment = classify(T0, SYNC, Evidence(future_scopes=(held,)))
     assert assessment.state is TimeState.TRUSTED
-    assert assessment.reasons == ("future-progress-warning",)
+    assert "future-progress-warning" in assessment.reasons
 
 
-def test_provider_data_ahead_of_the_clock_outweighs_synchronization_evidence() -> None:
+# --- The matrix ---------------------------------------------------------------------
+
+
+def test_the_matrix_is_the_fail_closed_policy() -> None:
+    rows = {row.operation: row for row in behavior_matrix()}
+    for operation in (Operation.READ, Operation.PREVIEW):
+        row = rows[operation]
+        assert (row.trusted, row.attested, row.unverified, row.anomalous) == (True,) * 4
+    for operation in (Operation.RECEIVE, Operation.ADMIT, Operation.ACQUIRE):
+        row = rows[operation]
+        assert (row.trusted, row.attested, row.unverified, row.anomalous) == (
+            True,
+            True,
+            False,
+            False,
+        )
+    prune = rows[Operation.PRUNE]
+    assert (prune.trusted, prune.attested, prune.unverified, prune.anomalous) == (
+        True,
+        False,
+        False,
+        False,
+    )
+
+
+def test_assessments_agree_with_the_matrix() -> None:
+    rows = {row.operation: row for row in behavior_matrix()}
+    for assessment_state, column in (
+        (TimeState.TRUSTED, "trusted"),
+        (TimeState.ATTESTED, "attested"),
+        (TimeState.UNVERIFIED, "unverified"),
+        (TimeState.ANOMALOUS, "anomalous"),
+    ):
+        assessment = time_integrity.Assessment(assessment_state, UNKNOWN, (), T0)
+        for operation, row in rows.items():
+            if operation in (Operation.SETTLE,):
+                continue
+            assert assessment.permits(operation) is getattr(row, column), (
+                assessment_state,
+                operation,
+            )
+
+
+def test_repair_needs_positive_evidence_and_only_forgives_history_contradictions() -> (
+    None
+):
+    history = Evidence(high_water=T0 + 9 * DAY)
+    assert classify(T0, SYNC, history).permits(Operation.REPAIR)
+    assert not classify(T0, UNKNOWN, history).permits(Operation.REPAIR)
+    assert not classify(T0, UNKNOWN, history, attested=True).permits(Operation.REPAIR)
+    assert not classify(T0, SYNC, Evidence(provider_time=T0 + DAY)).permits(
+        Operation.REPAIR
+    )
+    assert not classify(T0, SYNC, Evidence(), stepped=True).permits(Operation.REPAIR)
+    assert not classify(T0, UNSYNC, Evidence()).permits(Operation.REPAIR)
+    assert not classify(T0, UNKNOWN, Evidence(), attested=True).permits(
+        Operation.REPAIR
+    )
+
+
+# --- Messages and the exception -----------------------------------------------------
+
+
+def test_a_mid_run_refusal_never_claims_that_nothing_changed() -> None:
+    assessment = classify(T0, UNKNOWN, Evidence())
+    error = ClockRefused(assessment, Operation.ACQUIRE, "claim_work")
+    assert "Nothing was changed" not in str(error)
+    assert "Nothing was changed" in assessment.startup_refusal(Operation.ACQUIRE)
+    assert error.boundary == "claim_work"
+
+
+def test_a_refusal_is_not_a_value_error_or_an_os_error() -> None:
+    """Receipt and I/O handlers catch those and would turn the refusal into another."""
+    assert not issubclass(ClockRefused, (ValueError, OSError, AssertionError))
+
+
+# --- The immutable anchor ------------------------------------------------------------
+
+
+def test_anchored_time_follows_elapsed_monotonic_time_not_the_wall_clock() -> None:
+    clocks = Clocks()
+    guard = clocks.guard()
+    clocks.run(90)
+    assert guard.now() == T0 + timedelta(seconds=90)
+    clocks.step(40 * DAY)
+    assert guard.now() == T0 + timedelta(seconds=90)
+
+
+@pytest.mark.parametrize("seconds", [-119, -30, 30, 119])
+def test_ordinary_corrections_are_not_steps(seconds: int) -> None:
     clocks = Clocks()
     clocks.sync = SYNC
-    evidence = Evidence(provider_time=START + timedelta(hours=3))
-    assert clocks.guard(evidence).assessment.state is TimeState.ANOMALOUS
+    guard = clocks.guard()
+    clocks.step(timedelta(seconds=seconds))
+    assert not guard.stepped
+    assert guard.assess().state is TimeState.TRUSTED
 
 
 @pytest.mark.parametrize(
-    "evidence",
+    "delta", [timedelta(minutes=3), timedelta(days=30), -timedelta(days=2)]
+)
+def test_a_step_latches_for_the_invocation_whatever_happens_next(
+    delta: timedelta,
+) -> None:
+    clocks = Clocks()
+    clocks.sync = SYNC
+    guard = clocks.guard()
+    assert guard.assess().state is TimeState.TRUSTED
+    clocks.step(delta)
+    first = guard.assess()
+    assert first.state is TimeState.ANOMALOUS and "clock-stepped" in first.reasons
+    # The step is undone, the system is synchronized, and an hour passes: still latched.
+    clocks.step(-delta)
+    clocks.run(3600)
+    assert guard.assess() is first
+    assert not guard.permits(Operation.ACQUIRE)
+
+
+def test_the_anchor_is_never_replaced_after_a_step_even_when_the_clock_is_stable_for_hours() -> (
+    None
+):
+    clocks = Clocks()
+    clocks.sync = SYNC
+    guard = clocks.guard()
+    clocks.step(30 * DAY)
+    guard.assess()
+    anchored = guard.now()
+    for _ in range(6):  # six simulated hours of stable, synchronized time
+        clocks.run(3600)
+        guard.assess()
+    assert guard.now() == anchored + timedelta(hours=6)
+    assert guard.now() < T0 + DAY, "stored time never followed the stepped wall clock"
+    assert guard.assess().state is TimeState.ANOMALOUS
+
+
+def test_a_new_invocation_reassesses_from_scratch() -> None:
+    clocks = Clocks()
+    clocks.sync = SYNC
+    guard = clocks.guard()
+    clocks.step(30 * DAY)
+    assert guard.assess().state is TimeState.ANOMALOUS
+    fresh = clocks.guard()
+    assert fresh.assess().state is TimeState.TRUSTED
+    assert fresh.now() == clocks.wall
+
+
+def test_losing_positive_evidence_during_a_run_is_noticed_at_the_next_decision() -> (
+    None
+):
+    clocks = Clocks()
+    clocks.sync = SYNC
+    guard = clocks.guard()
+    assert guard.permits(Operation.PRUNE)
+    clocks.sync = UNKNOWN
+    assert not guard.permits(Operation.PRUNE)
+    assert not guard.permits(Operation.ACQUIRE)
+    clocks.sync = SYNC  # not an anomaly, so a restored daemon restores trust
+    assert guard.permits(Operation.ACQUIRE)
+
+
+def test_a_clock_trusted_at_startup_is_reassessed_at_every_decision() -> None:
+    clocks = Clocks()
+    clocks.sync = SYNC
+    guard = clocks.guard()
+    before = len(clocks.probes)
+    guard.permits(Operation.ACQUIRE)
+    guard.permits(Operation.RECEIVE)
+    assert len(clocks.probes) == before + 2
+
+
+def test_attestation_is_per_guard_and_never_persisted_or_converted_to_evidence() -> (
+    None
+):
+    clocks = Clocks()
+    attested = clocks.guard(attested=True)
+    assert attested.assess().state is TimeState.ATTESTED
+    assert attested.assess().sync is UNKNOWN
+    assert clocks.guard().assess().state is TimeState.UNVERIFIED
+
+
+# --- Authorization and in-flight accounting -------------------------------------------
+
+
+def test_authorize_raises_for_a_refused_operation_and_names_the_boundary() -> None:
+    clocks = Clocks()
+    guard = clocks.guard()
+    with pytest.raises(ClockRefused) as refused:
+        guard.authorize(Operation.RECEIVE, Evidence(), "record_event")
+    assert refused.value.boundary == "record_event"
+    assert guard.authorize(Operation.PREVIEW, Evidence()).state is TimeState.UNVERIFIED
+
+
+@pytest.mark.parametrize("attested", [False, True])
+def test_in_flight_accounting_is_authorized_after_a_step_only_when_the_start_was(
+    attested: bool,
+) -> None:
+    clocks = Clocks()
+    clocks.sync = SYNC if not attested else UNKNOWN
+    guard = clocks.guard(attested=attested)
+    clocks.step(30 * DAY)
+    assert guard.assess().state is TimeState.ANOMALOUS
+    assert guard.authorize(Operation.SETTLE, Evidence()).state is TimeState.ANOMALOUS
+    with pytest.raises(ClockRefused):
+        guard.authorize(Operation.ACQUIRE, Evidence())
+
+
+def test_accounting_is_refused_when_the_invocation_never_had_authority_to_start() -> (
+    None
+):
+    clocks = Clocks()
+    guard = clocks.guard()  # unverified at start
+    with pytest.raises(ClockRefused):
+        guard.authorize(Operation.SETTLE, Evidence())
+
+
+def test_fresh_evidence_extends_but_never_shrinks_what_the_start_knew() -> None:
+    clocks = Clocks()
+    clocks.sync = SYNC
+    calm = clocks.guard(Evidence(high_water=T0 - timedelta(hours=1)))
+    # Another process recorded a far-future stamp after startup: noticed.
+    assert calm.assess(Evidence(high_water=T0 + 9 * DAY)).state is TimeState.ANOMALOUS
+    poisoned = clocks.guard(Evidence(high_water=T0 + 9 * DAY, high_water_from="a.b"))
+    # A current read that finds nothing newer cannot erase the startup knowledge.
+    assert poisoned.assess(Evidence()).state is TimeState.ANOMALOUS
+    merged = Evidence(high_water=T0, high_water_from="x.y").merge(
+        Evidence(high_water=T0 + DAY, high_water_from="c.d")
+    )
+    assert (merged.high_water, merged.high_water_from) == (T0 + DAY, "c.d")
+    kept = Evidence(high_water=T0 + DAY, high_water_from="x.y").merge(
+        Evidence(high_water=T0, high_water_from="c.d")
+    )
+    assert (kept.high_water, kept.high_water_from) == (T0 + DAY, "x.y")
+
+
+# --- The execution-local context --------------------------------------------------------
+
+
+def test_the_active_guard_supplies_stored_time_and_is_restored() -> None:
+    clocks = Clocks()
+    outer, inner = clocks.guard(), clocks.guard()
+    assert time_integrity.current() is None
+    with time_integrity.active(outer):
+        clocks.run(5)
+        assert time_integrity.now() == T0 + timedelta(seconds=5)
+        with time_integrity.active(inner):
+            assert time_integrity.current() is inner
+        assert time_integrity.current() is outer
+    assert time_integrity.current() is None
+
+
+def test_the_guard_is_restored_when_the_command_raises() -> None:
+    guard = Clocks().guard()
+    with pytest.raises(RuntimeError), time_integrity.active(guard):
+        raise RuntimeError
+    assert time_integrity.current() is None
+
+
+def test_a_thread_does_not_inherit_the_guard_of_the_thread_that_started_it() -> None:
+    seen: list[object] = []
+    with time_integrity.active(Clocks().guard()):
+        worker = threading.Thread(target=lambda: seen.append(time_integrity.current()))
+        worker.start()
+        worker.join()
+    assert seen == [None]
+
+
+def test_concurrent_commands_in_threads_each_keep_their_own_guard() -> None:
+    barrier = threading.Barrier(4)
+    results: dict[int, tuple[bool, datetime]] = {}
+
+    def command(index: int) -> None:
+        clocks = Clocks(wall=T0 + index * DAY)
+        clocks.sync = SYNC if index % 2 == 0 else UNKNOWN
+        guard = clocks.guard()
+        with time_integrity.active(guard):
+            barrier.wait(timeout=5)  # every thread is inside its own command now
+            assert time_integrity.current() is guard
+            results[index] = (
+                time_integrity.permits(Operation.ACQUIRE),
+                time_integrity.now(),
+            )
+            barrier.wait(timeout=5)
+        assert time_integrity.current() is None
+
+    threads = [threading.Thread(target=command, args=(index,)) for index in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+    assert results == {index: (index % 2 == 0, T0 + index * DAY) for index in range(4)}
+
+
+def test_propagation_to_a_worker_is_explicit() -> None:
+    clocks = Clocks()
+    clocks.sync = UNKNOWN
+    guard = clocks.guard()
+    captured: list[tuple[bool, datetime]] = []
+    with time_integrity.active(guard):
+        context = contextvars.copy_context()
+        stamp = time_integrity.bound_now()
+    explicit = threading.Thread(
+        target=context.run,
+        args=(
+            lambda: captured.append(
+                (time_integrity.permits(Operation.ACQUIRE), stamp())
+            ),
+        ),
+    )
+    explicit.start()
+    explicit.join()
+    assert captured == [(False, T0)]
+
+
+# --- Operating-system evidence ------------------------------------------------------------
+
+
+def clock(state: int = 0, status: int = 0, maxerror_us: int = 1000) -> KernelClock:
+    return KernelClock(state, status, maxerror_us)
+
+
+@pytest.mark.parametrize(
+    ("reading", "expected"),
     [
-        Evidence(high_water=START + timedelta(days=1)),
-        Evidence(future_progress=True),
-        Evidence(high_water=START - timedelta(days=9)),
+        (clock(), SYNC),
+        (clock(maxerror_us=int(SYNC_MAXERROR.total_seconds() * 1e6)), SYNC),
+        (clock(maxerror_us=int(SYNC_MAXERROR.total_seconds() * 1e6) + 1), UNKNOWN),
+        (clock(maxerror_us=-1), UNKNOWN),
+        (clock(status=0x0040), UNSYNC),
+        (clock(state=5), UNSYNC),
+        (clock(state=-1), UNKNOWN),
+        (clock(state=9), UNKNOWN),
+        (None, UNKNOWN),
     ],
 )
-def test_an_operator_override_accepts_history_based_anomalies_for_one_run(
-    evidence: Evidence,
+def test_kernel_clock_state_maps_to_evidence(
+    reading: KernelClock | None, expected: SyncEvidence
 ) -> None:
-    assessment = Clocks().guard(evidence, override=True).assessment
-    assert assessment.state is TimeState.UNVERIFIED
-    assert "operator-override" in assessment.reasons
-    assert assessment.permits(Operation.ADMIT)
+    assert time_integrity.kernel_synchronization(lambda: reading) is expected
 
 
-def test_an_override_cannot_accept_a_clock_that_stepped_during_the_run() -> None:
-    clocks = Clocks()
-    guard = clocks.guard(override=True)
-    clocks.step(timedelta(days=3))
-    assert not guard.permits(Operation.ADMIT)
+@pytest.mark.parametrize(
+    "error", [OSError("denied"), AttributeError("no adjtimex"), ValueError("bad")]
+)
+def test_an_unreadable_kernel_clock_is_unknown_never_synchronized(
+    error: Exception,
+) -> None:
+    def broken() -> KernelClock:
+        raise error
+
+    assert time_integrity.kernel_synchronization(broken) is UNKNOWN
 
 
-def test_a_stepped_clock_is_adopted_again_only_after_stable_synchronized_time() -> None:
-    clocks = Clocks()
-    guard = clocks.guard()
-    clocks.step(timedelta(days=30))
-    assert guard.stepped
-    stepped_wall = clocks.wall
-    # Stable time alone is no evidence: the anchor stays and the run stays stopped.
-    clocks.run(STABLE_AFTER.total_seconds() * 2)
-    assert guard.stepped and not guard.permits(Operation.ACQUIRE)
-    clocks.sync = SYNC
-    # Stable for longer than the window, and now positively synchronized.
-    assert guard.permits(Operation.ACQUIRE) and not guard.stepped
-    assert guard.assessment.state is TimeState.TRUSTED
-    assert guard.now() >= stepped_wall
+def test_a_marker_file_is_not_evidence(
+    tmp_path: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the kernel's own current state counts; no file is consulted."""
+    opened: list[object] = []
+    real_open = open
+
+    def watch(*args: object, **kwargs: object) -> object:
+        opened.append(args[0])
+        return real_open(*args, **kwargs)  # type: ignore[call-overload]
+
+    monkeypatch.setattr("builtins.open", watch)
+    time_integrity.kernel_synchronization(lambda: None)
+    assert opened == []
 
 
-def test_a_second_step_restarts_the_stability_window() -> None:
-    clocks = Clocks()
-    clocks.sync = SYNC
-    guard = clocks.guard()
-    clocks.step(timedelta(hours=5))
-    assert guard.stepped
-    clocks.run(STABLE_AFTER.total_seconds() - 10)
-    clocks.step(timedelta(hours=1))
-    assert guard.stepped
-    clocks.run(STABLE_AFTER.total_seconds() - 10)
-    assert guard.stepped, "the second step restarted the window"
-    clocks.run(60)
-    assert not guard.stepped
-
-
-def test_the_documented_matrix_is_the_enforced_policy() -> None:
-    expected = {
-        # operation: trusted, unverified, unsynchronized, anomalous
-        Operation.READ: (True, True, True, True),
-        Operation.PREVIEW: (True, True, True, True),
-        Operation.RECEIVE: (True, True, True, False),
-        Operation.ADMIT: (True, True, True, False),
-        Operation.ACQUIRE: (True, True, False, False),
-        Operation.PRUNE: (True, True, False, False),
-    }
-    rows = {
-        row.operation: (row.trusted, row.unverified, row.unsynchronized, row.anomalous)
-        for row in behavior_matrix()
-    }
-    assert rows == expected
-
-
-def test_the_active_guard_supplies_stored_time_and_is_restored(
+def test_the_real_probe_reports_unknown_off_linux(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert time_integrity.permits(Operation.ACQUIRE)
-    clocks = Clocks()
-    guard = clocks.guard()
-    clocks.run(30)
-    with time_integrity.active(guard):
-        clocks.step(timedelta(days=9))
-        assert time_integrity.now() == START + timedelta(seconds=30)
-        assert not time_integrity.permits(Operation.ACQUIRE)
-        with time_integrity.active(Clocks(START + timedelta(days=1)).guard()):
-            assert time_integrity.now() == START + timedelta(days=1)
-        assert time_integrity.now() == START + timedelta(seconds=30)
-    monkeypatch.setattr(time_integrity, "_utc_wall", lambda: START)
-    assert time_integrity.now() == START
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert time_integrity.kernel_synchronization() is UNKNOWN
 
 
-@pytest.mark.parametrize(
-    ("marker", "directory", "platform", "expected"),
-    [
-        (True, True, "posix", SYNC),
-        (False, True, "posix", UNSYNC),
-        (False, False, "posix", UNKNOWN),
-        (True, True, "nt", UNKNOWN),
-    ],
-)
-def test_systemd_timesyncd_marker_is_read_without_running_a_program(
-    tmp_path: Path, marker: bool, directory: bool, platform: str, expected: SyncEvidence
+def test_the_real_probe_reports_unknown_on_a_32_bit_layout(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    root = tmp_path / "timesync"
-    if directory:
-        root.mkdir()
-    if marker:
-        (root / "synchronized").touch()
-    assert time_integrity.os_synchronization(root, platform=platform) is expected
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr("ctypes.sizeof", lambda kind: 4)
+    assert time_integrity.kernel_synchronization() is UNKNOWN
+
+
+def test_without_a_guard_stored_time_is_the_wall_clock_in_utc() -> None:
+    assert time_integrity.current() is None
+    assert time_integrity.permits(Operation.PRUNE)  # library use is not protected
+    assert abs(time_integrity.now() - datetime.now(UTC)) < timedelta(seconds=5)
+
+
+def test_the_guard_constructor_takes_the_anchor_once() -> None:
+    clocks = Clocks()
+    calls: list[int] = []
+
+    def wall() -> datetime:
+        calls.append(1)
+        return clocks.wall
+
+    guard = TimeGuard(wall=wall, monotonic=lambda: clocks.mono)
+    after_start = len(calls)
+    guard.now()
+    guard.now()
+    assert len(calls) == after_start, "reading anchored time never reads the wall again"

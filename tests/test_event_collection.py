@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event
+from typing import Any
 from unittest.mock import Mock
 
 import paho.mqtt.client as mqtt
@@ -868,11 +869,11 @@ class ContendingArchive(ObservationArchive):
 
     @contextmanager
     def _connect(
-        self, *, write: bool = False, create: bool = False
+        self, *, write: bool = False, create: bool = False, **gate: Any
     ) -> Iterator[sqlite3.Connection]:
         if write:
             self.started.set()
-        with super()._connect(write=write, create=create) as db:
+        with super()._connect(write=write, create=create, **gate) as db:
             yield db
 
 

@@ -8,7 +8,7 @@ from datetime import datetime
 
 from habiwise import knmi_edr, knmi_refresh, time_integrity
 from habiwise import knmi_notifications as notifications
-from habiwise._cli import SafeArgumentParser, bounded_whole_number, group_id
+from habiwise._cli import REFUSED, SafeArgumentParser, bounded_whole_number, group_id
 from habiwise._weather_cli import report_error, safe_label, utc_timestamp
 from habiwise.event_collection import (
     PRIORITIES,
@@ -285,12 +285,23 @@ def _process(args: argparse.Namespace, archive: ObservationArchive) -> int:
         may_prune=lambda: time_integrity.permits(Operation.PRUNE),
     )
     print(f"Provider requests {result.requests}")
+    if result.unrecorded:
+        print(
+            f"Unrecorded responses {result.unrecorded}: the clock stopped being"
+            " trustworthy before they could be stored. Nothing was stored for them"
+            " and their reservations stay until they expire."
+        )
     for outcome in result.outcomes:
         _print_outcome(outcome)
     if result.stopped is not None:
         _print_stop(result.stopped)
-    print(f"Pruned records {result.pruned}")
+    if time_integrity.permits(Operation.PRUNE):
+        print(f"Pruned records {result.pruned}")
+    else:
+        print("Retention skipped: pruning needs a trusted clock. Nothing was deleted.")
     _print_counts(archive, _utc_now())
+    if result.stopped is not None and result.stopped.decision == "clock-untrusted":
+        return REFUSED
     refused = result.stopped is not None and result.stopped.decision in (
         "group-mismatch",
         "group-unavailable",
