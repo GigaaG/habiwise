@@ -540,3 +540,93 @@ def test_an_unconfirmed_execution_behaves_exactly_as_before(
     cli.side_effect = [provider_response(archive)]
     assert process(archive, "--execute", "--max-requests", "1") == 0
     assert "Provider requests 1" in capsys.readouterr().out
+
+
+def logical_dump(path: Path) -> list[str]:
+    with closing(sqlite3.connect(path)) as db:
+        return list(db.iterdump())
+
+
+def stored_bytes(path: Path) -> dict[str, bytes]:
+    """The database and its write-ahead log; the shared-memory index is not content."""
+    return {
+        suffix: Path(f"{path}{suffix}").read_bytes()
+        for suffix in ("", "-wal")
+        if Path(f"{path}{suffix}").exists()
+    }
+
+
+def with_expired_terminal_rows(archive: ObservationArchive) -> int:
+    """Add settled events and finished work far beyond retention; return the count."""
+    old = NOW - timedelta(days=30)
+    for index in range(3):
+        valid = old - STEP * index
+        record(archive, "Z", valid=valid, at=valid + timedelta(seconds=30))
+    with closing(sqlite3.connect(archive.path)) as db:
+        db.execute(
+            "UPDATE notification_work SET state = 'completed', "
+            "settled_generation = generation, finished_at = ? "
+            "WHERE valid_at < ?",
+            (
+                old.isoformat().replace("+00:00", "Z"),
+                TICK.isoformat().replace("+00:00", "Z"),
+            ),
+        )
+        db.commit()
+    return len(archive.pending_work(1000))
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    ["0000000000000000", "ffffffffffffffff"],
+    ids=["unknown-group", "other-group"],
+)
+def test_a_refused_confirmation_performs_no_housekeeping(
+    archive: ObservationArchive,
+    cli: Mock,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    wrong: str,
+) -> None:
+    record(archive, "A")
+    with_expired_terminal_rows(archive)
+    twin = tmp_path / "twin.sqlite3"
+    twin.write_bytes(archive.path.read_bytes())
+    # The fixture is meaningful: an ordinary cycle would delete the expired rows.
+    assert ObservationArchive(twin).prune_notifications(NOW, POLICY) > 0
+    before_dump, before_bytes = logical_dump(archive.path), stored_bytes(archive.path)
+
+    result = process(
+        archive, "--execute", "--max-requests", "1", "--expect-group", wrong
+    )
+
+    output = capsys.readouterr().out
+    assert result == 1 and cli.call_count == 0
+    assert "Provider requests 0" in output and "Pruned records 0" in output
+    assert logical_dump(archive.path) == before_dump
+    assert stored_bytes(archive.path) == before_bytes
+
+
+def test_a_confirmation_with_nothing_eligible_performs_no_housekeeping(
+    archive: ObservationArchive, cli: Mock, tmp_path: Path
+) -> None:
+    with_expired_terminal_rows(archive)
+    before_dump, before_bytes = logical_dump(archive.path), stored_bytes(archive.path)
+
+    result = process(
+        archive, "--execute", "--max-requests", "1", "--expect-group", "0" * 16
+    )
+
+    assert result == 1 and cli.call_count == 0
+    assert logical_dump(archive.path) == before_dump
+    assert stored_bytes(archive.path) == before_bytes
+
+
+def test_an_unconfirmed_cycle_still_prunes_expired_rows(
+    archive: ObservationArchive, cli: Mock
+) -> None:
+    with_expired_terminal_rows(archive)
+    before = len(logical_dump(archive.path))
+
+    assert process(archive, "--execute", "--max-requests", "1") == 0
+    assert len(logical_dump(archive.path)) < before

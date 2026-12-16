@@ -635,6 +635,18 @@ request, reserves nothing and exits with status 1. Run the preview again and
 confirm the new group. Without `--expect-group` the cycle serves whatever is
 next, as before.
 
+A refused confirmation is read-only. It makes no request, reserves no allowance,
+claims no work, changes no fairness counter or generation, and skips the cycle's
+retention step, so unrelated expired rows stay exactly as they were.
+
+The group identifier is deliberately specific to the KNMI collection. It is the
+first 16 hexadecimal digits of a SHA-256 digest over a versioned (`group1`)
+canonical string of the source, origin, station, sorted parameter IDs and every
+tick with its work generation. It assumes the source namespace, the ten-minute
+reporting grid and the planner's grouping rules; it is not a general-purpose
+fingerprint and is not guaranteed stable across planner changes. It contains no
+credential.
+
 ### Execute a cycle
 
 ```powershell

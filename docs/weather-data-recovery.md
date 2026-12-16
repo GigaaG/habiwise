@@ -639,14 +639,33 @@ function Invoke-Archive {
     if ($LASTEXITCODE -ne 0) { throw "Archive command failed. Stop validation." }
 }
 
+$script:EdrRequests = 0
+$script:EdrCeiling = 3
+
+function ConvertTo-CanonicalParameters([string]$Value) {
+    (($Value -split ',') | ForEach-Object { $_.Trim() } | Sort-Object) -join ','
+}
+
+function ConvertTo-UtcTick([string]$Value) {
+    $style = [System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal
+    [DateTime]::Parse($Value, [System.Globalization.CultureInfo]::InvariantCulture, $style)
+}
+
 function Invoke-ValidationRequest {
-    # Print the complete preview, verify the one planned group is the intended
-    # one, then pass its identifier so the request is made only for that group.
+    # Show the complete preview, verify that its single planned group is exactly the
+    # intended one, then pass its identifier so the request is made only for that
+    # group. Parameters are compared as sets: the preview orders them ff,ta.
     param(
         [Parameter(Mandatory)][string]$Station,
         [Parameter(Mandatory)][string]$Parameters,
-        [Parameter(Mandatory)][ValidateSet("event", "recovery")][string]$Origin
+        [Parameter(Mandatory)][ValidateSet("event", "recovery")][string]$Origin,
+        [Parameter(Mandatory)][string]$First,
+        [string]$Last = $First,
+        [Parameter(Mandatory)][int]$Ticks
     )
+    if ($script:EdrRequests -ge $script:EdrCeiling) {
+        throw "The validation ceiling of $script:EdrCeiling EDR requests is used up."
+    }
     $preview = Invoke-Archive process-knmi --max-requests 1
     $preview | ForEach-Object { Write-Host $_ }
     if (-not ($preview -match '^Shared KNMI request gate eligible\b')) {
@@ -654,15 +673,26 @@ function Invoke-ValidationRequest {
     }
     $planned = @($preview | Where-Object { $_ -match '^Planned request \d+ \(' })
     if ($planned.Count -ne 1) { throw "Expected exactly one planned request." }
-    $line = $planned[0]
-    $station = [regex]::Escape($Station)
-    $parameters = [regex]::Escape($Parameters)
-    if ($line -notmatch "\s$station\s+$parameters\s" -or $line -notmatch "\sorigin $Origin\s") {
-        throw "The planned group is not the intended station, parameters and origin."
+    $pattern = '^Planned request 1 \([^)]*\)\s+(\S+)\s+(\S+)\s+(\S+)(?: to (\S+))?\s+ticks (\d+)\s+priority \S+\s+waiting since \S+\s+origin (event|recovery)\s+group ([0-9a-f]{16})\s*$'
+    if ($planned[0] -notmatch $pattern) { throw "The planned request line is not in the expected format." }
+    $found = @{
+        Station = $Matches[1]; Parameters = ConvertTo-CanonicalParameters $Matches[2]
+        First = ConvertTo-UtcTick $Matches[3]
+        Last = ConvertTo-UtcTick $(if ($Matches[4]) { $Matches[4] } else { $Matches[3] })
+        Ticks = [int]$Matches[5]; Origin = $Matches[6]; Group = $Matches[7]
     }
-    if ($line -notmatch '\sgroup ([0-9a-f]{16})\s*$') { throw "No group identifier in the preview." }
-    $group = $Matches[1]
-    & uv @cli process-knmi --execute --max-requests 1 --expect-group $group | Tee-Object -Variable result
+    $wanted = @{
+        Station = $Station; Parameters = ConvertTo-CanonicalParameters $Parameters
+        First = ConvertTo-UtcTick $First; Last = ConvertTo-UtcTick $Last
+        Ticks = $Ticks; Origin = $Origin
+    }
+    foreach ($name in $wanted.Keys) {
+        if ($found[$name] -ne $wanted[$name]) {
+            throw "The planned group differs in ${name}: expected $($wanted[$name]), preview shows $($found[$name])."
+        }
+    }
+    $script:EdrRequests++
+    & uv @cli process-knmi --execute --max-requests 1 --expect-group $found.Group | Tee-Object -Variable result
     if ($LASTEXITCODE -ne 0) { throw "EDR acquisition failed or the group changed. Stop validation." }
     if (-not ($result -match '^Provider requests 1$')) {
         throw "Expected one EDR request. This validation step is incomplete."
@@ -685,7 +715,7 @@ Invoke-Archive event-status
 # 3. One EDR request for the received event work.
 Invoke-Archive process-knmi --max-requests 1
 # After confirming the intended event group and gate, run:
-# Invoke-ValidationRequest -Station 0-20000-0-06249 -Parameters ta,ff -Origin event
+# Invoke-ValidationRequest -Station 0-20000-0-06249 -Parameters "ta,ff" -Origin event -First <first tick> -Last <last tick> -Ticks <count>
 
 # 4. A naturally incomplete selection: the fresh archive lacks the ticks before
 #    reception. Declare coverage from three hours ago and identify the gap locally.
@@ -703,7 +733,7 @@ Invoke-Archive recover-knmi @selection
 # 6. Recovery through the shared gate: one request for the missing window.
 Invoke-Archive process-knmi --max-requests 1
 # After confirming the intended recovery group and gate, run:
-# Invoke-ValidationRequest -Station 0-20000-0-06249 -Parameters ta,ff -Origin recovery
+# Invoke-ValidationRequest -Station 0-20000-0-06249 -Parameters "ta,ff" -Origin recovery -First <first tick> -Last <last tick> -Ticks <count>
 
 # 7. Recovered validity and provenance.
 $start = $since
@@ -717,7 +747,7 @@ Invoke-Archive event-status
 # Optional third EDR request, only if the preview identifies an intended group.
 Invoke-Archive process-knmi --max-requests 1
 # If the preview shows an intended eligible group, run Invoke-ValidationRequest
-# with its station, parameters and origin (event or recovery).
+# with its station, parameters, origin, interval and tick count.
 
 # 9. SQLite integrity, foreign keys, provenance and stored columns.
 @'

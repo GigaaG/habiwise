@@ -512,6 +512,10 @@ def run_cycle(
         outcomes.append(
             store.finish_work(claim, clock, policy, acquisition, assessment)
         )
+    if expected_group is not None and not outcomes:
+        # A confirmation that was refused, is stale or could not be checked is not
+        # an occasion for housekeeping: nothing in the archive changes.
+        return CycleResult(0, (), stopped, 0)
     pruned = store.prune_notifications(clock(), policy) if may_prune() else 0
     return CycleResult(len(outcomes), tuple(outcomes), stopped, pruned)
 
