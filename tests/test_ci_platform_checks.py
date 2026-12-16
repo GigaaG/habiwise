@@ -107,3 +107,42 @@ def test_a_skip_that_does_not_apply_to_the_platform_is_not_required(
     ] = "skipped"
     assert list(verifier().problems(report(tmp_path, windows), "win32")) == []
     assert list(verifier().problems(report(tmp_path, linux), "linux")) == []
+
+
+# --- The generated C source of the native ABI check -------------------------------------------
+
+ABI_SCRIPT = Path(__file__).parent.parent / "scripts" / "check_timex_abi.py"
+
+
+def abi_check() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("check_timex_abi", ABI_SCRIPT)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_generated_c_source_has_whole_statements_with_escaped_newlines() -> None:
+    """A real line break inside a printf literal once made the compiler fail."""
+    module = abi_check()
+    source: str = module.PROGRAM
+    printed = [line for line in source.splitlines() if "printf(" in line]
+    labels = ["size", "alignment", *module.FIELDS, "time"]
+    assert len(printed) == len(labels)
+    for label, line in zip(labels, printed, strict=True):
+        # One statement per line: balanced quotes, a closed call, the C escape \n.
+        assert line.count('"') == 2, line
+        escape = chr(92) + "n"  # a backslash and an n, as C source spells a newline
+        assert line.startswith(f'  printf("{label} %zu{escape}", '), line
+        assert line.endswith(");"), line
+    assert source.endswith("}\n") and "\r" not in source
+    assert source.count("{") == source.count("}") == 1
+
+
+def test_every_field_the_native_check_compares_exists_in_the_ctypes_mirror() -> None:
+    from habiwise import time_integrity
+
+    module = abi_check()
+    for name in module.FIELDS:
+        assert hasattr(time_integrity._Timex, name), name
+    assert hasattr(time_integrity._Timex, "time_sec")

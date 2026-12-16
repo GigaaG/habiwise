@@ -25,18 +25,35 @@ FIELDS = (
     "tick",
     "tai",
 )
-PROGRAM = (
-    "#include <stdio.h>\n#include <stddef.h>\n#include <sys/timex.h>\n"
-    "int main(void) {\n"
-    '  printf("size %zu\n", sizeof(struct timex));\n'
-    '  printf("alignment %zu\n", _Alignof(struct timex));\n'
-    + "".join(
-        f'  printf("{name} %zu\n", offsetof(struct timex, {name}));\n'
-        for name in FIELDS
-    )
-    + '  printf("time %zu\n", offsetof(struct timex, time));\n'
-    "  return 0;\n}\n"
-)
+# The two characters backslash and n: C's newline escape inside a string literal.
+# They must reach the generated source as written, never as a real line break.
+C_NEWLINE = "\\n"
+
+
+def _show(label: str, expression: str) -> str:
+    return f'  printf("{label} %zu{C_NEWLINE}", {expression});' + chr(10)
+
+
+def program() -> str:
+    """The C source: one statement per line, each printing `label value`."""
+    lines = [
+        "#include <stdio.h>",
+        "#include <stddef.h>",
+        "#include <sys/timex.h>",
+        "int main(void) {",
+    ]
+    statements = [
+        _show("size", "sizeof(struct timex)"),
+        _show("alignment", "_Alignof(struct timex)"),
+        *(_show(name, f"offsetof(struct timex, {name})") for name in FIELDS),
+        _show("time", "offsetof(struct timex, time)"),
+    ]
+    lines += [statement.rstrip(chr(10)) for statement in statements]
+    lines += ["  return 0;", "}"]
+    return chr(10).join(lines) + chr(10)
+
+
+PROGRAM = program()
 
 
 def native_layout() -> dict[str, int]:
