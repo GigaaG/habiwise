@@ -1,6 +1,7 @@
 """Clock classification, the immutable anchor, the execution-local context and the matrix."""
 
 import contextvars
+import ctypes
 import sys
 import threading
 from datetime import UTC, datetime, timedelta
@@ -566,3 +567,42 @@ def test_the_guard_constructor_takes_the_anchor_once() -> None:
     guard.now()
     guard.now()
     assert len(calls) == after_start, "reading anchored time never reads the wall again"
+
+
+def test_the_timex_layout_matches_the_64_bit_linux_abi() -> None:
+    """`struct timex` on x86-64 and AArch64 Linux: 208 bytes, 8-byte alignment.
+
+    Platform independent: it checks the declared layout only. The offsets are those
+    of the kernel's `struct timex` for LP64 targets and of a read-only x86-64 Linux
+    check (size 208, alignment 8, maxerror 24, status 40, time 72, tai 160). This is
+    not evidence from an ARM64 or Raspberry Pi host; that stays under issue #50.
+    """
+    timex = time_integrity._Timex
+    assert ctypes.sizeof(timex) == 208
+    assert ctypes.alignment(timex) == 8
+    offsets = {name: getattr(timex, name).offset for name, *_ in timex._fields_}
+    assert offsets["modes"] == 0
+    assert offsets["offset"] == 8
+    assert offsets["maxerror"] == 24
+    assert offsets["status"] == 40
+    assert offsets["time_sec"] == 72
+    assert offsets["tick"] == 88
+    assert offsets["shift"] == 112
+    assert offsets["tai"] == 160
+    assert offsets["padding"] == 164
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="adjtimex exists on Linux only"
+)
+def test_the_kernel_clock_can_be_read_without_changing_it() -> None:
+    """A real read-only (modes = 0) adjtimex call: no privilege, no adjustment."""
+    first = time_integrity._read_kernel_clock()
+    if first is None:
+        pytest.skip("this kernel or sandbox does not answer a read-only adjtimex")
+    second = time_integrity._read_kernel_clock()
+    assert second is not None
+    assert 0 <= first.state <= 5 and first.status >= 0 and first.maxerror_us >= 0
+    # Reading changes nothing: the status flags are identical across two reads.
+    assert first.status == second.status
+    assert time_integrity.kernel_synchronization() in set(SyncEvidence)
