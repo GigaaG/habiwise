@@ -431,3 +431,13 @@ def test_a_repeated_identical_interval_is_counted_once() -> None:
         len(zonneplan_api.parse_electricity_prices(_prices(same, dict(same))).tariffs)
         == 1
     )
+
+
+@pytest.mark.parametrize("identifier", ["../admin", "a/b", "a?b=1", "", "x" * 65, 7])
+def test_identifiers_that_could_alter_a_request_path_are_refused(
+    identifier: object,
+) -> None:
+    document = account()
+    document["address_groups"][0]["connections"][0]["uuid"] = identifier  # type: ignore[index]
+    with pytest.raises(InvalidResponse):
+        zonneplan_api.parse_households(document)

@@ -12,6 +12,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -618,6 +619,14 @@ def parse_gas_prices(data: object) -> PriceChart:
 # -- account structure -------------------------------------------------------
 
 
+_IDENTIFIER = re.compile(r"[A-Za-z0-9-]{1,64}")
+
+
+def valid_identifier(value: object) -> bool:
+    """Identifiers are put into request paths, so only plain ones are accepted."""
+    return isinstance(value, str) and _IDENTIFIER.fullmatch(value) is not None
+
+
 @dataclass(frozen=True, slots=True)
 class Household:
     """One address group and the connections that serve its energy data."""
@@ -635,14 +644,16 @@ def parse_households(data: object) -> tuple[Household, ...]:
     for item in _sequence(_mapping(data).get("address_groups")):
         group = _mapping(item)
         identifier = group.get("uuid")
-        if not isinstance(identifier, str) or not identifier:
+        if not isinstance(identifier, str) or not valid_identifier(identifier):
             raise InvalidResponse
         found: dict[str, str] = {}
         p1_has_gas = False
         for connection_item in _sequence(group.get("connections")):
             connection = _mapping(connection_item)
             connection_id = connection.get("uuid")
-            if not isinstance(connection_id, str) or not connection_id:
+            if not isinstance(connection_id, str) or not valid_identifier(
+                connection_id
+            ):
                 raise InvalidResponse
             for contract_item in _sequence(connection.get("contracts") or []):
                 contract = _mapping(contract_item)

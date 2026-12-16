@@ -44,6 +44,7 @@ from habiwise.zonneplan_api import (
     parse_gas,
     parse_gas_prices,
     parse_summary,
+    valid_identifier,
 )
 
 STATE_FILE_ENV = "HABIWISE_ZONNEPLAN_STATE"
@@ -95,6 +96,16 @@ class Selection:
     p1_connection: str | None
     gas_connection: str | None
     p1_has_gas: bool
+
+    def __post_init__(self) -> None:
+        for value in (
+            self.address_group,
+            self.electricity_connection,
+            self.p1_connection,
+            self.gas_connection,
+        ):
+            if value is not None and not valid_identifier(value):
+                raise ValueError("A selected identifier is not a plain identifier")
 
     @classmethod
     def of(cls, household: Household) -> "Selection":
