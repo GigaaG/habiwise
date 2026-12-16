@@ -23,6 +23,7 @@ from habiwise._event_cli import (
     _print_outcome,
     _print_stop,
     print_recovery_progress,
+    print_request_accounting,
 )
 from habiwise._weather_cli import report_error, safe_label, utc_timestamp
 from habiwise.collection_session import (
@@ -450,13 +451,10 @@ def _collect(args: argparse.Namespace, archive: ObservationArchive) -> int:
         print(
             f"Provider requests {acquisition.requests}  waited {acquisition.waited:.0f} s"
         )
-        unrecorded = sum(cycle.unrecorded for cycle in acquisition.cycles)
-        if unrecorded:
-            print(
-                f"Unrecorded responses {unrecorded}: the clock stopped being"
-                " trustworthy before they could be stored. Nothing was stored for"
-                " them and their reservations stay until they expire."
-            )
+        print_request_accounting(
+            sum(cycle.unrecorded for cycle in acquisition.cycles),
+            sum(cycle.undispatched for cycle in acquisition.cycles),
+        )
         for cycle in acquisition.cycles:
             for outcome in cycle.outcomes:
                 _print_outcome(outcome)

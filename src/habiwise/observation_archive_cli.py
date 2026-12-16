@@ -25,7 +25,7 @@ from habiwise import (
     wow,
     wow_history,
 )
-from habiwise._cli import SafeArgumentParser, iso_timestamp
+from habiwise._cli import REFUSED, SafeArgumentParser, iso_timestamp
 from habiwise._weather_cli import report_error, safe_label, utc_timestamp
 from habiwise.observation_archive import (
     DEFAULT_ARCHIVE_PATH,
@@ -41,6 +41,7 @@ from habiwise.observation_archive import (
     variable_id,
     variables_by_id,
 )
+from habiwise.time_integrity import Operation
 from habiwise.weather_observations import StationIdentity
 
 _VARIABLES = variables_by_id()
@@ -311,6 +312,16 @@ def _refresh_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
                     f"  {parameter}  valid {_show_time(reading.valid_at)}"
                     f"  available {_show_time(reading.available_at)}"
                 )
+    if any(row.decision == "dispatch-refused" for row in rows):
+        print(
+            "Reserved but not dispatched: the clock stopped being trustworthy after"
+            " the reservation committed, so no provider request was made for the"
+            " scope marked dispatch-refused. Its reservation stays held until it"
+            " expires; no request allowance was restored. Check time-status, then"
+            " rerun.",
+            file=sys.stderr,
+        )
+        return REFUSED
     return int(
         any(row.attempted and row.decision not in ("stored", "empty") for row in rows)
     )
@@ -424,12 +435,18 @@ def _import_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
                 flush=True,
             )
             try:
+                # The reservation above is no authority to dispatch now.
+                time_integrity.check_dispatch(Operation.ACQUIRE, "import_dispatch")
                 result = knmi_edr.fetch_history(
                     chunk.station.station_id,
                     chunk.start,
                     chunk.end,
                     parameters=chunk.parameters,
                 )
+            except time_integrity.DispatchRefused:
+                # Nothing was requested: the claim stays held, never released early.
+                attempted -= 1
+                raise
             except knmi_edr.KnmiConfigurationError:
                 attempted -= 1
                 archive.release_source(

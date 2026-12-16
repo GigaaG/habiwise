@@ -17,7 +17,17 @@ one request. This module keeps the decision small, pure and fail closed:
   it for one invocation, which permits reception, admission and acquisition.
 * The archive asks the active guard to authorize each durable transaction with
   evidence read inside that transaction, so a startup assessment never
-  authorizes a later mutation by itself.
+  authorizes a later mutation by itself. A transaction that needs a trusted or
+  attested clock is checked again immediately before it commits and rolls back
+  when trust was lost in between.
+* A committed reservation does not authorize a later request. Every provider
+  dispatch asks the guard again, as late as practical before transport work
+  starts (`check_dispatch`), and a refusal there (`DispatchRefused`) happens
+  strictly before any transport work. The check and the network are not atomic:
+  the clock can still step between the last check and the packet leaving.
+* Accounting for work this invocation itself reserved (`Operation.SETTLE`) stays
+  possible after trust is lost, but only for the reservations, claims and holds
+  this invocation recorded (`own`), never for another invocation's.
 
 Nothing here sets the system clock, contacts a time service or runs a program.
 The guard is held in a `ContextVar`, so each thread and nested command has its
@@ -68,10 +78,11 @@ class Operation(StrEnum):
     ADMIT = "admit"  # recovery admission and durable coverage advancement
     ACQUIRE = "acquire"  # provider requests and new availability stamps
     PRUNE = "prune"  # retention that deletes history
-    # Accounting for a provider request or reception that an authorized start
-    # already made: failure streaks, holds, gate release. It stores no observation
-    # and creates no availability stamp. Allowed for the rest of an invocation
-    # whose own start was trusted or attested, whatever happens to the clock.
+    # Accounting for a provider request or reception that this invocation was
+    # authorized to make: failure streaks, holds, gate release. It stores no
+    # observation and creates no availability stamp. With a trusted or attested
+    # clock it is ordinary; after trust is lost it covers only the reservation,
+    # claim or hold this invocation itself recorded. Never another invocation's.
     SETTLE = "settle"
     # Moving a scan pointer that lies ahead of the clock back to its coverage
     # start. It changes no observation, and it needs positive evidence.
@@ -203,6 +214,15 @@ class ClockRefused(Exception):
         self.boundary = boundary
 
 
+class DispatchRefused(ClockRefused):
+    """A provider dispatch was refused because the clock could not be trusted.
+
+    Raised strictly before any transport work: no socket was opened, no request
+    was written and no broker connection was attempted. A reservation that was
+    committed earlier stays in place until it expires.
+    """
+
+
 def classify(
     now: datetime,
     sync: SyncEvidence,
@@ -260,6 +280,8 @@ class TimeGuard:
         self._evidence, self._attested = evidence, attested
         self._stepped = False
         self._latched: Assessment | None = None
+        self._owned: set[tuple[object, ...]] = set()
+        self._transports = 0
         # The anchor is taken once and never replaced during this invocation.
         self._anchor_wall = wall()
         self._anchor_mono = monotonic()
@@ -305,18 +327,67 @@ class TimeGuard:
         return operation in _ALWAYS or self.assess().permits(operation)
 
     def authorize(
-        self, operation: Operation, evidence: Evidence, boundary: str = ""
+        self,
+        operation: Operation,
+        evidence: Evidence,
+        boundary: str = "",
+        *,
+        owns: tuple[object, ...] | None = None,
     ) -> Assessment:
-        """Authorize one durable transaction with evidence read inside it."""
+        """Authorize one durable transaction with evidence read inside it.
+
+        Settlement is ordinary while the clock is trusted or attested. After
+        trust is lost it needs `owns`: the identity of a reservation, claim or
+        hold that this invocation recorded earlier (see `own`).
+        """
         assessment = self.assess(evidence)
         allowed = operation in _ALWAYS or assessment.permits(operation)
-        if operation is Operation.SETTLE:
-            # Only requests this invocation was itself authorized to make, and
-            # only accounting for them, whatever the clock has done since.
-            allowed = self.startup.state in (TimeState.TRUSTED, TimeState.ATTESTED)
+        if operation is Operation.SETTLE and not allowed:
+            allowed = owns is not None and owns in self._owned
         if not allowed:
             raise ClockRefused(assessment, operation, boundary)
         return assessment
+
+    def verify(
+        self, operation: Operation, evidence: Evidence, boundary: str = ""
+    ) -> None:
+        """Check again just before a transaction commits; raise to roll it back.
+
+        Reads no archive evidence: the transaction holds the write lock, so no
+        other process can add evidence, and the rows read now would include this
+        transaction's own uncommitted stamps. A fresh probe and step check is the
+        only new information. Settlement is never withheld here: accounting for
+        a request that was already made must complete.
+        """
+        if operation in _ALWAYS or operation is Operation.SETTLE:
+            return
+        assessment = self.assess(evidence)
+        if not assessment.permits(operation):
+            raise ClockRefused(assessment, operation, boundary)
+
+    def check_dispatch(
+        self, operation: Operation, boundary: str, *, transport: bool = False
+    ) -> None:
+        """Refuse a provider dispatch unless the clock is trustworthy right now.
+
+        With `transport` the caller is the code that starts network work, and a
+        pass is counted as a request initiated: counted conservatively, before
+        the transport can fail, so an ambiguous attempt is never reported as none.
+        """
+        assessment = self.assess()
+        if not assessment.permits(operation):
+            raise DispatchRefused(assessment, operation, boundary)
+        if transport:
+            self._transports += 1
+
+    @property
+    def transports(self) -> int:
+        """Provider requests and connections initiated through the transport layer."""
+        return self._transports
+
+    def own(self, token: tuple[object, ...]) -> None:
+        """Record that this invocation committed the reservation, claim or hold `token`."""
+        self._owned.add(token)
 
 
 _active: ContextVar[TimeGuard | None] = ContextVar("habiwise_time_guard", default=None)
@@ -347,6 +418,35 @@ def permits(operation: Operation) -> bool:
     """Whether a new phase may start. Always true when no guard is active."""
     guard = _active.get()
     return guard is None or guard.permits(operation)
+
+
+def check_dispatch(
+    operation: Operation, boundary: str, *, transport: bool = False
+) -> None:
+    """Refuse the provider dispatch about to happen, as late as practical.
+
+    Call it immediately before the request or connection is started, in the
+    thread that owns the command: a worker thread has no guard and would be
+    allowed silently, so capture and pass the check explicitly if one is added.
+    A reservation's earlier authorization is never enough, because time passes
+    between the reservation and the dispatch.
+    """
+    guard = _active.get()
+    if guard is not None:
+        guard.check_dispatch(operation, boundary, transport=transport)
+
+
+def transports() -> int:
+    """Requests and connections initiated so far through the transport layer."""
+    guard = _active.get()
+    return guard.transports if guard is not None else 0
+
+
+def own(token: tuple[object, ...]) -> None:
+    """Record a committed reservation, claim or hold as this invocation's own."""
+    guard = _active.get()
+    if guard is not None:
+        guard.own(token)
 
 
 @contextmanager
@@ -481,6 +581,7 @@ __all__ = [
     "TOLERANCE",
     "Assessment",
     "ClockRefused",
+    "DispatchRefused",
     "Evidence",
     "FutureScope",
     "KernelClock",
@@ -492,9 +593,12 @@ __all__ = [
     "active",
     "behavior_matrix",
     "bound_now",
+    "check_dispatch",
     "classify",
     "current",
     "kernel_synchronization",
     "now",
+    "own",
     "permits",
+    "transports",
 ]

@@ -23,6 +23,7 @@ from habiwise import time_integrity
 from habiwise.event_collection import ProviderEvent, Receipt, ReceiptDeferred
 from habiwise.knmi_edr import HISTORY_START, HISTORY_STEP
 from habiwise.recovery import LOCAL, PERMANENT, TRANSIENT
+from habiwise.time_integrity import Operation
 
 API_KEY_ENV = credentials.NOTIFICATION_API_KEY_ENV
 # The one supported delivery limit for a reception session and for the delivery
@@ -279,6 +280,11 @@ def _start(
     connect_properties.SessionExpiryInterval = expiry
     connect_properties.ReceiveMaximum = 1
     connect_properties.MaximumPacketSize = _MAX_PAYLOAD + 1024
+    # The last check before the connection. paho runs here, in the command's own
+    # thread, and never reconnects by itself (reconnect_on_failure is off), so
+    # every connection attempt passes through this line. It cannot be atomic with
+    # the socket being opened.
+    time_integrity.check_dispatch(Operation.RECEIVE, "mqtt", transport=True)
     if (
         client.connect(
             HOST,

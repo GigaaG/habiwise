@@ -19,6 +19,7 @@ from habiwise.provider_refresh import (
     RefreshPolicy,
     RefreshScope,
 )
+from habiwise.time_integrity import Operation
 from habiwise.weather_observations import (
     ObservedVariable,
     StationIdentity,
@@ -439,13 +440,27 @@ class WorkStore(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class CycleResult:
+    """What one cycle did, counting each stage of a request separately.
+
+    A reservation is a durable claim on the shared provider gate. A dispatch is
+    the provider callback being invoked. Only a dispatch is a provider request:
+    `requests` counts dispatches, whether the response was stored, failed,
+    timed out, was refused at settlement or never produced an outcome object.
+    When it is unclear whether transport work started, the request is counted.
+    """
+
     requests: int
     outcomes: tuple[WorkOutcome, ...]
     stopped: ClaimResult | None
     pruned: int
-    # Requests made whose response could not be recorded because the clock stopped
-    # being trustworthy first. Their reservations stay until they expire.
+    # Dispatched requests whose response could not be stored, or whose failure
+    # could not be accounted, because the clock stopped being trustworthy first.
+    # Their reservations stay until they expire.
     unrecorded: int = 0
+    # Reservations committed whose dispatch was refused because the clock lost
+    # trust in between. No provider request was made. The reservation and the
+    # provider gate hold stay until they expire; nothing is released early.
+    undispatched: int = 0
 
 
 def run_cycle(
@@ -480,7 +495,7 @@ def run_cycle(
         raise ValueError("A confirmed group needs a budget of exactly one request.")
     outcomes: list[WorkOutcome] = []
     stopped: ClaimResult | None = None
-    unrecorded = 0
+    unrecorded = dispatched = undispatched = 0
     for slot in range(limit):
         if not proceed():
             stopped = ClaimResult("clock-untrusted")
@@ -514,7 +529,27 @@ def run_cycle(
             break
         claim = result.claim
         try:
+            # The reservation committed earlier is no authority to dispatch now:
+            # time has passed, and the clock may have stepped or lost its
+            # synchronization. Decide again, immediately before the callback.
+            time_integrity.check_dispatch(Operation.ACQUIRE, "dispatch")
+        except time_integrity.DispatchRefused:
+            undispatched += 1
+            stopped = ClaimResult("clock-untrusted")
+            break
+        dispatched += 1  # counted before the call: an interrupted call was made
+        started = time_integrity.transports()
+        try:
             acquisition = acquire(claim)
+        except time_integrity.DispatchRefused:
+            # The transport layer refused before it started any network work.
+            if time_integrity.transports() == started:
+                dispatched -= 1
+                undispatched += 1
+            else:
+                unrecorded += 1
+            stopped = ClaimResult("clock-untrusted")
+            break
         except AcquisitionFailure as failure:
             try:
                 outcomes.append(
@@ -537,8 +572,10 @@ def run_cycle(
             break
     if expected_group is not None and not outcomes:
         # A confirmation that was refused, is stale or could not be checked is not
-        # an occasion for housekeeping: nothing in the archive changes.
-        return CycleResult(0, (), stopped, 0)
+        # an occasion for housekeeping: nothing in the archive changes. What was
+        # dispatched is still reported: a response that was refused settlement
+        # leaves no outcome, but the request was made.
+        return CycleResult(dispatched, (), stopped, 0, unrecorded, undispatched)
     pruned = 0
     if may_prune():
         try:
@@ -546,7 +583,7 @@ def run_cycle(
         except time_integrity.ClockRefused:
             pass  # retention waits for a trusted clock; nothing was deleted
     return CycleResult(
-        len(outcomes) + unrecorded, tuple(outcomes), stopped, pruned, unrecorded
+        dispatched, tuple(outcomes), stopped, pruned, unrecorded, undispatched
     )
 
 

@@ -45,34 +45,6 @@ def stamp(value: datetime) -> str:
     return value.isoformat().replace("+00:00", "Z")
 
 
-@pytest.fixture
-def clocks(monkeypatch: pytest.MonkeyPatch) -> Clocks:
-    """Each command reads these clocks, as a new process would."""
-    fake = Clocks()
-    fake.install()
-    monkeypatch.setattr("time.sleep", fake.run)  # waits advance both clocks
-    return fake
-
-
-@pytest.fixture
-def database(tmp_path: Path) -> Path:
-    return tmp_path / "time.sqlite3"
-
-
-@pytest.fixture
-def providers(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
-    """Provider access that fails the test unless it is replaced."""
-    guards = {
-        "mqtt": Mock(side_effect=AssertionError("unexpected MQTT connection")),
-        "edr": Mock(side_effect=AssertionError("unexpected EDR request")),
-    }
-    monkeypatch.setattr(knmi_notifications, "collect", guards["mqtt"])
-    monkeypatch.setattr(knmi_edr, "fetch_ticks", guards["edr"])
-    monkeypatch.setenv(knmi_edr.API_KEY_ENV, "dummy-edr-key-for-time-tests")
-    monkeypatch.setenv(knmi_notifications.API_KEY_ENV, "dummy-notification-key")
-    return guards
-
-
 def main(database: Path, *arguments: str, trust: bool = False) -> int:
     prefix = ["--database", str(database)] + (["--trust-clock"] if trust else [])
     return observation_archive_cli.main([*prefix, *arguments])

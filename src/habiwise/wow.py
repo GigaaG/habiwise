@@ -12,6 +12,7 @@ from urllib.request import Request, build_opener
 from habiwise import time_integrity
 from habiwise._provider_http import NoRedirects, retry_after
 from habiwise.home import Coordinates
+from habiwise.time_integrity import Operation
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
     MeasurementInterval,
@@ -77,6 +78,8 @@ def _request() -> tuple[object, datetime]:
     request = Request(
         ENDPOINT, headers={"Accept": "application/geo+json, application/json"}
     )
+    # The last check before the network. It cannot be atomic with the request.
+    time_integrity.check_dispatch(Operation.ACQUIRE, "wow", transport=True)
     try:
         with _OPENER.open(request, timeout=_TIMEOUT) as response:
             body = response.read(_MAX_BYTES + 1)

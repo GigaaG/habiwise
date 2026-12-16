@@ -148,6 +148,9 @@ def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
     client_id, _ = archive.notification_session(notifications.SOURCE, _utc_now())
     printer = ReceptionPrinter()
     try:
+        # The session record above is a separate, earlier transaction: decide
+        # again immediately before connecting.
+        time_integrity.check_dispatch(Operation.RECEIVE, "receive_dispatch")
         notifications.collect(
             limits,
             client_id,
@@ -157,6 +160,13 @@ def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
             ),
             printer,
         )
+    except time_integrity.DispatchRefused:
+        print(
+            "Time integrity: the MQTT connection was refused after the session was"
+            " recorded. No connection was attempted. Check time-status, then rerun.",
+            file=sys.stderr,
+        )
+        return REFUSED
     finally:
         printer.summary()
     return 0
@@ -285,12 +295,7 @@ def _process(args: argparse.Namespace, archive: ObservationArchive) -> int:
         may_prune=lambda: time_integrity.permits(Operation.PRUNE),
     )
     print(f"Provider requests {result.requests}")
-    if result.unrecorded:
-        print(
-            f"Unrecorded responses {result.unrecorded}: the clock stopped being"
-            " trustworthy before they could be stored. Nothing was stored for them"
-            " and their reservations stay until they expire."
-        )
+    print_request_accounting(result.unrecorded, result.undispatched)
     for outcome in result.outcomes:
         _print_outcome(outcome)
     if result.stopped is not None:
@@ -309,6 +314,29 @@ def _process(args: argparse.Namespace, archive: ObservationArchive) -> int:
     return int(
         refused or any(outcome.result != "stored" for outcome in result.outcomes)
     )
+
+
+def print_request_accounting(unrecorded: int, undispatched: int) -> None:
+    """Say what happened to requests that did not end in a stored outcome.
+
+    A request counts as made once the provider callback ran, and stays counted
+    whatever became of its response. A reservation whose dispatch was refused
+    counts as no request: the provider was never contacted.
+    """
+    if unrecorded:
+        print(
+            f"Unrecorded responses {unrecorded}: these requests were made and are"
+            " counted above, but the clock stopped being trustworthy before the"
+            " response or failure could be stored. Nothing was stored for them and"
+            " their reservations stay until they expire."
+        )
+    if undispatched:
+        print(
+            f"Reserved but not dispatched {undispatched}: the clock stopped being"
+            " trustworthy after the reservation committed, so no provider request"
+            " was made. The reservation and the provider gate stay held until they"
+            " expire; no request allowance was restored."
+        )
 
 
 def _print_outcome(outcome: WorkOutcome) -> None:

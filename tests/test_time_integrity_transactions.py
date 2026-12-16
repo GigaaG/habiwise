@@ -65,18 +65,6 @@ SYNC = SyncEvidence.SYNCHRONIZED
 UNKNOWN = SyncEvidence.UNKNOWN
 
 
-@pytest.fixture
-def database(tmp_path: Path) -> Path:
-    return tmp_path / "time.sqlite3"
-
-
-@pytest.fixture
-def archive(database: Path) -> ObservationArchive:
-    result = ObservationArchive(database)
-    result.initialize()
-    return result
-
-
 def scope(station: str = "A") -> RefreshScope:
     return knmi_refresh.scopes([station], ["ta"])[0]
 

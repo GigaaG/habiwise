@@ -8,14 +8,18 @@ from contextvars import ContextVar
 from functools import wraps
 from pathlib import Path
 from typing import Concatenate, Never, ParamSpec, TypeVar
+from unittest.mock import Mock
 
 import pytest
 
-from habiwise import _time_cli
+from habiwise import _time_cli, knmi_edr, knmi_notifications
+from habiwise.observation_archive import ObservationArchive
 from habiwise.time_integrity import Assessment, Evidence, SyncEvidence, TimeGuard
 
 # Shared test helpers live beside the tests; importlib mode does not add this directory.
 sys.path.insert(0, str(Path(__file__).parent))
+
+from _time_support import Clocks  # noqa: E402
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
@@ -122,3 +126,39 @@ def synchronized_clock_for_unrelated_tests() -> Iterator[None]:
     )
     yield
     _time_cli.use_guard_factory(previous)
+
+
+# Fixtures shared by the clock-trust command tests.
+@pytest.fixture
+def clocks(monkeypatch: pytest.MonkeyPatch) -> Clocks:
+    """Each command reads these clocks, as a new process would."""
+    fake = Clocks()
+    fake.install()
+    monkeypatch.setattr("time.sleep", fake.run)  # waits advance both clocks
+    return fake
+
+
+@pytest.fixture
+def database(tmp_path: Path) -> Path:
+    return tmp_path / "time.sqlite3"
+
+
+@pytest.fixture
+def providers(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
+    """Provider access that fails the test unless it is replaced."""
+    guards = {
+        "mqtt": Mock(side_effect=AssertionError("unexpected MQTT connection")),
+        "edr": Mock(side_effect=AssertionError("unexpected EDR request")),
+    }
+    monkeypatch.setattr(knmi_notifications, "collect", guards["mqtt"])
+    monkeypatch.setattr(knmi_edr, "fetch_ticks", guards["edr"])
+    monkeypatch.setenv(knmi_edr.API_KEY_ENV, "dummy-edr-key-for-time-tests")
+    monkeypatch.setenv(knmi_notifications.API_KEY_ENV, "dummy-notification-key")
+    return guards
+
+
+@pytest.fixture
+def archive(database: Path) -> ObservationArchive:
+    result = ObservationArchive(database)
+    result.initialize()
+    return result

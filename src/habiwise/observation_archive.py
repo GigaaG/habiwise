@@ -56,7 +56,7 @@ from habiwise.recovery import (
     ranges,
     ticks,
 )
-from habiwise.time_integrity import Evidence, FutureScope, Operation
+from habiwise.time_integrity import Evidence, FutureScope, Operation, TimeGuard
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
     MeasurementInterval,
@@ -787,12 +787,21 @@ class ObservationArchive:
         create: bool = False,
         operation: Operation | None = None,
         boundary: str = "",
+        owns: tuple[object, ...] | None = None,
+        grants: list[tuple[object, ...]] | None = None,
     ) -> Iterator[sqlite3.Connection]:
         """Open one transaction. Every durable write names the operation it is.
 
         The active clock guard authorizes the operation with evidence read inside
         this same write transaction, so no other process can change that evidence
         between the check and the mutation. A refusal rolls the transaction back.
+        The guard is asked again just before the commit, so a clock that lost
+        trust while the transaction ran cannot commit a time-dependent change.
+
+        `owns` names the reservation, claim or hold that a settlement settles:
+        after trust is lost only an invocation's own records may be settled.
+        `grants` collects the records this transaction creates; they become the
+        invocation's own only once the transaction has committed.
         """
         if write and not create and operation is None:
             raise RuntimeError("A write transaction must name its time operation.")
@@ -813,9 +822,15 @@ class ObservationArchive:
                 with connection:
                     connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                     _check_schema(connection, create=create)
+                    admitted: tuple[TimeGuard, Evidence] | None = None
                     if write and not create and operation is not None:
-                        _authorize(connection, operation, boundary)
+                        admitted = _authorize(connection, operation, boundary, owns)
                     yield connection
+                    if admitted is not None and operation is not None:
+                        admitted[0].verify(operation, admitted[1], boundary)
+                if grants:
+                    for token in grants:
+                        time_integrity.own(token)
         except sqlite3.IntegrityError:
             raise ArchiveError(
                 "Archive constraints rejected the batch. No records were written."
@@ -864,8 +879,12 @@ class ObservationArchive:
         policy: RefreshPolicy,
     ) -> RefreshStatus:
         """Atomically check eligibility and commit the attempt before provider I/O."""
+        grants: list[tuple[object, ...]] = []
         with self._connect(
-            write=True, operation=Operation.ACQUIRE, boundary="reserve_refresh"
+            write=True,
+            operation=Operation.ACQUIRE,
+            boundary="reserve_refresh",
+            grants=grants,
         ) as db:
             clock = now
             now = clock() if callable(clock) else clock
@@ -884,6 +903,7 @@ class ObservationArchive:
                 """,
                 (*_refresh_key(scope), _timestamp(now)),
             )
+            grants.append(("gate", scope.source, _timestamp(now)))
             return replace(status, decision="reserved", reserved_at=now)
 
     def finish_refresh(
@@ -901,6 +921,7 @@ class ObservationArchive:
                 write=True,
                 operation=Operation.ACQUIRE if acquisition else Operation.SETTLE,
                 boundary="finish_refresh",
+                owns=("gate", scope.source, _timestamp(attempted_at)),
             ) as db:
                 scope_update = db.execute(
                     """
@@ -936,17 +957,27 @@ class ObservationArchive:
         self, source: str, now: datetime | Callable[[], datetime], policy: RefreshPolicy
     ) -> GateStatus:
         """Claim the shared source gate for a request outside refresh scope state."""
+        grants: list[tuple[object, ...]] = []
         with self._connect(
-            write=True, operation=Operation.ACQUIRE, boundary="reserve_source"
+            write=True,
+            operation=Operation.ACQUIRE,
+            boundary="reserve_source",
+            grants=grants,
         ) as db:
-            return _claim_source(db, source, now() if callable(now) else now, policy)
+            status = _claim_source(db, source, now() if callable(now) else now, policy)
+            if status.reserved and status.attempted_at is not None:
+                grants.append(("gate", source, _timestamp(status.attempted_at)))
+            return status
 
     def release_source(
         self, source: str, attempted_at: datetime, completion: RefreshCompletion
     ) -> None:
         """Record a request outcome for a source claim, fenced by its attempt time."""
         with self._connect(
-            write=True, operation=Operation.SETTLE, boundary="release_source"
+            write=True,
+            operation=Operation.SETTLE,
+            boundary="release_source",
+            owns=("gate", source, _timestamp(attempted_at)),
         ) as db:
             _release_source(db, source, attempted_at, completion)
 
@@ -1326,7 +1357,10 @@ class ObservationArchive:
         clears the recorded subscription, so the receiver subscribes again.
         """
         with self._connect(
-            write=True, operation=Operation.RECEIVE, boundary="notification_session"
+            write=True,
+            operation=Operation.RECEIVE,
+            boundary="notification_session",
+            grants=[("connection", source)],
         ) as db:
             stamp = _timestamp(now)
             db.execute(
@@ -1372,6 +1406,8 @@ class ObservationArchive:
             write=True,
             operation=Operation.SETTLE,
             boundary="record_connection_failure",
+            owns=("connection", source),
+            grants=[("hold", source, _timestamp(now))],
         ) as db:
             db.execute(
                 """
@@ -1392,7 +1428,10 @@ class ObservationArchive:
     def clear_connection_hold(self, source: str, failed_at: datetime) -> None:
         """Clear a recovered session's hold if it has not been replaced."""
         with self._connect(
-            write=True, operation=Operation.SETTLE, boundary="clear_connection_hold"
+            write=True,
+            operation=Operation.SETTLE,
+            boundary="clear_connection_hold",
+            owns=("hold", source, _timestamp(failed_at)),
         ) as db:
             db.execute(
                 """
@@ -1531,8 +1570,12 @@ class ObservationArchive:
         touched. A different or missing group reserves nothing, so a stale
         confirmation can neither substitute another group nor bypass priority.
         """
+        grants: list[tuple[object, ...]] = []
         with self._connect(
-            write=True, operation=Operation.ACQUIRE, boundary="claim_work"
+            write=True,
+            operation=Operation.ACQUIRE,
+            boundary="claim_work",
+            grants=grants,
         ) as db:
             clock = now
             now = clock() if callable(clock) else clock
@@ -1573,6 +1616,7 @@ class ObservationArchive:
                     for item in group.items
                 ),
             )
+            grants.append(("gate", source, stamp))
             return ClaimResult(
                 "reserved", Claim(source, now, group, gate), gate, next_due=due
             )
@@ -1674,7 +1718,10 @@ class ObservationArchive:
         )
         try:
             with self._connect(
-                write=True, operation=Operation.SETTLE, boundary="fail_work"
+                write=True,
+                operation=Operation.SETTLE,
+                boundary="fail_work",
+                owns=("gate", claim.source, _timestamp(claim.attempted_at)),
             ) as db:
                 _release_source(db, claim.source, claim.attempted_at, completion)
                 rows = _fence_work(db, claim)
@@ -1986,16 +2033,24 @@ def _read_evidence(
     )
 
 
-def _authorize(db: sqlite3.Connection, operation: Operation, boundary: str) -> None:
+def _authorize(
+    db: sqlite3.Connection,
+    operation: Operation,
+    boundary: str,
+    owns: tuple[object, ...] | None = None,
+) -> tuple[TimeGuard, Evidence] | None:
     """Ask the active clock guard to authorize this transaction, or raise.
 
     Skipped without a guard (library use), and for reads and previews, which
-    never consume anything durable.
+    never consume anything durable. Returns the guard and the evidence it
+    judged, for the check just before the commit.
     """
     guard = time_integrity.current()
     if guard is None or operation in (Operation.READ, Operation.PREVIEW):
-        return
-    guard.authorize(operation, _read_evidence(db, guard.now(), FUTURE_MARGIN), boundary)
+        return None
+    evidence = _read_evidence(db, guard.now(), FUTURE_MARGIN)
+    guard.authorize(operation, evidence, boundary, owns=owns)
+    return guard, evidence
 
 
 def _permits(db: sqlite3.Connection, operation: Operation) -> bool:

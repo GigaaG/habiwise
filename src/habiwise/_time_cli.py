@@ -17,6 +17,7 @@ from habiwise._weather_cli import safe_label, utc_timestamp
 from habiwise.observation_archive import FUTURE_MARGIN, ObservationArchive
 from habiwise.time_integrity import (
     ClockRefused,
+    DispatchRefused,
     Operation,
     TimeGuard,
     TimeState,
@@ -143,6 +144,22 @@ def _refused_during_run(refusal: ClockRefused) -> int:
         " transaction made no change.",
         file=sys.stderr,
     )
+    if isinstance(refusal, DispatchRefused):
+        print(
+            "The dispatch was refused before any transport work: this step made"
+            " no provider request and opened no connection. A reservation that was"
+            " committed earlier stays held until it expires; no request allowance"
+            " was restored.",
+            file=sys.stderr,
+        )
+    started = time_integrity.transports()
+    if started:
+        print(
+            f"Provider requests and connections started in this run before the"
+            f" refusal: {started}. Each one stays counted whatever became of its"
+            " response.",
+            file=sys.stderr,
+        )
     if refusal.boundary in _IN_FLIGHT:
         print(
             "A provider request had already been made for this step. Its"

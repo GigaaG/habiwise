@@ -16,6 +16,7 @@ from habiwise import _credentials as credentials
 from habiwise import time_integrity
 from habiwise._provider_http import NoRedirects, retry_after, retry_after_value
 from habiwise.home import Coordinates
+from habiwise.time_integrity import Operation
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
     MeasurementInterval,
@@ -175,6 +176,11 @@ def _request(path: str, accept: str) -> tuple[dict[str, object], datetime]:
     request = Request(
         f"{_ENDPOINT}{path}", headers={"Accept": accept, "Authorization": key}
     )
+    # The last check before the network: every request of a multi-request
+    # operation (a catalogue, then observations) decides again for itself. It
+    # cannot be atomic with the packet leaving; the clock may still step between
+    # this line and the socket.
+    time_integrity.check_dispatch(Operation.ACQUIRE, "knmi-edr", transport=True)
     try:
         with _OPENER.open(request, timeout=_TIMEOUT) as response:
             partial = getattr(response, "status", 200) == 206

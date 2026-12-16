@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from time import monotonic as _monotonic
 
+from habiwise import time_integrity
 from habiwise.event_collection import (
     ClaimResult,
     CollectionPolicy,
@@ -160,6 +161,11 @@ def receive_with_reconnect(
 
         try:
             attempt(limits, observe)
+        except time_integrity.DispatchRefused:
+            # Refused before the connection was started: not an attempt.
+            result.attempts -= 1
+            result.stop = "clock-untrusted"
+            return result
         except NotificationError as error:
             failures = 1 if made_progress() else failures + 1
             result.failures.append(error.kind)
@@ -189,7 +195,7 @@ def receive_with_reconnect(
 
 @dataclass(frozen=True, slots=True)
 class Acquisition:
-    requests: int
+    requests: int  # dispatched provider requests, whatever became of them
     cycles: tuple[CycleResult, ...]
     stopped: ClaimResult | None
     waited: float

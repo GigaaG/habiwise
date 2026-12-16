@@ -342,24 +342,39 @@ def test_authorize_raises_for_a_refused_operation_and_names_the_boundary() -> No
 
 
 @pytest.mark.parametrize("attested", [False, True])
-def test_in_flight_accounting_is_authorized_after_a_step_only_when_the_start_was(
+def test_in_flight_accounting_after_a_step_needs_a_record_the_invocation_owns(
     attested: bool,
 ) -> None:
     clocks = Clocks()
     clocks.sync = SYNC if not attested else UNKNOWN
     guard = clocks.guard(attested=attested)
+    mine = ("gate", "source", "2026-12-15T15:03:00Z")
+    guard.own(mine)
     clocks.step(30 * DAY)
     assert guard.assess().state is TimeState.ANOMALOUS
-    assert guard.authorize(Operation.SETTLE, Evidence()).state is TimeState.ANOMALOUS
+    # Accounting for the invocation's own reservation still completes.
+    assert (
+        guard.authorize(Operation.SETTLE, Evidence(), owns=mine).state
+        is TimeState.ANOMALOUS
+    )
+    # Anything else is refused: no ownership, or somebody else's reservation.
     with pytest.raises(ClockRefused):
-        guard.authorize(Operation.ACQUIRE, Evidence())
+        guard.authorize(Operation.SETTLE, Evidence())
+    with pytest.raises(ClockRefused):
+        guard.authorize(
+            Operation.SETTLE,
+            Evidence(),
+            owns=("gate", "source", "2026-12-15T14:00:00Z"),
+        )
+    with pytest.raises(ClockRefused):
+        guard.authorize(Operation.ACQUIRE, Evidence(), owns=mine)
 
 
 def test_accounting_is_refused_when_the_invocation_never_had_authority_to_start() -> (
     None
 ):
     clocks = Clocks()
-    guard = clocks.guard()  # unverified at start
+    guard = clocks.guard()  # unverified at start: it can own nothing
     with pytest.raises(ClockRefused):
         guard.authorize(Operation.SETTLE, Evidence())
 
