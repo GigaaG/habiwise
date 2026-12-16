@@ -89,12 +89,11 @@ def test_knmi_commands_keep_their_variables_and_gain_the_file(
     """The existing variable names still work, and file-supplied keys are redacted."""
     path = _write(tmp_path / "c.env", f"{EDR}=file-edr-key-1234\n")
     monkeypatch.setenv(local_credentials.CREDENTIALS_FILE_ENV, str(path))
-    monkeypatch.delenv(EDR, raising=False)
+    monkeypatch.setenv(EDR, "")  # unset for the command; undone after the test
     monkeypatch.setenv(NOTIFICATION, "env-notification-key-5678")
     with _credentials.protected_output():
         print(os.environ[EDR], os.environ[NOTIFICATION])
     assert capsys.readouterr().out == "[redacted] [redacted]\n"
-    monkeypatch.delenv(EDR)
 
 
 def test_an_unreadable_file_is_reported_and_ignored(
