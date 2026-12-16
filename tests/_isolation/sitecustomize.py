@@ -12,8 +12,8 @@ The guard blocks, in this process:
 * socket connections, connectionless sends and message sends (TCP, UDP, TLS,
   HTTP and MQTT clients all end here),
 * creation of new processes, because a child could be a program without a guard.
-  The one platform query the standard library may make with a process is resolved
-  before the guard starts (see `_warm_platform_cache`).
+  The platform query that could start one is resolved, without a process, before
+  the guard starts (see `_warm_platform_cache`).
 
 Loopback pairs made by `socket.socketpair` stay available: Windows implements
 them with a temporary loopback connection.
@@ -87,16 +87,29 @@ def _allow_pair(operation: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def _warm_platform_cache() -> None:
-    """Resolve `platform.uname()` once, before any process can be refused.
+    """Resolve `platform.uname()` once, without starting any process.
 
     `paho.mqtt.client` asks `platform.system()` when it is imported. Where the
-    Windows WMI query fails, the standard library falls back to starting `cmd`,
-    which the guard forbids: the import itself would then end in a violation. The
-    answer is cached, so later calls start nothing, and no process is ever allowed.
+    Windows WMI query fails, the standard library falls back to starting `cmd /c
+    ver`, which the guard forbids, so the import itself would end in a violation.
+    The answer is cached before the guard installs. The fallback is replaced by a
+    stub while the cache is filled, so no process is started even on such a host
+    (the version text is then simply unknown, which nothing here uses).
     """
     import platform
 
-    platform.uname()
+    fallback = getattr(platform, "_syscmd_ver", None)
+    if fallback is not None:
+        platform._syscmd_ver = lambda system="", release="", version="", *a, **k: (  # type: ignore[attr-defined]
+            system,
+            release,
+            version,
+        )
+    try:
+        platform.uname()
+    finally:
+        if fallback is not None:
+            platform._syscmd_ver = fallback  # type: ignore[attr-defined]
 
 
 def install(*, block_processes: bool = True) -> None:

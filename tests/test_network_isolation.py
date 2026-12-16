@@ -1,5 +1,6 @@
 """The isolation used for reproductions and child processes fails closed."""
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -126,20 +127,43 @@ def test_an_exception_handler_cannot_catch_a_violation(tmp_path: Path) -> None:
     assert result.returncode != 0
 
 
-def test_a_host_whose_system_query_needs_a_process_still_imports_the_mqtt_client(
+def test_the_platform_cache_is_filled_without_a_process_on_a_failing_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Warming the cache must not fall back to `cmd`, even where WMI fails."""
+    import platform
+
+    spec = importlib.util.spec_from_file_location(
+        "isolation_under_test", ISOLATION / "sitecustomize.py"
+    )
+    assert spec and spec.loader
+    monkeypatch.delenv("HABIWISE_NETWORK_ISOLATION")  # importing must not install
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def failing_query(*args: object, **kwargs: object) -> None:
+        raise OSError("the WMI query is unavailable on this host")
+
+    def no_process(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a process was started while warming the cache")
+
+    monkeypatch.setattr(platform, "_uname_cache", None)
+    monkeypatch.setattr(platform, "_wmi_query", failing_query, raising=False)
+    monkeypatch.setattr(subprocess.Popen, "__init__", no_process)
+
+    module._warm_platform_cache()
+
+    assert getattr(platform, "_uname_cache") is not None
+    assert platform.system()  # served from the cache, still no process
+
+
+def test_a_child_with_a_warm_cache_imports_the_mqtt_client_and_still_blocks_processes(
     tmp_path: Path,
 ) -> None:
-    """`paho.mqtt.client` asks `platform.system()` at import time.
-
-    On a Windows host where the WMI query fails, the standard library falls back to
-    starting `cmd`, which the guard rightly forbids. The guard therefore resolves
-    the platform once, before it blocks processes, and no process is ever allowed.
-    """
+    """After start-up the cache is filled, so the import needs no process."""
     code = (
         "import platform, subprocess\n"
-        "def failing_query(*args, **kwargs):\n"
-        "    raise OSError('the WMI query is unavailable on this host')\n"
-        "platform._wmi_query = failing_query\n"
+        "assert platform._uname_cache is not None, 'the cache was not warmed'\n"
         "import paho.mqtt.client\n"
         "try:\n"
         "    subprocess.run(['cmd', '/c', 'ver'])\n"
@@ -149,6 +173,7 @@ def test_a_host_whose_system_query_needs_a_process_still_imports_the_mqtt_client
         "    raise SystemExit('a process was started')\n"
     )
     env = os.environ.copy()
+    env["HABIWISE_ISOLATION_PROCESSES"] = "1"  # this test is about process blocking
     env["HABIWISE_ISOLATION_LOG"] = str(tmp_path / "child.log")
     child = subprocess.run(
         [sys.executable, "-c", code],
