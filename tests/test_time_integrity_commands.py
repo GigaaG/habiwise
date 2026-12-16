@@ -632,7 +632,6 @@ def test_a_second_process_changing_the_archive_after_startup_is_seen(
             subprocess.run(
                 [
                     sys.executable,
-                    "-I",
                     "-c",
                     poison,
                     str(database),

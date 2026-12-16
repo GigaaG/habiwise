@@ -24,6 +24,8 @@ from statistics import median
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
+from _benchmark_environment import platform_label
+
 from habiwise import knmi_edr, knmi_notifications, knmi_refresh, time_integrity
 from habiwise.event_collection import Claim, ProviderEvent, TickAcquisition
 from habiwise.observation_archive import (
@@ -295,7 +297,7 @@ def main() -> None:
     print(
         json.dumps(
             {
-                "platform": platform.platform(),
+                "platform": platform_label(),
                 "python": platform.python_version(),
                 "sqlite": sqlite3.sqlite_version,
             }

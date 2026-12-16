@@ -1,14 +1,18 @@
 """Run one habiwise module under verified, fail-closed network isolation.
 
     python tests/_isolation/run_isolated.py habiwise.observation_archive_cli ARGS...
+    python tests/_isolation/run_isolated.py scripts/benchmark_recovery.py ARGS...
+    python tests/_isolation/run_isolated.py pytest ARGS...
 
 Before the target runs, this wrapper
 1. replaces any real KNMI credential with a dummy value, in this process and in
    every child it could start,
 2. installs the guard, and
 3. proves it works: each attempted DNS lookup, TCP connect, UDP send, MQTT-style
-   connect and child process must raise `NetworkIsolationViolation`, and a child
-   interpreter must be isolated too.
+   connect and unauthorized child process (a shell, an unknown program, an
+   unverified PowerShell command, a Python child started with -I, -E or -S) must
+   raise `NetworkIsolationViolation`, and a permitted Python child must start
+   guarded with dummy credentials even when its environment tries to disable that.
 Only then is the target imported and run. Any recorded violation, even one that
 the target caught, ends the run with a nonzero status.
 """
@@ -27,10 +31,9 @@ os.environ["HABIWISE_NETWORK_ISOLATION"] = "1"
 os.environ["PYTHONPATH"] = os.pathsep.join(
     filter(None, [str(HERE), os.environ.get("PYTHONPATH", "")])
 )
-# Set HABIWISE_ISOLATION_PROCESSES=0 to let a test suite start child processes.
-# Network access stays blocked here and in every Python child, which starts
-# isolated through sitecustomize.
-BLOCK_PROCESSES = os.environ.get("HABIWISE_ISOLATION_PROCESSES", "1") == "1"
+# Child processes are never broadly enabled. The guard permits only a Python
+# child that still loads the guard and, for the PowerShell helper tests, one
+# verified fake-executable script; see tests/_isolation/sitecustomize.py.
 log = Path(tempfile.mkdtemp(prefix="habiwise-isolation-")) / "violations.log"
 os.environ["HABIWISE_ISOLATION_LOG"] = str(log)
 sys.path.insert(0, str(HERE))
@@ -63,11 +66,27 @@ def verify() -> None:
         _expect_blocked(
             "create_connection", lambda: socket.create_connection(("192.0.2.1", 1883))
         )
-        if BLOCK_PROCESSES:
-            _expect_blocked(
-                "process", lambda: subprocess.run([sys.executable, "-c", "0"])
-            )
-            _expect_blocked("os.system", lambda: os.system("echo x"))
+        _expect_blocked(
+            "unauthorized program", lambda: subprocess.run(["not-an-approved-program"])
+        )
+        _expect_blocked("shell", lambda: subprocess.run("echo x", shell=True))
+        _expect_blocked("os.system", lambda: os.system("echo x"))
+        _expect_blocked(
+            "python -I child",
+            lambda: subprocess.run([sys.executable, "-I", "-c", "0"]),
+        )
+        _expect_blocked(
+            "python -S child",
+            lambda: subprocess.run([sys.executable, "-S", "-c", "0"]),
+        )
+        _expect_blocked(
+            "python -E child",
+            lambda: subprocess.run([sys.executable, "-E", "-c", "0"]),
+        )
+        _expect_blocked(
+            "unverified powershell",
+            lambda: subprocess.run(["powershell", "-Command", "exit 0"]),
+        )
     finally:
         udp.close()
         tcp.close()
@@ -124,20 +143,56 @@ def child_proof() -> None:
         )
 
 
+def permitted_child_proof() -> None:
+    """A child the guard permits must itself start guarded, even with a bare environment."""
+    code = (
+        "import os, socket, subprocess, sys\n"
+        "ok = getattr(socket, '_habiwise_isolated', False)\n"
+        "keys = [os.environ.get(k, '') for k in ('HABIWISE_KNMI_EDR_API_KEY',"
+        " 'HABIWISE_KNMI_NOTIFICATION_API_KEY')]\n"
+        "try:\n"
+        "    subprocess.run(['not-an-approved-program'])\n"
+        "except BaseException as error:\n"
+        "    blocked = type(error).__name__ == 'NetworkIsolationViolation'\n"
+        "else:\n"
+        "    blocked = False\n"
+        "sys.exit(0 if ok and blocked and all(k.startswith('dummy-') for k in keys) else 7)\n"
+    )
+    # An environment that tries to switch the guard off: the guard must repair it.
+    bare = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in ("PYTHONPATH", "HABIWISE_NETWORK_ISOLATION")
+    }
+    bare["HABIWISE_KNMI_EDR_API_KEY"] = "real-looking-key-that-must-be-replaced"
+    # The child provokes a violation on purpose: keep it out of the run's log.
+    bare["HABIWISE_ISOLATION_LOG"] = str(log.with_name("proof-child.log"))
+    result = subprocess.run([sys.executable, "-c", code], env=bare)
+    if result.returncode != 0:
+        raise SystemExit(
+            "isolation self-check: a permitted child interpreter did not start guarded"
+        )
+
+
 if __name__ == "__main__":
     # The child proof runs first: it needs a launcher that the guard will block.
     child_proof()
     import sitecustomize  # noqa: E402  (installs the guard: the flag is set)
 
     Violation = sitecustomize.NetworkIsolationViolation
-    sitecustomize.install(block_processes=BLOCK_PROCESSES)  # idempotent
+    sitecustomize.install()  # idempotent
     precheck()
     verify()
+    permitted_child_proof()
     target, *rest = sys.argv[1:]
     sys.argv = [target, *rest]
     code = 0
     try:
-        runpy.run_module(target, run_name="__main__", alter_sys=True)
+        if target.endswith(".py"):  # a script, such as scripts/benchmark_*.py
+            sys.path.insert(0, str(Path(target).resolve().parent))
+            runpy.run_path(target, run_name="__main__")
+        else:
+            runpy.run_module(target, run_name="__main__", alter_sys=True)
     except SystemExit as stop:
         code = (
             stop.code if isinstance(stop.code, int) else (0 if stop.code is None else 1)

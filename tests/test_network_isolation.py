@@ -2,6 +2,7 @@
 
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -58,7 +59,6 @@ def run_isolated(
         (tmp_path / f"{name}.py").write_text(source, encoding="utf-8")
     env = os.environ.copy()
     env.pop("HABIWISE_NETWORK_ISOLATION")  # the wrapper installs its own guard
-    env["HABIWISE_ISOLATION_PROCESSES"] = "1"  # these runs test process blocking
     env["PYTHONPATH"] = os.pathsep.join([str(tmp_path), env.get("PYTHONPATH", "")])
     return subprocess.run(
         [sys.executable, str(ISOLATION / "run_isolated.py"), *argv],
@@ -89,7 +89,8 @@ def test_the_wrapper_verifies_isolation_then_runs_a_target(tmp_path: Path) -> No
         "socket.getaddrinfo('provider.invalid', 443)",
         "socket.create_connection(('192.0.2.1', 443))",
         "socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b'x', ('192.0.2.1', 9))",
-        "subprocess.run([sys.executable, '-c', '0'])",
+        "subprocess.run(['not-an-approved-program'])",
+        "subprocess.run([sys.executable, '-I', '-c', '0'])",
         "__import__('urllib.request').request.urlopen('https://provider.invalid/')",
     ],
 )
@@ -173,7 +174,6 @@ def test_a_child_with_a_warm_cache_imports_the_mqtt_client_and_still_blocks_proc
         "    raise SystemExit('a process was started')\n"
     )
     env = os.environ.copy()
-    env["HABIWISE_ISOLATION_PROCESSES"] = "1"  # this test is about process blocking
     env["HABIWISE_ISOLATION_LOG"] = str(tmp_path / "child.log")
     child = subprocess.run(
         [sys.executable, "-c", code],
@@ -184,3 +184,154 @@ def test_a_child_with_a_warm_cache_imports_the_mqtt_client_and_still_blocks_proc
     )
 
     assert child.returncode == 0, child.stderr
+
+
+# --- Child processes: fail closed, with narrow verified exceptions ------------------------------
+
+
+def guarded_child(tmp_path: Path, code: str, env: dict[str, str] | None = None) -> str:
+    """Run `code` in a guarded Python child and return its standard output."""
+    environment = dict(os.environ if env is None else env)
+    environment["HABIWISE_ISOLATION_LOG"] = str(tmp_path / "child.log")
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=environment,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "['not-an-approved-program']",
+        "[sys.executable, '-I', '-c', '0']",
+        "[sys.executable, '-E', '-c', '0']",
+        "[sys.executable, '-S', '-c', '0']",
+        "[sys.executable, '-Ic', '0']",
+        "[sys.executable, '-Xutf8', '-I', '-c', '0']",
+        "[sys.executable, '-X', 'utf8', '-S', '-c', '0']",
+        "['powershell', '-Command', 'exit 0']",
+        "['powershell', '-NoProfile', '-NonInteractive', '-File', 'missing.ps1']",
+    ],
+)
+def test_an_unauthorized_or_unguarded_child_is_refused_before_it_starts(
+    tmp_path: Path, command: str
+) -> None:
+    code = (
+        "import subprocess, sys\n"
+        "try:\n"
+        f"    subprocess.run({command})\n"
+        "except BaseException as error:\n"
+        "    print(type(error).__name__)\n"
+        "else:\n"
+        "    print('STARTED')\n"
+    )
+    assert guarded_child(tmp_path, code).strip() == "NetworkIsolationViolation"
+    assert "refused" in (tmp_path / "child.log").read_text(encoding="utf-8")
+
+
+def test_shell_command_lines_and_positional_options_are_refused(tmp_path: Path) -> None:
+    code = (
+        "import subprocess\n"
+        "for attempt in (\n"
+        "    lambda: subprocess.run('echo x', shell=True),\n"
+        "    lambda: subprocess.run(['x'], executable='y'),\n"
+        "    lambda: subprocess.Popen(['x'], -1, 'y'),\n"
+        "):\n"
+        "    try:\n"
+        "        attempt()\n"
+        "    except BaseException as error:\n"
+        "        print(type(error).__name__)\n"
+    )
+    names = guarded_child(tmp_path, code).split()
+    assert names == ["NetworkIsolationViolation"] * 3
+
+
+def test_a_permitted_child_starts_guarded_even_if_its_environment_tries_to_disable_that(
+    tmp_path: Path,
+) -> None:
+    """The parent repairs the child's environment rather than trusting it."""
+    child = (
+        "import os, socket, sys\n"
+        "keys = [os.environ.get(k, '') for k in ('HABIWISE_KNMI_EDR_API_KEY',"
+        " 'HABIWISE_KNMI_NOTIFICATION_API_KEY')]\n"
+        "print(getattr(socket, '_habiwise_isolated', False),"
+        " all(k.startswith('dummy-') for k in keys),"
+        " os.environ.get('HABIWISE_ISOLATION_PROCESSES'))\n"
+    )
+    parent = (
+        "import subprocess, sys\n"
+        "tampered = {'HABIWISE_NETWORK_ISOLATION': '0', 'HABIWISE_ISOLATION_PROCESSES': '0',"
+        " 'HABIWISE_KNMI_EDR_API_KEY': 'looks-like-a-real-key',"
+        " 'HABIWISE_KNMI_NOTIFICATION_API_KEY': 'another-real-looking-key',"
+        " 'PYTHONPATH': ''}\n"
+        "import os\n"
+        "env = {**os.environ, **tampered}\n"
+        f"out = subprocess.run([sys.executable, '-c', {child!r}], env=env,"
+        " capture_output=True, text=True)\n"
+        "print(out.stdout.strip() or out.stderr)\n"
+    )
+    assert guarded_child(tmp_path, parent).strip() == "True True None"
+
+
+def test_a_child_cannot_start_the_programs_the_guard_refuses_either(
+    tmp_path: Path,
+) -> None:
+    """A permitted child is guarded in the same way, grandchildren included."""
+    child = (
+        "import subprocess\n"
+        "try:\n"
+        "    subprocess.run(['not-an-approved-program'])\n"
+        "except BaseException as error:\n"
+        "    print(type(error).__name__)\n"
+    )
+    parent = (
+        "import subprocess, sys\n"
+        f"print(subprocess.run([sys.executable, '-c', {child!r}],"
+        " capture_output=True, text=True).stdout.strip())\n"
+    )
+    assert guarded_child(tmp_path, parent).strip() == "NetworkIsolationViolation"
+
+
+POWERSHELL = shutil.which("powershell")
+
+
+@pytest.mark.parametrize(
+    ("script", "refused"),
+    [
+        ("# habiwise-isolation-allow: fake-uv\nfunction uv { 'x' }\nexit 0\n", False),
+        ("# habiwise-isolation-allow: policy-probe\nexit 0\n", False),
+        ("function uv { 'x' }\nexit 0\n", True),  # no marker
+        ("# habiwise-isolation-allow: fake-uv\nuv.exe run\n", True),  # no fake function
+        ("# habiwise-isolation-allow: policy-probe\n" + "x\n" * 5, True),  # not a probe
+        ("# habiwise-isolation-allow: anything-else\nexit 0\n", True),
+    ],
+    ids=["fake-uv", "probe", "unmarked", "no-fake", "long-probe", "other-purpose"],
+)
+@pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell needed")
+def test_powershell_runs_only_a_verified_fake_executable_script(
+    tmp_path: Path, script: str, refused: bool
+) -> None:
+    path = tmp_path / "check.ps1"
+    path.write_text(script, encoding="utf-8")
+    code = (
+        "import subprocess\n"
+        "try:\n"
+        f"    result = subprocess.run([{POWERSHELL!r}, '-NoProfile', '-NonInteractive',"
+        f" '-File', {str(path)!r}], capture_output=True)\n"
+        "except BaseException as error:\n"
+        "    print(type(error).__name__)\n"
+        "else:\n"
+        "    print('STARTED', result.returncode)\n"
+    )
+    # An execution policy may stop the script itself; the guard decision (started
+    # or refused) is what is under test, so the script's exit status is not.
+    output = guarded_child(tmp_path, code).strip()
+    if refused:
+        assert output == "NetworkIsolationViolation"
+    else:
+        assert output.startswith("STARTED")

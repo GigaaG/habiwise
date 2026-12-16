@@ -19,6 +19,8 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 from typing import Any
 
+from _benchmark_environment import platform_label
+
 from habiwise import knmi_edr, knmi_notifications, knmi_refresh
 from habiwise.event_collection import (
     Claim,
@@ -382,7 +384,7 @@ def main() -> None:
     print(
         json.dumps(
             {
-                "platform": platform.platform(),
+                "platform": platform_label(),
                 "python": platform.python_version(),
                 "sqlite": sqlite3.sqlite_version,
             }

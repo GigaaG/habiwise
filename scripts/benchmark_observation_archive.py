@@ -15,6 +15,8 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 from typing import Any
 
+from _benchmark_environment import platform_label
+
 from habiwise.home import Coordinates
 from habiwise.observation_archive import ObservationArchive
 from habiwise.weather import WeatherVariable
@@ -214,7 +216,7 @@ def main() -> None:
     print(
         json.dumps(
             {
-                "platform": platform.platform(),
+                "platform": platform_label(),
                 "python": platform.python_version(),
                 "sqlite": sqlite3.sqlite_version,
                 "batch_size": BATCH_SIZE,

@@ -16,6 +16,7 @@ import pytest
 
 GUIDE = Path(__file__).parent.parent / "docs" / "weather-data-recovery.md"
 POWERSHELL = shutil.which("powershell")
+MARKER = "# habiwise-isolation-allow:"  # lets the isolation guard verify the script
 
 
 def _script_files_blocked_by_host_policy() -> str:
@@ -29,7 +30,9 @@ def _script_files_blocked_by_host_policy() -> str:
         return ""
     with tempfile.TemporaryDirectory() as directory:
         probe = Path(directory) / "probe.ps1"
-        probe.write_text("exit 0\n", encoding="utf-8")
+        probe.write_text(
+            MARKER + " policy-probe" + chr(10) + "exit 0" + chr(10), encoding="utf-8"
+        )
         result = subprocess.run(
             [POWERSHELL, "-NoProfile", "-NonInteractive", "-File", str(probe)],
             capture_output=True,
@@ -127,7 +130,7 @@ def run_helper(
     log = tmp_path / "calls.log"
     log.write_text("", encoding="utf-8")
     script = tmp_path / "check.ps1"
-    mock = f"""
+    mock = f"""{MARKER} fake-uv
 $ErrorActionPreference = 'Stop'
 $cli = @('run', '--locked', 'python', '-m', 'habiwise.observation_archive_cli', '--database', 'archive.sqlite3')
 function uv {{
