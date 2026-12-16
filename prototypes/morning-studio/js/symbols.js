@@ -54,6 +54,10 @@
     info: { sf: "info.circle", svg: '<circle cx="16" cy="16" r="12"/><path d="M16 14v8M16 10v.5"/>' },
     sliders: { sf: "slider.horizontal.3", svg: '<path d="M5 9h13M24 9h3M5 16h4M15 16h12M5 23h15M26 23h1"/><circle cx="21" cy="9" r="2.5"/><circle cx="12" cy="16" r="2.5"/><circle cx="23" cy="23" r="2.5"/>' },
     check: { sf: "checkmark.circle.fill", svg: '<circle cx="16" cy="16" r="12"/><path d="M11 16.5l3.5 3.5 7-8"/>' },
+    "traffic-light": { sf: "light.beacon.max", svg: '<rect x="11" y="3" width="10" height="22" rx="3"/><circle cx="16" cy="8.5" r="2"/><circle cx="16" cy="14" r="2"/><circle cx="16" cy="19.5" r="2"/><path d="M16 25v4"/>' },
+    skate: { sf: "figure.skating", svg: '<circle cx="18" cy="5.5" r="2.5"/><path d="M17 10l-5 4 4 4-3 6M17 10l5 3M16 18l5 2"/><path d="M8 27h10M20 26h6"/>' },
+    star: { sf: "star.fill", svg: '<path d="M16 4l3.6 7.6 8.2 1-6 5.7 1.6 8.2L16 22.4l-7.4 4.1 1.6-8.2-6-5.7 8.2-1z"/>' },
+    plug: { sf: "powerplug.fill", svg: '<path d="M12 4v6M20 4v6M9 10h14v5a7 7 0 0 1-14 0zM16 22v6"/>' },
     phone: { sf: "iphone", svg: '<rect x="9" y="3" width="14" height="26" rx="3"/><path d="M14 25.5h4"/>' },
   };
 

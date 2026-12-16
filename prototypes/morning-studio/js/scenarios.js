@@ -31,10 +31,24 @@
   var WINTER = [0.24, 0.23, 0.22, 0.22, 0.22, 0.23, 0.27, 0.33, 0.36, 0.32, 0.28, 0.26,
     0.24, 0.23, 0.25, 0.29, 0.34, 0.39, 0.41, 0.37, 0.32, 0.29, 0.27, 0.25];
 
+  // Simplified route geometry as [longitude, latitude] points. Hand-drawn for
+  // the demonstration map: approximate, not survey data and not a routing result.
+  var PATH = {
+    n242: [[4.800, 52.787], [4.796, 52.745], [4.789, 52.700], [4.772, 52.662], [4.760, 52.640]],
+    a9: [[4.760, 52.640], [4.735, 52.610], [4.712, 52.566], [4.700, 52.525], [4.674, 52.490], [4.661, 52.465], [4.668, 52.422], [4.698, 52.384], [4.735, 52.350]],
+    a5: [[4.735, 52.350], [4.716, 52.326], [4.700, 52.306]],
+    a9north: [[4.760, 52.640], [4.735, 52.610], [4.712, 52.566], [4.700, 52.525]],
+    n203: [[4.700, 52.525], [4.738, 52.507], [4.766, 52.499], [4.800, 52.470], [4.828, 52.446]],
+    n245: [[4.800, 52.787], [4.868, 52.760], [4.958, 52.704], [5.018, 52.657]],
+    a7: [[5.018, 52.657], [5.001, 52.600], [4.976, 52.541], [4.954, 52.505], [4.900, 52.470], [4.846, 52.446]],
+    a8: [[4.828, 52.446], [4.860, 52.425], [4.890, 52.410]],
+    a10: [[4.890, 52.410], [4.862, 52.386], [4.842, 52.365], [4.830, 52.345], [4.790, 52.330], [4.740, 52.316], [4.700, 52.306]],
+  };
+
   var ROUTE_NORMAL = [
-    { road: "N242", from: "Schagen", to: "Alkmaar", normalMinutes: 14 },
-    { road: "A9", from: "Alkmaar", to: "Knp. Raasdorp", normalMinutes: 18 },
-    { road: "A5", from: "Knp. Raasdorp", to: "Werk", normalMinutes: 6 },
+    { road: "N242", from: "Schagen", to: "Alkmaar", normalMinutes: 14, path: PATH.n242 },
+    { road: "A9", from: "Alkmaar", to: "Knp. Raasdorp", normalMinutes: 18, path: PATH.a9 },
+    { road: "A5", from: "Knp. Raasdorp", to: "Werk", normalMinutes: 6, path: PATH.a5 },
   ];
 
   function route(minutes, status) {
@@ -43,22 +57,37 @@
     });
   }
 
-  var ALTERNATIVE = { name: "Via N245, A7 en A8", roads: ["N245", "A7", "A8", "A10"], normalMinutes: 46 };
+  // Two simulated alternatives; minutes are given per scenario.
+  function alternatives(viaZaandam, viaA7) {
+    return [
+      {
+        id: "via-n203", name: "Via N203 en A8", minutes: viaZaandam,
+        segments: [
+          { road: "N242", path: PATH.n242 }, { road: "A9", path: PATH.a9north }, { road: "N203", path: PATH.n203 },
+          { road: "A8", path: PATH.a8 }, { road: "A10", path: PATH.a10 },
+        ],
+      },
+      {
+        id: "via-a7", name: "Via N245, A7 en A8", minutes: viaA7,
+        segments: [{ road: "N245", path: PATH.n245 }, { road: "A7", path: PATH.a7 }, { road: "A8", path: PATH.a8 }, { road: "A10", path: PATH.a10 }],
+      },
+    ];
+  }
 
   var NEWS = {
     national: [
-      { id: "n1", category: "Verkeer", title: "Proef met slimme verkeerslichten wordt landelijk uitgebreid", summary: "Kruispunten die zich aanpassen aan fietsers en bussen worden in meer gemeenten getest. De eerste resultaten laten kortere wachttijden zien.", minutesAgo: 38 },
-      { id: "n2", category: "Klimaat", title: "December tot nu toe zacht en nat, maar de vorst komt eraan", summary: "Na weken van milde temperaturen verwachten meteorologen een koudere periode. Op de wegen kan het 's ochtends glad zijn.", minutesAgo: 72 },
-      { id: "n3", category: "Wonen", title: "Steeds meer huishoudens verschuiven verbruik naar goedkope uren", summary: "Met dynamische tarieven draaien gezinnen vaker de vaatwasser en wasmachine wanneer stroom goedkoop is.", minutesAgo: 115 },
+      { id: "n1", art: "traffic", category: "Verkeer", title: "Proef met slimme verkeerslichten wordt landelijk uitgebreid", summary: "Kruispunten die zich aanpassen aan fietsers en bussen worden in meer gemeenten getest. De eerste resultaten laten kortere wachttijden zien.", minutesAgo: 38 },
+      { id: "n2", art: "winter", category: "Klimaat", title: "December tot nu toe zacht en nat, maar de vorst komt eraan", summary: "Na weken van milde temperaturen verwachten meteorologen een koudere periode. Op de wegen kan het 's ochtends glad zijn.", minutesAgo: 72 },
+      { id: "n3", art: "energy-home", category: "Wonen", title: "Steeds meer huishoudens verschuiven verbruik naar goedkope uren", summary: "Met dynamische tarieven draaien gezinnen vaker de vaatwasser en wasmachine wanneer stroom goedkoop is.", minutesAgo: 115 },
     ],
     regional: [
-      { id: "r1", category: "Schagen", title: "Ijsbaan op de Markt opent vrijdagavond", summary: "Vrijwilligers bouwden de baan in drie dagen. De opening begint om 19:00 met muziek en warme chocolademelk.", minutesAgo: 25 },
-      { id: "r2", category: "Tuitjenhorn", title: "Dorpshuis zoekt vrijwilligers voor de kerstmarkt", summary: "Voor de markt op zaterdag zijn nog handen nodig bij de opbouw en de koffiekraam.", minutesAgo: 140 },
-      { id: "r3", category: "Warmenhuizen", title: "Proef met inzamelen van frituurvet aan huis", summary: "Bewoners kunnen gebruikt frituurvet in een speciale fles meegeven met de reguliere inzameling.", minutesAgo: 205 },
+      { id: "r1", art: "ice-rink", category: "Schagen", title: "Ijsbaan op de Markt opent vrijdagavond", summary: "Vrijwilligers bouwden de baan in drie dagen. De opening begint om 19:00 met muziek en warme chocolademelk.", minutesAgo: 25 },
+      { id: "r2", art: "market", category: "Tuitjenhorn", title: "Dorpshuis zoekt vrijwilligers voor de kerstmarkt", summary: "Voor de markt op zaterdag zijn nog handen nodig bij de opbouw en de koffiekraam.", minutesAgo: 140 },
+      { id: "r3", art: "recycling", category: "Warmenhuizen", title: "Proef met inzamelen van frituurvet aan huis", summary: "Bewoners kunnen gebruikt frituurvet in een speciale fles meegeven met de reguliere inzameling.", minutesAgo: 205 },
     ],
     local: [
-      { id: "l1", category: "Wegwerkzaamheden", title: "Werk aan de N242 bij Schagen-Oost tot eind januari", summary: "In de avonduren is één rijstrook afgesloten. Overdag zijn er geen beperkingen verwacht.", minutesAgo: 300 },
-      { id: "l2", category: "Energie", title: "Gemeente plaatst extra laadpalen in drie wijken", summary: "De nieuwe palen komen er volgend voorjaar. Bewoners kunnen tot eind januari locaties voorstellen.", minutesAgo: 420 },
+      { id: "l1", art: "roadworks", category: "Wegwerkzaamheden", title: "Werk aan de N242 bij Schagen-Oost tot eind januari", summary: "In de avonduren is één rijstrook afgesloten. Overdag zijn er geen beperkingen verwacht.", minutesAgo: 300 },
+      { id: "l2", art: "charging", category: "Energie", title: "Gemeente plaatst extra laadpalen in drie wijken", summary: "De nieuwe palen komen er volgend voorjaar. Bewoners kunnen tot eind januari locaties voorstellen.", minutesAgo: 420 },
     ],
   };
 
@@ -100,7 +129,7 @@
       road: null,
       traffic: {
         route: route([15, 20, 6], ["free", "busy", "free"]),
-        alternative: Object.assign({ minutes: 48 }, ALTERNATIVE),
+        alternatives: alternatives(47, 48),
         events: [{ kind: "congestion", road: "A9", location: "Heiloo – Uitgeest", delayMinutes: 3 }],
         departures: [{ at: "07:15", minutes: 41 }, { at: "07:45", minutes: 47 }, { at: "08:15", minutes: 44 }],
       },
@@ -133,12 +162,12 @@
       road: null,
       traffic: {
         route: route([16, 62, 9], ["busy", "jam", "busy"]),
-        alternative: Object.assign({ minutes: 63 }, ALTERNATIVE),
+        alternatives: alternatives(58, 63),
         events: [
           { kind: "incident", road: "A9", location: "Knp. Velsen – Knp. Raasdorp", delayMinutes: 38, detail: "Ongeval met twee auto's, linkerrijstrook dicht" },
           { kind: "roadworks", road: "N242", location: "Schagen-Oost", delayMinutes: 2, detail: "Rijstrookversmalling tot eind januari" },
           { kind: "congestion", road: "A5", location: "Knp. Raasdorp – Hoofddorp", delayMinutes: 3 },
-          { kind: "suspected", road: "A9", location: "Alkmaar – Uitgeest", delayMinutes: null, detail: "Mogelijk extra drukte door omrijdend verkeer" },
+          { kind: "suspected", road: "A9", location: "Alkmaar – Uitgeest", delayMinutes: null, detail: "Mogelijk drukker door omrijdend verkeer" },
         ],
         departures: [{ at: "07:15", minutes: 87 }, { at: "08:00", minutes: 74 }, { at: "08:45", minutes: 52 }, { at: "09:15", minutes: 44 }],
       },
@@ -176,10 +205,10 @@
       },
       traffic: {
         route: route([17, 23, 7], ["busy", "busy", "free"]),
-        alternative: Object.assign({ minutes: 55 }, ALTERNATIVE),
+        alternatives: alternatives(53, 55),
         events: [
           { kind: "congestion", road: "A9", location: "Alkmaar – Heiloo", delayMinutes: 5 },
-          { kind: "suspected", road: "N242", location: "Rotonde Schagen-Oost", delayMinutes: null, detail: "Mogelijk voorzichtig rijden door gladheid" },
+          { kind: "suspected", road: "N242", location: "Rotonde Schagen-Oost", delayMinutes: null, detail: "Mogelijk drukker door voorzichtig rijden bij gladheid" },
         ],
         departures: [{ at: "07:15", minutes: 47 }, { at: "07:45", minutes: 52 }],
       },
@@ -214,10 +243,10 @@
       road: null,
       traffic: {
         route: route([17, 27, 7], ["busy", "busy", "busy"]),
-        alternative: Object.assign({ minutes: 55 }, ALTERNATIVE),
+        alternatives: alternatives(56, 55),
         events: [
           { kind: "congestion", road: "A9", location: "Heiloo – Knp. Velsen", delayMinutes: 7 },
-          { kind: "suspected", road: "A9", location: "Hele traject", delayMinutes: null, detail: "Regen en slecht zicht maken het vermoedelijk drukker" },
+          { kind: "suspected", road: "A9", location: "Hele traject", delayMinutes: null, detail: "Mogelijk drukker door regen en slecht zicht" },
         ],
         departures: [{ at: "07:30", minutes: 51 }, { at: "08:00", minutes: 56 }, { at: "08:30", minutes: 47 }],
       },
@@ -308,7 +337,7 @@
       road: null,
       traffic: {
         route: route([14, 19, 6], ["free", "free", "free"]),
-        alternative: Object.assign({ minutes: 47 }, ALTERNATIVE),
+        alternatives: alternatives(45, 47),
         events: [],
         departures: [{ at: "07:15", minutes: 39 }, { at: "07:45", minutes: 45 }],
       },
