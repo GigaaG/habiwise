@@ -5,9 +5,11 @@ prototype for a future native Apple TV app. It runs locally in Microsoft Edge
 and needs no network connection.
 
 > **Status: prototype on simulated data.** Weather, traffic, tariffs, waste dates,
-> news and audio are fictional demonstration data. Only the sunrise, sunset and
-> daylight times can come from your own home, through an offline snapshot. The
-> studio contacts no provider and controls no device.
+> news and audio in the studio are fictional demonstration data. Only the
+> sunrise, sunset and daylight times can come from your own home. A
+> [local snapshot](#local-data-snapshot) also holds a real forecast with advice,
+> ready for clients, but the studio does not display it yet. The studio itself
+> contacts no provider and controls no device.
 
 <p align="center">
   <img src="assets/morning-studio/morning-cold.jpg" alt="Morning scene on a cold winter morning: large clock, greeting, frost warning, departure advice and clothing advice over a starry blue sky." width="860">
@@ -32,25 +34,25 @@ Start-Process msedge -ArgumentList "--kiosk", $page, "--edge-kiosk-type=fullscre
 
 The 1920 × 1080 canvas scales to any window and keeps a 16:9 frame.
 
-### Use your own sunrise and sunset (optional)
+### Use your own data (optional)
 
 Write a local snapshot from your [Home Profile](configuration.md#home-profile).
-The command calculates today's solar day offline with
-[solar geometry](solar-geometry.md) and contacts no provider.
+Without options the command works offline: it calculates today's solar day
+with [solar geometry](solar-geometry.md) and reuses the forecast already stored
+in the snapshot.
 
 ```powershell
 uv run --locked python -m habiwise.morning_studio household.local.toml
 ```
 
-It writes `prototypes/morning-studio/data/live.local.js`, which Git ignores.
-The file holds local times only, never coordinates or an address. Reload the
-studio: it opens in the **Vandaag (lokaal)** mode with the real clock and
-your solar times, labelled *Lokaal berekend*. Everything else stays simulated.
-A snapshot from an earlier day is labelled *Verouderd*. Without coordinates
-the solar block reads *Niet beschikbaar* and explains what to configure.
+Reload the studio: it opens in the **Vandaag (lokaal)** mode with the real
+clock and your solar times, labelled *Lokaal berekend*. Everything else stays
+simulated. A snapshot from an earlier day is labelled *Verouderd*. Without
+coordinates the solar block reads *Niet beschikbaar* and explains what to
+configure. Without a snapshot, Edge logs one harmless "file not found" message
+for `live.local.js` and the studio runs on demo data.
 
-Without a snapshot, Edge logs one harmless "file not found" message for
-`live.local.js` and the studio runs on demo data.
+See [Local data snapshot](#local-data-snapshot) for the weather options.
 
 ## Controls
 
@@ -171,6 +173,96 @@ Absent sections are `null`, never empty placeholders. Calendar information is
 context only: the briefing carries the time of the first commitment, never its
 title or attendees.
 
+## Local data snapshot
+
+`python -m habiwise.morning_studio` writes one presentation-neutral snapshot for
+the studio and for future iOS, tvOS and e-ink clients. Its Python application
+layer reuses the existing [Open-Meteo forecast adapter](integrations/open-meteo.md)
+and [solar geometry](solar-geometry.md); `habiwise.weather_briefing` turns the
+forecast into the weather block and its advice without any I/O.
+
+| Command | Provider requests |
+| --- | --- |
+| `python -m habiwise.morning_studio household.local.toml` | None. Solar times are calculated; the stored forecast is re-evaluated. |
+| `… --refresh` | At most one Open-Meteo forecast request, and none when the previous attempt, successful or not, was less than 15 minutes ago. |
+| `… --simulate` | None. Stores a fixed demonstration forecast, labelled `simulated`. |
+| `… --output-dir DIR` | Writes to `DIR` instead of `prototypes/morning-studio/data`. |
+
+The command writes two Git-ignored files with the same content:
+`live.local.json`, which is also the store for the next run, and
+`live.local.js`, which wraps it as `window.HABIWISE_LIVE` so the studio can load
+it from `file://`. Writes replace each file atomically. The snapshot holds
+local times and model values only, never coordinates, the grid cell or an
+address. A stored file of another schema, version or shape is refused with
+exit status 2 and left unchanged. Exit status 1 means the provider failed: the
+snapshot is still written and keeps the previous forecast.
+
+`--refresh` uses the effective home coordinates exactly as
+`python -m habiwise.weather_forecast` does and needs no credentials. It is
+meant to be run by hand, or at most every 15 minutes by a task you schedule
+yourself; Habiwise adds no scheduler. Open-Meteo's terms, attribution and
+privacy notes in the [integration guide](integrations/open-meteo.md#privacy-usage-and-attribution)
+apply, and the snapshot carries the attribution and licence with the data.
+
+### Weather block
+
+```text
+weather   provenance (real|stale|unavailable|simulated), reason (when unavailable)
+          source {provider, model, attribution, url, license}, retrievedAt
+          current {validAt, temperatureC, apparentTemperatureC,
+                   relativeHumidityPercent, precipitationMm, windSpeedKmh,
+                   windBeaufort, windDirectionDegrees, windGustKmh,
+                   cloudCoverPercent, weatherCode}
+          outlook {hours, until, minTemperatureC, maxTemperatureC, precipitationMm}
+          hourly[] future hours only, same fields as current without windBeaufort
+          advice[] id, kind, tone, certainty, params, reason {kind, params}
+          lastRefresh {attemptedAt, result (stored|provider-error)}
+```
+
+Instants carry the home timezone's offset. Missing model values are `null`.
+Hourly precipitation is the sum over the hour that ends at `validAt`; current
+precipitation covers 15 minutes. The outlook covers the next 12 forecast hours.
+
+| Provenance | When |
+| --- | --- |
+| `real` | Retrieved from Open-Meteo at most two hours ago. |
+| `stale` | Retrieved longer ago, or the clock is earlier than the retrieval. Kept for reference without advice. |
+| `unavailable` | `missing-home`, `missing-coordinates`, `not-refreshed`, or `expired` once every forecast hour has passed. |
+| `simulated` | Written by `--simulate`; it stays simulated, never real. |
+
+### Weather advice
+
+Advice uses the same kinds and parameter names as the studio's
+[advice rules](#advice-rules), adapted to the deterministic model forecast.
+It is given for real and simulated weather only.
+
+| Kind | Rule | Not supported by the data |
+| --- | --- | --- |
+| `clothing` | Feels-like level and extras, as in the studio; waterproofs when an hour in the next 3 has at least 0.3 mm. | — |
+| `umbrella`, `raincoat` | An hour in the next 10 with at least 0.3 mm; a raincoat from Beaufort 6. `from` and `until` are instants. | Precipitation probability needs ensemble data, so `reason.params.probability` is `unavailable`. |
+| `frost` | The coldest air temperature in the next 12 hours is at or below 0 °C. | No road surface temperature: `surfaceTemperatureC` is `null` and `slipperyRisk` is `possible`. |
+
+`dry-from` needs a precipitation nowcast and `outdoor-window` a probability,
+so neither is produced yet. Departure and household advice need traffic and
+tariff data.
+
+### Next: Zonneplan tariffs
+
+The [Zonneplan integration](https://github.com/GigaaG/habiwise/pull/78) is not
+merged yet, so the snapshot has no tariff block. Once it is, the minimal path
+reuses it without a second client or cache:
+
+1. Keep all Zonneplan requests in `python -m habiwise.zonneplan refresh`, with
+   its own minimum intervals, shared cache and `Retry-After` pause. The snapshot
+   command never calls the Zonneplan API and needs no Zonneplan credentials.
+2. Have the snapshot read the cache offline, as `show` does, through
+   `habiwise.zonneplan_cache`, and map today's and any published tomorrow's
+   `TariffInterval` records to a `household.tariffs` block in EUR per kWh with
+   instants in the home timezone.
+3. Label the block `real` while the cache is fresh, `stale` when `show` would,
+   and `unavailable` with a reason when nothing is cached or no household is
+   selected. Account identifiers stay in the cache.
+
 ## From prototype to SwiftUI
 
 The prototype keeps three layers apart so that a native tvOS client can replace
@@ -216,8 +308,10 @@ All screenshots use simulated demonstration scenarios.
 
 ## Limitations
 
-- All data except solar times is simulated. No forecast, tariff, traffic,
+- The studio shows simulated data except solar times. The snapshot's weather
+  block is not yet mapped into the studio's briefing model; no tariff, traffic,
   waste, calendar or news integration feeds the studio yet.
+- `--refresh` was tested offline with a fake provider only.
 - In **Vandaag (lokaal)** mode the clock is real but the advice is computed for
   the simulated workday morning, so in the evening the greeting and the advice
   do not match.
