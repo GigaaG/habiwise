@@ -29,6 +29,7 @@ from habiwise.event_collection import (
 from habiwise.observation_archive import ObservationArchive
 from habiwise.provider_refresh import RefreshScope
 from habiwise.recovery import horizon_start
+from habiwise.time_integrity import Operation
 from habiwise.weather_observations import (
     ObservationQuality,
     StationIdentity,
@@ -60,9 +61,16 @@ class ExplainingArchive(ObservationArchive):
 
     @contextmanager
     def _connect(
-        self, *, write: bool = False, create: bool = False
+        self,
+        *,
+        write: bool = False,
+        create: bool = False,
+        operation: Operation | None = None,
+        boundary: str = "",
     ) -> Iterator[sqlite3.Connection]:
-        with super()._connect(write=write, create=create) as db:
+        with super()._connect(
+            write=write, create=create, operation=operation, boundary=boundary
+        ) as db:
             statements: list[str] = []
             db.set_trace_callback(statements.append)
             yield db
