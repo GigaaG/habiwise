@@ -20,6 +20,10 @@ privacy-focused home intelligence.
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)
+- **Morning Studio prototype:** Explore a calm, TV-style Dutch morning briefing
+  in Edge with seven demonstration scenarios. It runs on simulated data; only
+  sunrise and sunset can come from your home, calculated offline.
+  [Morning Studio](docs/morning-studio.md)
 - **Capability Discovery:** Explore temperature, relative humidity and sensor
   availability with a fictional household simulator. No physical devices
   or accounts required. [Simulator guide](docs/integrations/simulator.md)
@@ -56,9 +60,16 @@ home. **Planned:** solar production forecasts for your roof.
 
 ### What does it mean for your home?
 
-**Planned, not available yet:** a daily Morning Briefing, advice that explains
-its reasoning and uncertainty, and energy and comfort timing. Your home's
-location already shapes today's calculations. [Product vision](docs/vision.md)
+**Planned, not available yet:** a daily Morning Briefing on real data, advice
+that explains its reasoning and uncertainty, and energy and comfort timing.
+Your home's location already shapes today's calculations.
+**Prototype today:** the [Morning Studio](docs/morning-studio.md) shows how that
+briefing could look on a TV, using simulated data. [Product vision](docs/vision.md)
+
+<p align="center">
+  <img src="docs/assets/morning-studio/mobility-traffic.jpg" alt="Morning Studio prototype with simulated data: an A9 incident adds 49 minutes, so the advice is to work from home first and leave at 09:15." width="720">
+  <br><sub>Morning Studio prototype, simulated scenario</sub>
+</p>
 
 Your data stays on your computer, and providers are contacted only when you
 ask. Habiwise refuses to store time-dependent data under a clock it cannot trust.

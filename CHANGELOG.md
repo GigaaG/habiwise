@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Add the Morning Studio prototype (Task 025): a Dutch, TV-style morning
+  briefing for a future Apple TV app that runs locally and offline in Edge.
+  Five scenes (morning, weather, mobility, household, news) rotate automatically
+  and can be browsed with a Siri Remote-like keyboard focus model, paused and
+  explained per advice. Seven demonstration scenarios run on clearly labelled
+  simulated data. `python -m habiwise.morning_studio` optionally writes an
+  ignored local snapshot with today's solar times, calculated offline. Includes
+  a design specification and a SwiftUI migration outline. The briefing contract
+  is unstable. No new dependency or provider request.
+  [Morning Studio](docs/morning-studio.md) ·
+  [Design specification](docs/morning-studio-design.md)
+
 - Close the isolation log reporting gap (Task 023D.7, #68). A permitted Python
   child started with a reduced environment, one without the violation-log variable
   or with it empty or pointing elsewhere, could catch a blocked network attempt and

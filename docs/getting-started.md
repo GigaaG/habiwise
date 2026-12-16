@@ -51,6 +51,7 @@ choices.
 - Use the [KNMI notification diagnostic](integrations/knmi-notifications.md) to preview the MQTT subscription or explicitly listen with a separate KNMI Notification Service key.
 - Keep a fresh archive complete with bounded `collect-knmi` sessions and preview or run `recover-knmi`; see [gap recovery](weather-data-recovery.md).
 - Read [how weather data collection works](weather-data-collection.md), then receive KNMI file events into a fresh archive and process the announced windows with explicit, bounded commands.
+- [Morning Studio](morning-studio.md): open the TV-style morning briefing prototype in Edge; it runs on simulated data.
 - [HVC waste collection](integrations/hvc.md): read the provider requirements and verification limitations before live use.
 
 Windows and Linux development checks are covered by CI. Native Raspberry Pi execution is not yet verified.
