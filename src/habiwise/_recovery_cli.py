@@ -7,19 +7,25 @@ import random
 import sys
 import time
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
-from habiwise import knmi_edr, knmi_refresh
+from habiwise import knmi_edr, knmi_refresh, time_integrity
 from habiwise import knmi_notifications as notifications
-from habiwise._cli import SafeArgumentParser, iso_timestamp
+from habiwise._cli import (
+    REFUSED,
+    SafeArgumentParser,
+    bounded_whole_number,
+    iso_timestamp,
+)
 from habiwise._event_cli import (
     ReceptionPrinter,
     _print_counts,
     _print_outcome,
     _print_stop,
     print_recovery_progress,
+    print_request_accounting,
 )
-from habiwise._weather_cli import safe_label, utc_timestamp
+from habiwise._weather_cli import report_error, safe_label, utc_timestamp
 from habiwise.collection_session import (
     SessionBudget,
     SessionBudgetError,
@@ -28,9 +34,11 @@ from habiwise.collection_session import (
     receive_with_reconnect,
 )
 from habiwise.event_collection import ArchiveReceiver
+from habiwise.knmi_notifications import MAX_MESSAGES
 from habiwise.observation_archive import ObservationArchive
 from habiwise.provider_refresh import RefreshScope
 from habiwise.recovery import TRANSIENT, RecoveryPlan, ScopeRecovery
+from habiwise.time_integrity import Operation
 
 COMMANDS = ("recover-knmi", "collect-knmi")
 _EVENTS = knmi_refresh.EVENT_POLICY
@@ -41,18 +49,11 @@ _MAX_SWEEP_HOURS = 24 * 7
 
 
 def _utc_now() -> datetime:
-    return datetime.now(UTC)
+    return time_integrity.now()
 
 
 def _time(instant: datetime | None) -> str:
     return utc_timestamp(instant) if instant is not None else "none"
-
-
-def _label(value: str) -> str:
-    key = os.environ.get(notifications.API_KEY_ENV)
-    if key:
-        value = value.replace(key, "[redacted]")
-    return safe_label(value)
 
 
 def _selection_options(parser: argparse.ArgumentParser) -> None:
@@ -93,6 +94,13 @@ def add_commands(commands: "argparse._SubParsersAction[SafeArgumentParser]") -> 
         action="store_true",
         help="with --admit: forget unresolved older ranges after a managed historical import",
     )
+    recover.add_argument(
+        "--repair-future-cursor",
+        action="store_true",
+        help="with --admit: move a scan cursor that lies ahead of the clock back to "
+        "the start of its coverage, so skipped ticks are examined (observations "
+        "are never changed; ranges older than the horizon stay unresolved)",
+    )
     collect = commands.add_parser(
         "collect-knmi",
         help="preview or run one bounded collection session",
@@ -106,7 +114,12 @@ def add_commands(commands: "argparse._SubParsersAction[SafeArgumentParser]") -> 
     )
     defaults = SessionBudget()
     collect.add_argument("--seconds", type=int, default=defaults.seconds)
-    collect.add_argument("--max-messages", type=int, default=defaults.messages)
+    collect.add_argument(
+        "--max-messages",
+        type=bounded_whole_number(1, MAX_MESSAGES),
+        default=defaults.messages,
+        help=f"stop after 1–{MAX_MESSAGES} deliveries (default {defaults.messages})",
+    )
     collect.add_argument("--max-connections", type=int, default=defaults.connections)
     collect.add_argument("--max-requests", type=int, default=defaults.requests)
     collect.add_argument("--idle-wait", type=int, default=defaults.idle_wait)
@@ -135,7 +148,7 @@ def _print_scope(scope: ScopeRecovery) -> None:
     parameters = ",".join(scope.parameters)
     kind = "established now" if scope.established else "resumed"
     print(
-        _label(
+        safe_label(
             f"Scope {scope.station_id}  {parameters}  {kind}"
             f"  coverage since {_time(scope.coverage_start)}"
             f"  examined {_time(scope.cursor_before)} to {_time(scope.cursor_after)}"
@@ -156,6 +169,20 @@ def _print_scope(scope: ScopeRecovery) -> None:
         f"  Invalid ticks {scope.invalid_ticks}  Revisit limit reached {scope.limited}"
         f"  Next revisit {_time(scope.next_revisit)}"
     )
+    if scope.future_cursor is not None:
+        print(
+            f"  HELD  scanned through {_time(scope.future_cursor)}, ahead of the clock."
+            " Ticks between the present and that cursor were never examined and a"
+            " correct clock does not change that. Nothing was admitted for this scope."
+            " Inspect with time-status. Explicit repair: recover-knmi --admit"
+            " --repair-future-cursor."
+        )
+    if scope.restamped:
+        print(
+            f"  Repaired the scan pointer. Restamped {scope.restamped} pending"
+            " recovery rows whose planning times lay ahead of the clock. No row,"
+            " tick or observation was removed, and no provider evidence changed."
+        )
     if scope.unresolved is not None:
         low, high = scope.unresolved
         print(
@@ -186,12 +213,6 @@ def _print_plan(plan: RecoveryPlan, *, admitted: bool) -> None:
 
 
 def _selection(args: argparse.Namespace) -> tuple[RefreshScope, ...]:
-    for name in (knmi_edr.API_KEY_ENV, notifications.API_KEY_ENV):
-        key = os.environ.get(name)
-        if key and any(key in station for station in args.station):
-            raise knmi_edr.KnmiConfigurationError(
-                "Provide station IDs separately from the API keys."
-            )
     return knmi_refresh.scopes(
         args.station, tuple(part.strip() for part in args.parameters.split(","))
     )
@@ -200,7 +221,7 @@ def _selection(args: argparse.Namespace) -> tuple[RefreshScope, ...]:
 def _print_policy(selection: Sequence[RefreshScope]) -> None:
     stations = ", ".join(scope.station.station_id for scope in selection)
     print(
-        _label(
+        safe_label(
             f"KNMI stations {stations}  Parameters {','.join(selection[0].parameters)}"
         )
     )
@@ -233,10 +254,19 @@ def _recover(args: argparse.Namespace, archive: ObservationArchive) -> int:
     try:
         sweep = _sweep_start(args, now)
     except ValueError as error:
-        print(str(error), file=sys.stderr)
+        report_error(error)
         return 2
     if args.clear_unresolved and not args.admit:
         print("Use --clear-unresolved together with --admit.", file=sys.stderr)
+        return 2
+    if args.repair_future_cursor and not args.admit:
+        print("Use --repair-future-cursor together with --admit.", file=sys.stderr)
+        return 2
+    if args.repair_future_cursor and args.clear_unresolved:
+        print(
+            "Use --repair-future-cursor and --clear-unresolved in separate runs.",
+            file=sys.stderr,
+        )
         return 2
     _print_policy(selection)
     if not archive.path.exists():
@@ -258,6 +288,7 @@ def _recover(args: argparse.Namespace, archive: ObservationArchive) -> int:
         sweep_from=sweep,
         admit=args.admit,
         clear_unresolved=args.clear_unresolved,
+        repair_future_cursor=args.repair_future_cursor,
     )
     print("Provider requests 0  MQTT connections 0")
     _print_plan(plan, admitted=args.admit)
@@ -265,6 +296,12 @@ def _recover(args: argparse.Namespace, archive: ObservationArchive) -> int:
         print("Preview only. Use --admit to admit recovery work.")
     print_recovery_progress(archive)
     _print_counts(archive, now)
+    if args.admit and any(scope.future_cursor for scope in plan.scopes):
+        print(
+            "Held scopes were not admitted. See the HELD lines above.",
+            file=sys.stderr,
+        )
+        return REFUSED
     return 0
 
 
@@ -278,7 +315,7 @@ def _collect(args: argparse.Namespace, archive: ObservationArchive) -> int:
             args.idle_wait,
         )
     except SessionBudgetError as error:
-        print(str(error), file=sys.stderr)
+        report_error(error)
         return 2
     selection = _selection(args)
     now = _utc_now()
@@ -364,6 +401,7 @@ def _collect(args: argparse.Namespace, archive: ObservationArchive) -> int:
                 emit=printer,
                 rng=rng,
                 sleep=time.sleep,
+                proceed=lambda: time_integrity.permits(Operation.RECEIVE),
                 initial_failures=(
                     session.failures
                     if session and session.failure_kind == TRANSIENT
@@ -385,6 +423,14 @@ def _collect(args: argparse.Namespace, archive: ObservationArchive) -> int:
                 print("Interrupted. Recovery planning and acquisition were skipped.")
                 return 130
             failed = reception.failed
+    if not time_integrity.permits(Operation.ADMIT):
+        print(
+            "The clock stopped being trustworthy during reception. Received "
+            "notifications are durable. Admission and acquisition were skipped. "
+            "Check time-status, then rerun.",
+            file=sys.stderr,
+        )
+        return REFUSED
     plan = archive.plan_recovery(
         selection,
         _utc_now(),
@@ -405,9 +451,15 @@ def _collect(args: argparse.Namespace, archive: ObservationArchive) -> int:
             budget,
             clock=_utc_now,
             sleep=time.sleep,
+            proceed=lambda: time_integrity.permits(Operation.ACQUIRE),
+            may_prune=lambda: time_integrity.permits(Operation.PRUNE),
         )
         print(
             f"Provider requests {acquisition.requests}  waited {acquisition.waited:.0f} s"
+        )
+        print_request_accounting(
+            sum(cycle.unrecorded for cycle in acquisition.cycles),
+            sum(cycle.undispatched for cycle in acquisition.cycles),
         )
         for cycle in acquisition.cycles:
             for outcome in cycle.outcomes:
@@ -419,4 +471,11 @@ def _collect(args: argparse.Namespace, archive: ObservationArchive) -> int:
         print("Provider requests 0  Acquisition skipped. Use --execute to acquire.")
     print_recovery_progress(archive)
     _print_counts(archive, _utc_now())
+    if args.execute and acquisition.retention_refusal is not None:
+        raise acquisition.retention_refusal  # see process-knmi: exit status 3
+    if args.execute and (
+        acquisition.stopped is not None
+        and acquisition.stopped.decision == "clock-untrusted"
+    ):
+        return REFUSED
     return int(failed)

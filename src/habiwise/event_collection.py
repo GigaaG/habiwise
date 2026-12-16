@@ -6,17 +6,20 @@ selected station, parameter set and reporting tick, and later acquires due work
 in coalesced requests through the shared provider gate.
 """
 
+import hashlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+from habiwise import time_integrity
 from habiwise.provider_refresh import (
     AcquisitionFailure,
     GateStatus,
     RefreshPolicy,
     RefreshScope,
 )
+from habiwise.time_integrity import Operation
 from habiwise.weather_observations import (
     ObservedVariable,
     StationIdentity,
@@ -178,6 +181,34 @@ class WorkGroup:
     def parameters(self) -> tuple[str, ...]:
         return self.items[0].parameters
 
+    @property
+    def fingerprint(self) -> str:
+        """A deterministic, credential-free identity of exactly this request.
+
+        It covers the source, acquisition origin, station, parameters and the
+        exact ticks with the generation each currently has, so a changed
+        membership, a new correction or another origin yields another value.
+        Priority and waiting time are not part of it: they decide when a group is
+        served, not what is requested. Sixteen hexadecimal digits of SHA-256
+        identify a group among the few that can be eligible at once. This is
+        a confirmation aid, not a security boundary.
+        """
+        ticks = ",".join(
+            f"{item.valid_at.astimezone(UTC):%Y%m%dT%H%M%SZ}.{item.generation}"
+            for item in self.items
+        )
+        text = "|".join(
+            (
+                "group1",
+                self.items[0].source,
+                self.origin,
+                self.station_id,
+                ",".join(self.parameters),
+                ticks,
+            )
+        )
+        return hashlib.sha256(text.encode()).hexdigest()[:16]
+
 
 def plan_groups(
     items: Sequence[WorkItem], now: datetime, policy: CollectionPolicy
@@ -239,6 +270,23 @@ def choose(groups: Sequence[WorkGroup], *, oldest: bool) -> WorkGroup | None:
     return groups[0]
 
 
+def select_group(
+    groups: Sequence[WorkGroup], streak: int, policy: CollectionPolicy, *, oldest: bool
+) -> tuple[WorkGroup, bool]:
+    """Apply the priority and fairness rules once for claims and previews.
+
+    Return the chosen group and whether it is the longest-waiting one, which
+    resets the persisted priority streak.
+    """
+    longest = choose(groups, oldest=True)
+    assert longest is not None
+    if oldest or streak >= policy.priority_streak:
+        return longest, True
+    group = choose(groups, oldest=False)
+    assert group is not None
+    return group, group == longest
+
+
 @dataclass(frozen=True, slots=True)
 class Claim:
     source: str
@@ -249,7 +297,12 @@ class Claim:
 
 @dataclass(frozen=True, slots=True)
 class ClaimResult:
-    """A reserved group, or why no request may start now."""
+    """A reserved group, or why no request may start now.
+
+    A confirmed claim can also end as `group-mismatch` (another group would be
+    served now) or `group-unavailable` (nothing is eligible). Both reserve
+    nothing and leave the work and fairness accounting untouched.
+    """
 
     decision: str
     claim: Claim | None = None
@@ -361,6 +414,7 @@ class WorkStore(Protocol):
         gate_policy: RefreshPolicy,
         *,
         oldest: bool,
+        expected_group: str | None = None,
     ) -> ClaimResult: ...
 
     def finish_work(
@@ -386,10 +440,34 @@ class WorkStore(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class CycleResult:
+    """What one cycle did, counting each stage of a request separately.
+
+    A reservation is a durable claim on the shared provider gate. A dispatch is
+    the provider callback being invoked. Only a dispatch is a provider request:
+    `requests` counts dispatches, whether the response was stored, failed,
+    timed out, was refused at settlement or never produced an outcome object.
+    When it is unclear whether transport work started, the request is counted.
+    """
+
     requests: int
     outcomes: tuple[WorkOutcome, ...]
     stopped: ClaimResult | None
     pruned: int
+    # Provider responses that arrived (of any HTTP status) but whose result or
+    # failure could not be recorded because the clock stopped being trustworthy
+    # first. A transport attempt that ended without a response, such as a timeout,
+    # is a dispatched request but never an unrecorded response. Their
+    # reservations stay until they expire.
+    unrecorded: int = 0
+    # Reservations committed whose dispatch was refused because the clock lost
+    # trust in between. No provider request was made. The reservation and the
+    # provider gate hold stay until they expire; nothing is released early.
+    undispatched: int = 0
+    # The refusal that stopped retention after the acquisition work committed.
+    # Set only when retention was permitted and the clock then lost trust before
+    # the retention transaction committed (it rolled back). A retention skipped
+    # by policy, such as under an attested clock, is not a refusal.
+    retention_refusal: time_integrity.ClockRefused | None = None
 
 
 def run_cycle(
@@ -399,11 +477,20 @@ def run_cycle(
     variables: Callable[[tuple[str, ...]], Sequence[ObservedVariable]],
     acquire: Callable[[Claim], TickAcquisition],
     *,
-    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    clock: Callable[[], datetime] = time_integrity.now,
     sleep: Callable[[float], None],
     budget: int | None = None,
+    expected_group: str | None = None,
+    proceed: Callable[[], bool] = lambda: True,
+    may_prune: Callable[[], bool] = lambda: True,
 ) -> CycleResult:
     """Run at most a budget of requests. Wait only for one source spacing.
+
+    With `expected_group`, the single permitted request is made only if that
+    group is the one the normal rules select inside the reservation transaction.
+    `proceed` is asked before each new request and `may_prune` before retention,
+    so a clock that stops being trustworthy mid-run starts nothing new while any
+    request already in flight still settles.
 
     A multi-request cycle serves the longest-waiting eligible group in its final
     slot. Independently, the store counts consecutive priority claims across
@@ -411,34 +498,116 @@ def run_cycle(
     bound, so a budget of one cannot starve older work indefinitely.
     """
     limit = policy.request_budget if budget is None else budget
+    if expected_group is not None and limit != 1:
+        raise ValueError("A confirmed group needs a budget of exactly one request.")
     outcomes: list[WorkOutcome] = []
     stopped: ClaimResult | None = None
+    unrecorded = dispatched = undispatched = 0
     for slot in range(limit):
+        if not proceed():
+            stopped = ClaimResult("clock-untrusted")
+            break
         oldest = limit > 1 and slot == limit - 1
-        result = store.claim_work(clock, policy, gate_policy, oldest=oldest)
-        gate = result.gate
-        if result.decision == "spacing" and gate is not None and gate.opens_at:
-            delay = gate.opens_at - clock()
-            if delay <= gate_policy.request_spacing:
-                sleep(max(delay.total_seconds(), 0.0))
-                result = store.claim_work(clock, policy, gate_policy, oldest=oldest)
+        try:
+            result = store.claim_work(
+                clock, policy, gate_policy, oldest=oldest, expected_group=expected_group
+            )
+            gate = result.gate
+            if result.decision == "spacing" and gate is not None and gate.opens_at:
+                delay = gate.opens_at - clock()
+                if delay <= gate_policy.request_spacing:
+                    sleep(max(delay.total_seconds(), 0.0))
+                    if not proceed():  # the wait may have outlived the clock's trust
+                        stopped = ClaimResult("clock-untrusted")
+                        break
+                    result = store.claim_work(
+                        clock,
+                        policy,
+                        gate_policy,
+                        oldest=oldest,
+                        expected_group=expected_group,
+                    )
+        except time_integrity.ClockRefused:
+            # The reservation transaction itself refused: nothing was reserved.
+            stopped = ClaimResult("clock-untrusted")
+            break
         if result.claim is None:
             stopped = result
             break
         claim = result.claim
         try:
+            # The reservation committed earlier is no authority to dispatch now:
+            # time has passed, and the clock may have stepped or lost its
+            # synchronization. Decide again, immediately before the callback.
+            time_integrity.check_dispatch(Operation.ACQUIRE, "dispatch")
+        except time_integrity.DispatchRefused:
+            undispatched += 1
+            stopped = ClaimResult("clock-untrusted")
+            break
+        dispatched += 1  # counted before the call: an interrupted call was made
+        started = time_integrity.transports()
+        answered = time_integrity.responses()
+        try:
             acquisition = acquire(claim)
+        except time_integrity.DispatchRefused:
+            # The transport layer refused a later attempt of this acquisition.
+            if time_integrity.transports() == started:
+                # It refused before starting any network work: no request.
+                dispatched -= 1
+                undispatched += 1
+            elif time_integrity.responses() > answered:
+                unrecorded += 1  # an earlier attempt was answered, then dropped
+            # else: earlier attempts ended without a response (a timeout, say).
+            # That is a request made and counted, and nothing to leave unrecorded.
+            stopped = ClaimResult("clock-untrusted")
+            break
         except AcquisitionFailure as failure:
-            outcomes.append(
-                store.fail_work(claim, clock(), policy, gate_policy, failure)
-            )
+            try:
+                outcomes.append(
+                    store.fail_work(claim, clock(), policy, gate_policy, failure)
+                )
+            except time_integrity.ClockRefused:
+                if time_integrity.responses() > answered:
+                    unrecorded += 1  # an error response whose hold was not stored
+                stopped = ClaimResult("clock-untrusted")
+                break
             continue
         assessment = assess(claim.group, variables(claim.group.parameters), acquisition)
-        outcomes.append(
-            store.finish_work(claim, clock, policy, acquisition, assessment)
-        )
-    pruned = store.prune_notifications(clock(), policy)
-    return CycleResult(len(outcomes), tuple(outcomes), stopped, pruned)
+        try:
+            outcomes.append(
+                store.finish_work(claim, clock, policy, acquisition, assessment)
+            )
+        except time_integrity.ClockRefused:
+            # The response is not stored and no availability stamp is invented.
+            unrecorded += 1
+            stopped = ClaimResult("clock-untrusted")
+            break
+    if expected_group is not None and not outcomes:
+        # A confirmation that was refused, is stale or could not be checked is not
+        # an occasion for housekeeping: nothing in the archive changes. What was
+        # dispatched is still reported: a response that was refused settlement
+        # leaves no outcome, but the request was made.
+        return CycleResult(dispatched, (), stopped, 0, unrecorded, undispatched)
+    pruned = 0
+    retention_refusal: time_integrity.ClockRefused | None = None
+    if may_prune():
+        try:
+            pruned = store.prune_notifications(clock(), policy)
+        except time_integrity.ClockRefused as refusal:
+            # The clock lost the trust that permitted retention while the
+            # transaction ran, so it rolled back and nothing was deleted. The
+            # acquisition above stays committed and counted; the caller reports
+            # the refusal instead of ending quietly with success.
+            retention_refusal = refusal
+    return CycleResult(
+        dispatched,
+        tuple(outcomes),
+        stopped,
+        pruned,
+        unrecorded,
+        undispatched,
+        retention_refusal,
+    )
 
 
 class ReceiptStore(Protocol):
@@ -473,7 +642,7 @@ class ArchiveReceiver:
         source: str,
         scopes: Sequence[RefreshScope],
         policy: CollectionPolicy,
-        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        clock: Callable[[], datetime] = time_integrity.now,
         *,
         retain_backoff: bool = False,
     ) -> None:

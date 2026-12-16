@@ -359,6 +359,13 @@ can produce a stale or inconsistent backup.
 
 ## Validation and limits
 
+Every durable write in this archive names a time operation and is authorized by
+the command's clock guard inside the same write transaction (see
+[Time integrity](time-integrity.md)). Library code that calls `ObservationArchive`
+without a guard is not protected. The schema is unchanged at version 1: the
+protection reads existing columns, and has no index for the newest recorded time
+of events and work, so each guarded write scans those bounded tables.
+
 Task 022 compared the refresh layout with its parent commit `e9a7b88` on
 Windows 11 with Python 3.12.3 and SQLite 3.45.1. The existing synthetic
 10,000-observation workload used three fresh ingestion runs and seven timed

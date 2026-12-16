@@ -133,6 +133,8 @@ class ScopeRecovery:
     unresolved: tuple[datetime, datetime] | None = None
     missing_ranges: tuple[tuple[datetime, datetime], ...] = ()
     next_revisit: datetime | None = None
+    future_cursor: datetime | None = None  # held: scan progress ahead of the clock
+    restamped: int = 0  # pending recovery rows returned to honest planning times
 
     @property
     def admitted(self) -> int:

@@ -1,26 +1,32 @@
 """Inspect a local observation archive or explicitly retrieve selected stations."""
 
 import argparse
+import os
 import sys
 import time
 from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from habiwise import (
+    _credentials as credentials,
+)
+from habiwise import (
     _event_cli,
     _recovery_cli,
+    _time_cli,
     knmi_edr,
     knmi_notifications,
     knmi_refresh,
     provider_refresh,
+    time_integrity,
     wow,
     wow_history,
 )
-from habiwise._cli import SafeArgumentParser, iso_timestamp
-from habiwise._weather_cli import safe_label, utc_timestamp
+from habiwise._cli import REFUSED, SafeArgumentParser, iso_timestamp
+from habiwise._weather_cli import report_error, safe_label, utc_timestamp
 from habiwise.observation_archive import (
     DEFAULT_ARCHIVE_PATH,
     MAX_PAGE_SIZE,
@@ -35,6 +41,7 @@ from habiwise.observation_archive import (
     variable_id,
     variables_by_id,
 )
+from habiwise.time_integrity import Operation
 from habiwise.weather_observations import StationIdentity
 
 _VARIABLES = variables_by_id()
@@ -62,6 +69,11 @@ def _parser() -> argparse.ArgumentParser:
         default=DEFAULT_ARCHIVE_PATH,
         metavar="PATH",
         help=f"local SQLite file (default {DEFAULT_ARCHIVE_PATH})",
+    )
+    parser.add_argument(
+        "--trust-clock",
+        action="store_true",
+        help="accept an unverifiable clock for this run (see docs/time-integrity.md)",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init", help="initialize or verify a local archive")
@@ -221,6 +233,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     _event_cli.add_commands(commands)
     _recovery_cli.add_commands(commands)
+    _time_cli.add_commands(commands)
     return parser
 
 
@@ -249,7 +262,7 @@ def _show_time(instant: datetime | None) -> str:
 
 
 def _utc_now() -> datetime:
-    return datetime.now(UTC)
+    return time_integrity.now()
 
 
 def _refresh_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
@@ -257,7 +270,7 @@ def _refresh_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
         args.station, tuple(part.strip() for part in args.parameters.split(","))
     )
     execute = args.command == "refresh-knmi" and args.execute
-    enabled = knmi_refresh.enabled(scopes if execute else ())
+    enabled = knmi_refresh.enabled()
     policy = knmi_refresh.POLICY
     if execute:
         rows = provider_refresh.run_cycle(
@@ -299,6 +312,16 @@ def _refresh_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
                     f"  {parameter}  valid {_show_time(reading.valid_at)}"
                     f"  available {_show_time(reading.available_at)}"
                 )
+    if any(row.decision == "dispatch-refused" for row in rows):
+        print(
+            "Reserved but not dispatched: the clock stopped being trustworthy after"
+            " the reservation committed, so no provider request was made for the"
+            " scope marked dispatch-refused. Its reservation stays held until it"
+            " expires; no request allowance was restored. Check time-status, then"
+            " rerun.",
+            file=sys.stderr,
+        )
+        return REFUSED
     return int(
         any(row.attempted and row.decision not in ("stored", "empty") for row in rows)
     )
@@ -359,7 +382,7 @@ def _import_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
     try:
         plan = _historical_plan(args)
     except knmi_edr.KnmiConfigurationError as error:
-        print(str(error), file=sys.stderr)
+        report_error(error)
         return 2
     try:
         completed = archive.completed_chunks(plan) if archive.path.exists() else set()
@@ -411,13 +434,22 @@ def _import_knmi(args: argparse.Namespace, archive: ObservationArchive) -> int:
                 ),
                 flush=True,
             )
+            started = time_integrity.transports()
             try:
+                # The reservation above is no authority to dispatch now.
+                time_integrity.check_dispatch(Operation.ACQUIRE, "import_dispatch")
                 result = knmi_edr.fetch_history(
                     chunk.station.station_id,
                     chunk.start,
                     chunk.end,
                     parameters=chunk.parameters,
                 )
+            except time_integrity.DispatchRefused:
+                # The claim stays held, never released early. It counts as a
+                # request unless the refusal came before any transport work.
+                if time_integrity.transports() == started:
+                    attempted -= 1
+                raise
             except knmi_edr.KnmiConfigurationError:
                 attempted -= 1
                 archive.release_source(
@@ -561,7 +593,7 @@ def _import_wow_history(args: argparse.Namespace, archive: ObservationArchive) -
             args.month, args.station, args.variables, args.version_doi
         )
     except wow_history.WowHistoryError as error:
-        print(str(error), file=sys.stderr)
+        report_error(error)
         return 2
     info = wow_history.inspect(args.file, variables=chunks[0].parameters)
     print(
@@ -700,10 +732,31 @@ def _run(args: argparse.Namespace, archive: ObservationArchive) -> int:
     return 0
 
 
+def _argument_texts(args: argparse.Namespace) -> list[str]:
+    """Collect free-form option values; the command name is parser-defined."""
+    texts: list[str] = []
+    for name, value in vars(args).items():
+        if name == "command":
+            continue
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, (str, os.PathLike)):
+                texts.append(os.fspath(item))
+    return texts
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    with credentials.protected_output():
+        return _main(argv)
+
+
+def _main(argv: Sequence[str] | None) -> int:
     args = _parser().parse_args(argv)
+    # Before the archive is opened or any provider is selected.
+    if credentials.contains_secret(_argument_texts(args)):
+        print(credentials.EMBEDDED_KEY_DIAGNOSTIC, file=sys.stderr)
+        return 2
     try:
-        return _run(args, ObservationArchive(args.database))
+        return _time_cli.run(args, ObservationArchive(args.database), _run)
     except knmi_edr.KnmiCredentialError:
         print(
             "Set a valid HABIWISE_KNMI_EDR_API_KEY in the local environment.",
@@ -726,16 +779,27 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
     except ArchiveError as error:
-        print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
+        report_error(error)
     except provider_refresh.RefreshWriteError:
         print(
             "Could not record refresh completion. Inspect the archive before retrying.",
             file=sys.stderr,
         )
     except wow_history.WowHistoryError as error:
-        print(safe_label(str(error), stream=sys.stderr), file=sys.stderr)
+        report_error(error)
     except knmi_notifications.NotificationError as error:
-        print(str(error), file=sys.stderr)
+        report_error(error)
+    except AssertionError:
+        raise  # Programming invariants and test guards carry no provider text.
+    except Exception as error:
+        # Last resort. Unclassified errors can carry provider or library text, so
+        # only the exception type is shown.
+        print(
+            f"Unexpected {type(error).__name__}. Details are withheld because they "
+            "may contain credentials.",
+            file=sys.stderr,
+        )
+        return 1
     except KeyboardInterrupt:
         if args.command == "collect-knmi":
             print(

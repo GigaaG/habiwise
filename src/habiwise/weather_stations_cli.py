@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from habiwise import knmi_edr, wow
+from habiwise import _credentials, knmi_edr, wow
 from habiwise._cli import STATION_IDENTITY_HINT, SafeArgumentParser
 from habiwise._weather_cli import safe_label, utc_timestamp
 from habiwise.startup import ConfigurationError, load_home_profile
@@ -142,6 +142,11 @@ def _print_selection(selection: StationSelection, *, verbose: bool) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    with _credentials.protected_output():
+        return _main(argv)
+
+
+def _main(argv: Sequence[str] | None) -> int:
     defaults = SelectionPolicy()
     parser = SafeArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path, help="Local household TOML configuration")

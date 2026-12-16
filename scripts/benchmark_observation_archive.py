@@ -13,6 +13,9 @@ from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 from time import perf_counter
+from typing import Any
+
+from _benchmark_environment import platform_label
 
 from habiwise.home import Coordinates
 from habiwise.observation_archive import ObservationArchive
@@ -90,10 +93,9 @@ class ExplainingArchive(ObservationArchive):
     """Trace one untimed public call to obtain its actual SQL plan."""
 
     @contextmanager
-    def _connect(
-        self, *, write: bool = False, create: bool = False
-    ) -> Iterator[sqlite3.Connection]:
-        with super()._connect(write=write, create=create) as db:
+    def _connect(self, **options: Any) -> Iterator[sqlite3.Connection]:
+        # Forward every option so the tracer follows the archive's own signature.
+        with super()._connect(**options) as db:
             statements: list[str] = []
             db.set_trace_callback(statements.append)
             yield db
@@ -214,7 +216,7 @@ def main() -> None:
     print(
         json.dumps(
             {
-                "platform": platform.platform(),
+                "platform": platform_label(),
                 "python": platform.python_version(),
                 "sqlite": sqlite3.sqlite_version,
                 "batch_size": BATCH_SIZE,

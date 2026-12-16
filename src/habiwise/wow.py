@@ -3,14 +3,16 @@
 import json
 from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from http.client import HTTPException
 from math import isfinite
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
+from habiwise import time_integrity
 from habiwise._provider_http import NoRedirects, retry_after
 from habiwise.home import Coordinates
+from habiwise.time_integrity import Operation
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
     MeasurementInterval,
@@ -76,10 +78,14 @@ def _request() -> tuple[object, datetime]:
     request = Request(
         ENDPOINT, headers={"Accept": "application/geo+json, application/json"}
     )
+    # The last check before the network. It cannot be atomic with the request.
+    time_integrity.check_dispatch(Operation.ACQUIRE, "wow", transport=True)
     try:
         with _OPENER.open(request, timeout=_TIMEOUT) as response:
+            time_integrity.note_response()  # a response arrived, whatever it holds
             body = response.read(_MAX_BYTES + 1)
     except HTTPError as error:
+        time_integrity.note_response()  # an error status is still a response
         error.close()
         if error.code == 429:
             message = "WOW's rate limit was reached." + retry_after(
@@ -98,7 +104,7 @@ def _request() -> tuple[object, datetime]:
         raise WowProviderError("WOW is unavailable.") from None
     except (OSError, HTTPException, ValueError):
         raise WowProviderError("WOW is unavailable.") from None
-    retrieved_at = datetime.now(UTC)
+    retrieved_at = time_integrity.now()
     if len(body) > _MAX_BYTES:
         raise WowProviderError("The WOW response exceeded the size limit.")
     try:

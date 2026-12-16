@@ -433,7 +433,7 @@ publication time from recovery time.
 | Work per planning call | 500, and never above `5,000 − 1,000 − pending` |
 | Ticks examined per scan window | 1,008 per scope for the forward pass and up to 1,008 for the sweep pass |
 | Reported missing ranges | 20 |
-| Reception | 1–3,600 s, 1–1,000 deliveries, 1–10 connection attempts, each attempt at most 1,800 s |
+| Reception | 1–3,600 s, 1–100 deliveries, 1–10 connection attempts, each attempt at most 1,800 s |
 | Acquisition | 1–10 provider requests and at most 600 s idle wait |
 | Added storage | About 1.8 MB for 4,000 recovery work rows (desktop measurement) |
 | Retention | Recovery rows follow the eight-day work retention. Scope rows persist |
@@ -633,24 +633,84 @@ foreach ($name in "HABIWISE_KNMI_NOTIFICATION_API_KEY", "HABIWISE_KNMI_EDR_API_K
 $db = Join-Path $env:LOCALAPPDATA ("Habiwise\recovery-validation-{0}.sqlite3" -f [guid]::NewGuid())
 $cli = @("run", "--locked", "python", "-m", "habiwise.observation_archive_cli", "--database", $db)
 $selection = @("--station", "0-20000-0-06249", "--parameters", "ta,ff")
+# Windows gives the application no clock-synchronization evidence, so durable
+# commands exit with status 3 unless you attest to the clock. Check the machine
+# clock first (w32tm /query /status, or Settings, Time & language, Sync now), then
+# set this to $true for this session only. The flag is never stored.
+$attestClock = $false
+if ($attestClock) { $cli += "--trust-clock" }
 
 function Invoke-Archive {
     & uv @cli @args
     if ($LASTEXITCODE -ne 0) { throw "Archive command failed. Stop validation." }
 }
 
+$script:EdrRequests = 0
+$script:EdrCeiling = 3
+
+function ConvertTo-CanonicalParameters([string]$Value) {
+    (($Value -split ',') | ForEach-Object { $_.Trim() } | Sort-Object) -join ','
+}
+
+function ConvertTo-UtcTick([string]$Value) {
+    $style = [System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal
+    [DateTime]::Parse($Value, [System.Globalization.CultureInfo]::InvariantCulture, $style)
+}
+
 function Invoke-ValidationRequest {
-    $preview = Invoke-Archive process-knmi --max-requests 1
-    if (-not ($preview -match '^Shared KNMI request gate eligible\b') -or
-        -not ($preview -match '^Planned request 1 \(')) {
-        throw "The shared gate or work is ineligible. Stop this validation step."
+    # Show the complete preview, verify that its single planned group is exactly the
+    # intended one, then pass its identifier so the request is made only for that
+    # group. Parameters are compared as sets: the preview orders them ff,ta.
+    param(
+        [Parameter(Mandatory)][string]$Station,
+        [Parameter(Mandatory)][string]$Parameters,
+        [Parameter(Mandatory)][ValidateSet("event", "recovery")][string]$Origin,
+        [Parameter(Mandatory)][string]$First,
+        [string]$Last = $First,
+        [Parameter(Mandatory)][int]$Ticks
+    )
+    if ($script:EdrRequests -ge $script:EdrCeiling) {
+        throw "The validation ceiling of $script:EdrCeiling EDR requests is used up."
     }
-    & uv @cli process-knmi --execute --max-requests 1 | Tee-Object -Variable result
-    if ($LASTEXITCODE -ne 0) { throw "EDR acquisition failed. Stop validation." }
+    $preview = Invoke-Archive process-knmi --max-requests 1
+    $preview | ForEach-Object { Write-Host $_ }
+    if (-not ($preview -match '^Shared KNMI request gate eligible\b')) {
+        throw "The shared gate is ineligible. Stop this validation step."
+    }
+    $planned = @($preview | Where-Object { $_ -match '^Planned request \d+ \(' })
+    if ($planned.Count -ne 1) { throw "Expected exactly one planned request." }
+    $pattern = '^Planned request 1 \([^)]*\)\s+(\S+)\s+(\S+)\s+(\S+)(?: to (\S+))?\s+ticks (\d+)\s+priority \S+\s+waiting since \S+\s+origin (event|recovery)\s+group ([0-9a-f]{16})\s*$'
+    if ($planned[0] -notmatch $pattern) { throw "The planned request line is not in the expected format." }
+    $found = @{
+        Station = $Matches[1]; Parameters = ConvertTo-CanonicalParameters $Matches[2]
+        First = ConvertTo-UtcTick $Matches[3]
+        Last = ConvertTo-UtcTick $(if ($Matches[4]) { $Matches[4] } else { $Matches[3] })
+        Ticks = [int]$Matches[5]; Origin = $Matches[6]; Group = $Matches[7]
+    }
+    $wanted = @{
+        Station = $Station; Parameters = ConvertTo-CanonicalParameters $Parameters
+        First = ConvertTo-UtcTick $First; Last = ConvertTo-UtcTick $Last
+        Ticks = $Ticks; Origin = $Origin
+    }
+    foreach ($name in $wanted.Keys) {
+        # Strings are compared exactly: -ne ignores case, -cne does not.
+        $differs = if ($wanted[$name] -is [string]) { $found[$name] -cne $wanted[$name] } else { $found[$name] -ne $wanted[$name] }
+        if ($differs) {
+            throw "The planned group differs in ${name}: expected $($wanted[$name]), preview shows $($found[$name])."
+        }
+    }
+    $script:EdrRequests++
+    & uv @cli process-knmi --execute --max-requests 1 --expect-group $found.Group | Tee-Object -Variable result
+    if ($LASTEXITCODE -ne 0) { throw "EDR acquisition failed or the group changed. Stop validation." }
     if (-not ($result -match '^Provider requests 1$')) {
         throw "Expected one EDR request. This validation step is incomplete."
     }
 }
+
+# 0. Clock check: offline and read-only. Continue only if the clock is trusted, or
+#    attested (you set $attestClock above). Stop if it is unverified without
+#    attestation, or anomalous.
+Invoke-Archive time-status
 
 # 1. Offline recovery and session previews: no file, no connection.
 Invoke-Archive recover-knmi @selection
@@ -664,7 +724,8 @@ Invoke-Archive event-status
 
 # 3. One EDR request for the received event work.
 Invoke-Archive process-knmi --max-requests 1
-# After confirming the intended group and gate, run: Invoke-ValidationRequest
+# After confirming the intended event group and gate, run:
+# Invoke-ValidationRequest -Station 0-20000-0-06249 -Parameters "ta,ff" -Origin event -First <first tick> -Last <last tick> -Ticks <count>
 
 # 4. A naturally incomplete selection: the fresh archive lacks the ticks before
 #    reception. Declare coverage from three hours ago and identify the gap locally.
@@ -681,7 +742,8 @@ Invoke-Archive recover-knmi @selection
 
 # 6. Recovery through the shared gate: one request for the missing window.
 Invoke-Archive process-knmi --max-requests 1
-# After confirming the intended recovery group and gate, run: Invoke-ValidationRequest
+# After confirming the intended recovery group and gate, run:
+# Invoke-ValidationRequest -Station 0-20000-0-06249 -Parameters "ta,ff" -Origin recovery -First <first tick> -Last <last tick> -Ticks <count>
 
 # 7. Recovered validity and provenance.
 $start = $since
@@ -694,7 +756,8 @@ Invoke-Archive recover-knmi @selection
 Invoke-Archive event-status
 # Optional third EDR request, only if the preview identifies an intended group.
 Invoke-Archive process-knmi --max-requests 1
-# If there is an intended eligible group, run: Invoke-ValidationRequest
+# If the preview shows an intended eligible group, run Invoke-ValidationRequest
+# with its station, parameters, origin, interval and tick count.
 
 # 9. SQLite integrity, foreign keys, provenance and stored columns.
 @'
@@ -807,7 +870,21 @@ offset against an NTP server was about 0.4 s.
 ([#65](https://github.com/GigaaG/habiwise/issues/65)), system clock validity
 ([#66](https://github.com/GigaaG/habiwise/issues/66)), one MQTT message limit
 ([#67](https://github.com/GigaaG/habiwise/issues/67)) and explicit acquisition
-group confirmation ([#68](https://github.com/GigaaG/habiwise/issues/68)).
+group confirmation ([#68](https://github.com/GigaaG/habiwise/issues/68)) were
+implemented in Task 023D and corrected in Task 023D.2. Both await independent
+offline review, and their live behavior is not validated. The clock design is in
+[Time integrity](time-integrity.md); acquisition confirmation is described in
+[Weather data collection](weather-data-collection.md).
+
+**Recovering a scan cursor that ran ahead of the clock.** A scope whose cursor lies
+ahead of the clock is reported as `HELD` and admits nothing, and a corrected
+clock does not change that. Inspect with `time-status` and `query`, then
+`recover-knmi --admit --repair-future-cursor` moves the scan pointer back to
+the start of the scope's coverage so the ticks are examined again, and caps the
+local planning stamps of untouched recovery work that the fast clock placed in the
+future. Observations, provider events and recorded unresolved ranges are kept, and
+anything older than the recovery horizon stays unresolved until imported. See
+[Time integrity](time-integrity.md#14-poisoned-scan-cursors).
 
 ## Measurements
 

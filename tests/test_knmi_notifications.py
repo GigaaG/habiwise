@@ -566,6 +566,42 @@ def test_local_failure_stops_without_acknowledging(
         assert log == [] and summary.events == 0
 
 
+def test_a_clock_step_before_persistence_stops_without_acknowledging(
+    durable: tuple[Mock, ObservationArchive, list[str]],
+) -> None:
+    """The refusal is not a receipt error: it ends the session and withholds PUBACK."""
+    from _time_support import Clocks
+
+    from habiwise.time_integrity import ClockRefused, SyncEvidence, active
+
+    client, archive, log = durable
+    clocks = Clocks()
+    clocks.sync = SyncEvidence.SYNCHRONIZED
+    guard = clocks.guard()
+
+    def step_then_deliver() -> None:
+        clocks.step(timedelta(days=30))  # between the broker's message and its commit
+        deliver(client, payload(), 5)
+
+    run_steps(
+        client,
+        [lambda: connack(client), lambda: suback(client, 1, 1), step_then_deliver],
+    )
+    with active(guard), pytest.raises(ClockRefused) as refusal:
+        knmi.collect(
+            knmi.SessionLimits(30, 3),
+            CLIENT_ID,
+            TEST_KEY,
+            receiver(archive),
+            lambda record: None,
+        )
+    assert refusal.value.boundary == "record_event"
+    assert "Nothing was changed" not in str(refusal.value)
+    client.disconnect.assert_called_once()
+    assert log == [], "no PUBACK for an event that was not stored"
+    assert archive.collection_summary(knmi.SOURCE, NOW, EVENT_POLICY).events == 0
+
+
 def test_malformed_delivery_is_counted_and_acknowledged(
     durable: tuple[Mock, ObservationArchive, list[str]],
 ) -> None:

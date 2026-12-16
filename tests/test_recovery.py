@@ -9,6 +9,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event
+from typing import Any
 
 import pytest
 
@@ -703,11 +704,11 @@ def test_concurrent_stale_planning_cannot_rewind_a_newly_established_scope(
     class DelayedArchive(ObservationArchive):
         @contextmanager
         def _connect(
-            self, *, write: bool = False, create: bool = False
+            self, *, write: bool = False, create: bool = False, **gate: Any
         ) -> Iterator[sqlite3.Connection]:
             waiting.set()
             assert release.wait(timeout=5)
-            with super()._connect(write=write, create=create) as db:
+            with super()._connect(write=write, create=create, **gate) as db:
                 yield db
 
     with ThreadPoolExecutor(max_workers=1) as pool:

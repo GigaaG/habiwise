@@ -33,8 +33,19 @@ jobs:
         run: uv run --locked ruff format --check .
       - name: Type check
         run: uv run --locked mypy
-      - name: Test
-        run: uv run --locked pytest
+      # No provider credential is available to this workflow. The suite still runs
+      # inside the repository's isolation wrapper, which proves that DNS, sockets,
+      # unauthorized child processes and unguarded Python children are refused
+      # before any test starts, and fails the run on any recorded violation.
+      - name: Test (verified network isolation)
+        run: uv run --locked python tests/_isolation/run_isolated.py pytest -rs --junitxml=pytest-results.xml
+      # A skipped test keeps a job green. These tests must run on their platform:
+      # the Linux adjtimex probe, the PowerShell helper and the child-process guard.
+      - name: Require the platform tests to have run
+        run: uv run --locked python scripts/verify_mandatory_tests.py pytest-results.xml
+      - name: Native struct timex ABI (Linux)
+        if: runner.os == 'Linux'
+        run: uv run --locked python scripts/check_timex_abi.py
 
   checks:
     needs: platform-checks

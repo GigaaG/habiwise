@@ -2,6 +2,116 @@
 
 ## Unreleased
 
+- Close the isolation log reporting gap (Task 023D.7, #68). A permitted Python
+  child started with a reduced environment, one without the violation-log variable
+  or with it empty or pointing elsewhere, could catch a blocked network attempt and
+  leave the enclosing validation run green. The log is now fixed when the guard
+  installs and written into every permitted child's environment, through any number
+  of generations. A guard without a writable log does not start, and a violation
+  that cannot be recorded ends the process with status 97. Self-tests that provoke
+  violations on purpose run in an explicit nested boundary with a log of their own.
+  Test infrastructure only: no production, schema or dependency change.
+
+- Correct the final accounting and validation findings (Task 023D.6, #65, #66,
+  #67, #68). `Unrecorded responses` now counts only provider responses that
+  arrived (of any HTTP status) and could not be recorded, so a timeout followed
+  by a retry that the clock refuses is one dispatched request and no unrecorded
+  response; a dispatched request stays counted. A retention transaction that the
+  clock refuses at commit still rolls back, and the command now reports it and
+  exits with status 3 instead of 0, keeping the acquisition that committed and
+  starting nothing further; a retention skipped by policy is unchanged. The
+  isolation harness no longer has a setting that enables child processes: it
+  permits only a Python child that still loads the guard (not with `-I`, `-E` or
+  `-S`) and one verified PowerShell fake-executable script, and rewrites the
+  child's environment. The benchmark scripts label the platform without starting
+  a process and run under the harness unchanged. CI runs the suite through the
+  harness, requires the platform-specific tests to have run rather than skipped
+  and checks the native `struct timex` layout on Ubuntu. No dependency or
+  schema change. [Validation status](docs/validation-status.md) ·
+  [Time integrity](docs/time-integrity.md)
+
+- Make the time-integrity enforcement exact at the provider boundary (Task
+  023D.4, #65, #66, #68). The clock is decided again immediately before
+  every provider dispatch, not only at reservation: a step after a reservation
+  now stops the request before any transport work (`Reserved but not dispatched`,
+  exit status 3, hold and gate kept, no failure invented) in the loops and in the
+  EDR, WOW and MQTT transports. A dispatched request stays counted whatever became
+  of its response (`Unrecorded responses`). Every durable write is rechecked at
+  commit and rolled back when the clock stopped being trustworthy, and settlement
+  after an untrusted clock is allowed only for records this invocation created
+  (in-memory ownership tokens; no schema change). `recover-knmi --admit
+  --repair-future-cursor` now also caps the local planning stamps of untouched
+  recovery work that a fast clock placed in the future, without deleting,
+  backdating or rewriting any provider evidence. `protected_output` contexts that
+  overlap share one redacting stream pair and redact a key split across writes
+  (#65). The Windows validation helper compares the station case-sensitively
+  (#68). The `struct timex` layout is pinned by tests and a read-only Linux probe
+  test was added; the production ABI is unchanged. The shipped benchmark scripts
+  were repaired, a time-integrity benchmark was added and a test guards their
+  tracer signature. The test harness resolves the platform query before it blocks
+  processes. The archive schema stays at version 1 and no dependency changed.
+  Offline only: no provider, broker or time service was contacted, and no
+  Raspberry Pi or live validation was performed (#50 remains open). Awaiting
+  independent targeted review.
+  [Time integrity](docs/time-integrity.md)
+
+- Correct the Task 023D hardening after independent review (Task 023D.2, #65,
+  #66, #68). Time integrity now fails closed: only a clock that the kernel
+  reports as synchronized is trusted, a missing or unreadable report is
+  `unknown` and refuses reception, admission and acquisition, and only a trusted
+  clock may prune or delete history. `--trust-clock` is now a per-invocation
+  operator attestation for reception, admission and acquisition that can no
+  longer override a step, an implausible date, provider data ahead of the clock,
+  an explicit unsynchronized report or recorded history. The time anchor is
+  immutable for an invocation and a detected step latches. Every durable archive
+  write names a time operation and is authorized inside its own write
+  transaction with fresh evidence, including receipt-side pruning at capacity,
+  which now defers instead of deleting history. In-flight accounting (holds,
+  failure streaks) is still recorded after a step, but a response that arrives
+  after one is not stored and no availability stamp is invented. Every clock
+  refusal now exits with status 3, and `Unrecorded responses` is reported.
+  Recovery scopes whose scan cursor lies ahead of the clock are held, and
+  `recover-knmi --admit --repair-future-cursor` is a new explicit,
+  non-destructive repair. The marker-file probe is replaced by a read-only
+  `adjtimex` reading (not yet validated on Linux). Behavior changes: hosts
+  without evidence, including Windows, now need `--trust-clock` for durable
+  commands, where previously they ran. The credential redactor now covers every
+  exception and output boundary, with a broad handler that prints only the
+  exception type (#65). A refused `process-knmi --expect-group` is mutation-free
+  and skips housekeeping, and the Windows validation procedure was corrected and
+  tested (#68). The archive schema stays at version 1. The offline suite runs under
+  an in-process network guard and, in the validation run, inside a
+  self-verifying wrapper that also isolates Python child processes. No
+  provider, broker or time service was contacted.
+  [Time integrity](docs/time-integrity.md) ·
+  [Validation status](docs/validation-status.md)
+
+- Restore a product-oriented README Weather Intelligence section built around
+  three questions (what is happening outside, what is coming next and what it
+  means for your home), with repository-hosted illustrations that render in
+  light and dark themes. Planned capabilities are labelled as planned and
+  technical detail stays in the existing guides. Documentation only (Task 023D
+  package E).
+
+- Add operational hardening and time integrity (Task 023D, #65, #66, #67, #68).
+  Each command now stamps durable state from one anchored clock and refuses
+  time-dependent writes when the system clock is not trustworthy, with exit
+  status 3 before anything is written. Reading and previewing always work. New
+  `time-status` command and per-run `--trust-clock` option (new CLI surface). The
+  clock policy was rewritten in Task 023D.2 (see above).
+  `process-knmi --expect-group` confirms the previewed group inside the
+  reservation transaction and refuses without requesting when it changed;
+  previews show `origin` and `group` (#68). Both configured KNMI keys are
+  rejected as station or parameter values and redacted in every command, and
+  unexpected exceptions print only their type (#65). One MQTT message limit of
+  100 now applies to every reception path; the former 1,000 bound for sessions
+  is reduced (#67). Behavior change: a station option that contains a
+  configured key is now rejected in preview and status commands instead of
+  being redacted. The archive schema stays at version 1. Automated coverage is
+  offline with injected clocks and no network access. No Raspberry Pi or live
+  validation was performed and #50 remains open. Awaiting independent review.
+  [Time integrity](docs/time-integrity.md)
+
 - Add automatic gap recovery and reconciliation for KNMI collection (#44).
   `collect-knmi` runs a bounded session with classified MQTT failures,
   bounded reconnect backoff with jitter and persisted holds. `recover-knmi`

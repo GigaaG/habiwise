@@ -90,15 +90,11 @@ def scopes(
     )
 
 
-def enabled(selection: Sequence[RefreshScope] = ()) -> bool:
+def enabled() -> bool:
     """Check local enablement without contacting KNMI."""
     if not os.environ.get(knmi_edr.API_KEY_ENV):
         return False
-    key = knmi_edr.configured_api_key()
-    if any(key in scope.station.station_id for scope in selection):
-        raise knmi_edr.KnmiConfigurationError(
-            "Provide station IDs separately from the API key."
-        )
+    knmi_edr.configured_api_key()
     return True
 
 

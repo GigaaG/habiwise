@@ -5,6 +5,8 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+from habiwise import time_integrity
+from habiwise.time_integrity import Operation
 from habiwise.weather_observations import (
     ObservedVariable,
     StationIdentity,
@@ -341,7 +343,7 @@ def run_cycle(
     policy: RefreshPolicy,
     acquire: Callable[[RefreshScope], Acquisition],
     *,
-    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    clock: Callable[[], datetime] = time_integrity.now,
     enabled: bool = True,
 ) -> tuple[RefreshStatus, ...]:
     """Attempt each eligible station at most once without waiting or retrying."""
@@ -351,6 +353,7 @@ def run_cycle(
 
     budget = policy.request_budget
     outcomes: dict[RefreshScope, str] = {}
+    refused: RefreshScope | None = None
     earliest = datetime.min.replace(tzinfo=UTC)
     for previous in sorted(
         initial, key=lambda row: row.state.last_station_attempt or earliest
@@ -367,7 +370,14 @@ def run_cycle(
         budget -= 1
         acquisition = None
         try:
+            # A committed reservation is no authority to dispatch later: decide
+            # again immediately before the request. A refusal makes no request
+            # and leaves the reservation to expire; nothing is released early.
+            time_integrity.check_dispatch(Operation.ACQUIRE, "refresh_dispatch")
             acquisition = acquire(scope)
+        except time_integrity.DispatchRefused:
+            refused = scope
+            break
         except AcquisitionFailure as failure:
             completion = _failure(failure, reservation.state, clock(), policy)
         else:
@@ -392,6 +402,8 @@ def run_cycle(
     return tuple(
         replace(row, decision=outcomes[row.scope], attempted=True)
         if row.scope in outcomes
+        else replace(row, decision="dispatch-refused")
+        if row.scope == refused
         else replace(row, decision="budget")
         if budget == 0 and row.decision == "eligible"
         else row

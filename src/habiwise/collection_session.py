@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from time import monotonic as _monotonic
 
+from habiwise import time_integrity
 from habiwise.event_collection import (
     ClaimResult,
     CollectionPolicy,
@@ -19,7 +20,11 @@ from habiwise.event_collection import (
     WorkStore,
     run_cycle,
 )
-from habiwise.knmi_notifications import NotificationError, SessionLimits
+from habiwise.knmi_notifications import (
+    MAX_MESSAGES,
+    NotificationError,
+    SessionLimits,
+)
 from habiwise.provider_refresh import RefreshPolicy
 from habiwise.recovery import TRANSIENT, ReconnectPolicy
 
@@ -47,7 +52,12 @@ class SessionBudget:
     def __post_init__(self) -> None:
         for value, low, high, name in (
             (self.seconds, 1, 3600, "reception seconds from 1 to 3600"),
-            (self.messages, 1, 1000, "message limit from 1 to 1000"),
+            (
+                self.messages,
+                1,
+                MAX_MESSAGES,
+                f"message limit from 1 to {MAX_MESSAGES}",
+            ),
             (self.connections, 1, 10, "connection attempts from 1 to 10"),
             (self.requests, 1, 10, "request budget from 1 to 10"),
             (self.idle_wait, 0, 600, "idle wait from 0 to 600 seconds"),
@@ -70,7 +80,13 @@ class Reception:
 
     @property
     def failed(self) -> bool:
-        return self.stop in ("permanent", "local", "attempts-exhausted", "out-of-time")
+        return self.stop in (
+            "permanent",
+            "local",
+            "attempts-exhausted",
+            "out-of-time",
+            "clock-untrusted",
+        )
 
 
 DELIVERY_STATUSES = ("new", "duplicate", "conflict", "rejected")
@@ -88,6 +104,7 @@ def receive_with_reconnect(
     sleep: Callable[[float], None],
     monotonic: Callable[[], float] = _monotonic,
     initial_failures: int = 0,
+    proceed: Callable[[], bool] = lambda: True,
 ) -> Reception:
     """Run connection attempts within the runtime, delivery and attempt budgets.
 
@@ -109,6 +126,9 @@ def receive_with_reconnect(
             return result
         if result.attempts >= budget.connections:
             result.stop = "attempts-exhausted"
+            return result
+        if not proceed():
+            result.stop = "clock-untrusted"
             return result
         result.attempts += 1
         ended: list[str] = []
@@ -141,6 +161,11 @@ def receive_with_reconnect(
 
         try:
             attempt(limits, observe)
+        except time_integrity.DispatchRefused:
+            # Refused before the connection was started: not an attempt.
+            result.attempts -= 1
+            result.stop = "clock-untrusted"
+            return result
         except NotificationError as error:
             failures = 1 if made_progress() else failures + 1
             result.failures.append(error.kind)
@@ -170,10 +195,15 @@ def receive_with_reconnect(
 
 @dataclass(frozen=True, slots=True)
 class Acquisition:
-    requests: int
+    requests: int  # dispatched provider requests, whatever became of them
     cycles: tuple[CycleResult, ...]
     stopped: ClaimResult | None
     waited: float
+
+    @property
+    def retention_refusal(self) -> time_integrity.ClockRefused | None:
+        """The clock refusal that stopped retention after committed acquisition."""
+        return self.cycles[-1].retention_refusal if self.cycles else None
 
 
 def acquire_within_budget(
@@ -187,6 +217,8 @@ def acquire_within_budget(
     clock: Callable[[], datetime],
     sleep: Callable[[float], None],
     monotonic: Callable[[], float] = _monotonic,
+    proceed: Callable[[], bool] = lambda: True,
+    may_prune: Callable[[], bool] = lambda: True,
 ) -> Acquisition:
     """Serve due work within the request budget, waiting only briefly for coalescing.
 
@@ -207,10 +239,14 @@ def acquire_within_budget(
             clock=clock,
             sleep=sleep,
             budget=budget.requests - requests,
+            proceed=proceed,
+            may_prune=may_prune,
         )
         cycles.append(cycle)
         requests += cycle.requests
         stopped = cycle.stopped
+        if cycle.retention_refusal is not None:
+            break  # the clock lost trust: no further cycle starts
         if stopped is None or stopped.decision != "idle" or stopped.next_due is None:
             break
         wait = (stopped.next_due - clock()).total_seconds()

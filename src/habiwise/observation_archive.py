@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TypedDict, cast
 from uuid import uuid4
 
+from habiwise import time_integrity
 from habiwise.event_collection import (
     Claim,
     ClaimResult,
@@ -22,9 +23,9 @@ from habiwise.event_collection import (
     TickAcquisition,
     WorkItem,
     WorkOutcome,
-    choose,
     next_due,
     plan_groups,
+    select_group,
 )
 from habiwise.home import Coordinates
 from habiwise.provider_refresh import (
@@ -55,6 +56,7 @@ from habiwise.recovery import (
     ranges,
     ticks,
 )
+from habiwise.time_integrity import Evidence, FutureScope, Operation, TimeGuard
 from habiwise.weather import WeatherVariable
 from habiwise.weather_observations import (
     MeasurementInterval,
@@ -78,6 +80,8 @@ PAGE_SIZE = 100
 MAX_PAGE_SIZE = 1000
 _APPLICATION_ID = 0x48414249  # HABI
 _MICROSECOND = timedelta(microseconds=1)
+# A recovery cursor further ahead of the clock than one reporting step is suspect.
+FUTURE_MARGIN = timedelta(minutes=10)
 
 # These persisted identifiers are independent of enum member names and labels.
 _VARIABLES: dict[str, ObservedVariable] = {
@@ -777,8 +781,30 @@ class ObservationArchive:
 
     @contextmanager
     def _connect(
-        self, *, write: bool = False, create: bool = False
+        self,
+        *,
+        write: bool = False,
+        create: bool = False,
+        operation: Operation | None = None,
+        boundary: str = "",
+        owns: tuple[object, ...] | None = None,
+        grants: list[tuple[object, ...]] | None = None,
     ) -> Iterator[sqlite3.Connection]:
+        """Open one transaction. Every durable write names the operation it is.
+
+        The active clock guard authorizes the operation with evidence read inside
+        this same write transaction, so no other process can change that evidence
+        between the check and the mutation. A refusal rolls the transaction back.
+        The guard is asked again just before the commit, so a clock that lost
+        trust while the transaction ran cannot commit a time-dependent change.
+
+        `owns` names the reservation, claim or hold that a settlement settles:
+        after trust is lost only an invocation's own records may be settled.
+        `grants` collects the records this transaction creates; they become the
+        invocation's own only once the transaction has committed.
+        """
+        if write and not create and operation is None:
+            raise RuntimeError("A write transaction must name its time operation.")
         mode = "rwc" if create else "rw" if write else "ro"
         try:
             if create:
@@ -796,7 +822,15 @@ class ObservationArchive:
                 with connection:
                     connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                     _check_schema(connection, create=create)
+                    admitted: tuple[TimeGuard, Evidence] | None = None
+                    if write and not create and operation is not None:
+                        admitted = _authorize(connection, operation, boundary, owns)
                     yield connection
+                    if admitted is not None and operation is not None:
+                        admitted[0].verify(operation, admitted[1], boundary)
+                if grants:
+                    for token in grants:
+                        time_integrity.own(token)
         except sqlite3.IntegrityError:
             raise ArchiveError(
                 "Archive constraints rejected the batch. No records were written."
@@ -845,7 +879,13 @@ class ObservationArchive:
         policy: RefreshPolicy,
     ) -> RefreshStatus:
         """Atomically check eligibility and commit the attempt before provider I/O."""
-        with self._connect(write=True) as db:
+        grants: list[tuple[object, ...]] = []
+        with self._connect(
+            write=True,
+            operation=Operation.ACQUIRE,
+            boundary="reserve_refresh",
+            grants=grants,
+        ) as db:
             clock = now
             now = clock() if callable(clock) else clock
             state = _refresh_state(db, scope, now)
@@ -863,6 +903,7 @@ class ObservationArchive:
                 """,
                 (*_refresh_key(scope), _timestamp(now)),
             )
+            grants.append(("gate", scope.source, _timestamp(now)))
             return replace(status, decision="reserved", reserved_at=now)
 
     def finish_refresh(
@@ -876,7 +917,12 @@ class ObservationArchive:
     ) -> None:
         """Commit observations and completion together, fenced by the reservation."""
         try:
-            with self._connect(write=True) as db:
+            with self._connect(
+                write=True,
+                operation=Operation.ACQUIRE if acquisition else Operation.SETTLE,
+                boundary="finish_refresh",
+                owns=("gate", scope.source, _timestamp(attempted_at)),
+            ) as db:
                 scope_update = db.execute(
                     """
                     UPDATE refresh_scopes SET result = ?,
@@ -911,14 +957,28 @@ class ObservationArchive:
         self, source: str, now: datetime | Callable[[], datetime], policy: RefreshPolicy
     ) -> GateStatus:
         """Claim the shared source gate for a request outside refresh scope state."""
-        with self._connect(write=True) as db:
-            return _claim_source(db, source, now() if callable(now) else now, policy)
+        grants: list[tuple[object, ...]] = []
+        with self._connect(
+            write=True,
+            operation=Operation.ACQUIRE,
+            boundary="reserve_source",
+            grants=grants,
+        ) as db:
+            status = _claim_source(db, source, now() if callable(now) else now, policy)
+            if status.reserved and status.attempted_at is not None:
+                grants.append(("gate", source, _timestamp(status.attempted_at)))
+            return status
 
     def release_source(
         self, source: str, attempted_at: datetime, completion: RefreshCompletion
     ) -> None:
         """Record a request outcome for a source claim, fenced by its attempt time."""
-        with self._connect(write=True) as db:
+        with self._connect(
+            write=True,
+            operation=Operation.SETTLE,
+            boundary="release_source",
+            owns=("gate", source, _timestamp(attempted_at)),
+        ) as db:
             _release_source(db, source, attempted_at, completion)
 
     def ingest(
@@ -936,7 +996,9 @@ class ObservationArchive:
         )
         inserted_stations = updated_stations = metadata_versions = 0
         inserted_observations = revisions = unchanged = retrievals = 0
-        with self._connect(write=True) as db:
+        with self._connect(
+            write=True, operation=Operation.ACQUIRE, boundary="ingest"
+        ) as db:
             for station in stations:
                 if station_time is None:
                     raise ArchiveError(
@@ -1026,7 +1088,9 @@ class ObservationArchive:
 
         A source claim releases the shared request gate in the same transaction.
         """
-        with self._connect(write=True) as db:
+        with self._connect(
+            write=True, operation=Operation.ACQUIRE, boundary="import_chunk"
+        ) as db:
             if source_claim is not None:
                 _release_source(
                     db,
@@ -1059,8 +1123,10 @@ class ObservationArchive:
         """Consume bounded batches in one transaction through the verified artifact end."""
         acquired = _timestamp(acquired_at) if acquired_at is not None else None
         published = _timestamp(published_at) if published_at is not None else None
-        with self._connect(write=True) as db:
-            if acquired is not None and acquired > _timestamp(datetime.now(UTC)):
+        with self._connect(
+            write=True, operation=Operation.ACQUIRE, boundary="import_source_artifact"
+        ) as db:
+            if acquired is not None and acquired > _timestamp(time_integrity.now()):
                 raise ArchiveError("The historical acquisition time is after import.")
             pending = {}
             for chunk in chunks:
@@ -1113,7 +1179,7 @@ class ObservationArchive:
                         )
                         inserted += created
                         duplicates += not staged
-            imported = _timestamp(datetime.now(UTC))
+            imported = _timestamp(time_integrity.now())
             if latest_valid > (acquired or imported) or (
                 acquired is not None and acquired > imported
             ):
@@ -1290,7 +1356,12 @@ class ObservationArchive:
         The ID is created on first use. A connection without a broker session
         clears the recorded subscription, so the receiver subscribes again.
         """
-        with self._connect(write=True) as db:
+        with self._connect(
+            write=True,
+            operation=Operation.RECEIVE,
+            boundary="notification_session",
+            grants=[("connection", source)],
+        ) as db:
             stamp = _timestamp(now)
             db.execute(
                 """
@@ -1331,7 +1402,13 @@ class ObservationArchive:
         self, source: str, now: datetime, kind: str, hold: timedelta, *, failures: int
     ) -> None:
         """Record the supervisor's failure streak and hold further sessions."""
-        with self._connect(write=True) as db:
+        with self._connect(
+            write=True,
+            operation=Operation.SETTLE,
+            boundary="record_connection_failure",
+            owns=("connection", source),
+            grants=[("hold", source, _timestamp(now))],
+        ) as db:
             db.execute(
                 """
                 UPDATE notification_sessions SET failed_at = ?, failure_kind = ?,
@@ -1350,7 +1427,12 @@ class ObservationArchive:
 
     def clear_connection_hold(self, source: str, failed_at: datetime) -> None:
         """Clear a recovered session's hold if it has not been replaced."""
-        with self._connect(write=True) as db:
+        with self._connect(
+            write=True,
+            operation=Operation.SETTLE,
+            boundary="clear_connection_hold",
+            owns=("hold", source, _timestamp(failed_at)),
+        ) as db:
             db.execute(
                 """
                 UPDATE notification_sessions SET failures = 0, hold_until = NULL
@@ -1360,7 +1442,9 @@ class ObservationArchive:
             )
 
     def record_subscription(self, source: str, now: datetime) -> None:
-        with self._connect(write=True) as db:
+        with self._connect(
+            write=True, operation=Operation.RECEIVE, boundary="record_subscription"
+        ) as db:
             db.execute(
                 "UPDATE notification_sessions SET subscribed_at = ? WHERE source = ?",
                 (_timestamp(now), source),
@@ -1368,7 +1452,9 @@ class ObservationArchive:
 
     def record_rejection(self, source: str, now: datetime) -> None:
         """Count a malformed delivery durably without storing its payload."""
-        with self._connect(write=True) as db:
+        with self._connect(
+            write=True, operation=Operation.RECEIVE, boundary="record_rejection"
+        ) as db:
             db.execute(
                 """
                 INSERT INTO notification_sessions(source, client_id, created_at, rejected)
@@ -1399,7 +1485,9 @@ class ObservationArchive:
             _timestamp(event.valid_at),
             _optional_timestamp_key(event.event_time),
         )
-        with self._connect(write=True) as db:
+        with self._connect(
+            write=True, operation=Operation.RECEIVE, boundary="record_event"
+        ) as db:
             existing = db.execute(
                 """
                 SELECT id, event_type, filename, interval_start, valid_at, event_time
@@ -1421,7 +1509,10 @@ class ObservationArchive:
                 return Receipt("duplicate" if same else "conflict")
             (total,) = db.execute("SELECT COUNT(*) FROM notification_events").fetchone()
             if total >= policy.event_admission_limit:
-                _prune(db, received_at, policy)
+                # Retention deletes history, so it needs a trusted clock. Without
+                # one, capacity is not recovered: the delivery is deferred unacknowledged.
+                if _permits(db, Operation.PRUNE):
+                    _prune(db, received_at, policy)
                 (total,) = db.execute(
                     "SELECT COUNT(*) FROM notification_events"
                 ).fetchone()
@@ -1470,22 +1561,37 @@ class ObservationArchive:
         gate_policy: RefreshPolicy,
         *,
         oldest: bool,
+        expected_group: str | None = None,
     ) -> ClaimResult:
-        """Atomically select the next group, claim the source gate and fence its rows."""
-        with self._connect(write=True) as db:
+        """Atomically select the next group, claim the source gate and fence its rows.
+
+        With `expected_group`, the normally selected group must have that
+        fingerprint, checked in this transaction before the shared gate is
+        touched. A different or missing group reserves nothing, so a stale
+        confirmation can neither substitute another group nor bypass priority.
+        """
+        grants: list[tuple[object, ...]] = []
+        with self._connect(
+            write=True,
+            operation=Operation.ACQUIRE,
+            boundary="claim_work",
+            grants=grants,
+        ) as db:
             clock = now
             now = clock() if callable(clock) else clock
             items = _pending_work(db, policy.max_pending_work)
             groups = plan_groups(items, now, policy)
             due = next_due(items, now)
             if not groups:
-                return ClaimResult("idle", next_due=due)
+                return ClaimResult(
+                    "idle" if expected_group is None else "group-unavailable",
+                    next_due=due,
+                )
             source = groups[0].items[0].source
             streak = _priority_streak(db, source)
-            longest = choose(groups, oldest=True)
-            serve_oldest = oldest or streak >= policy.priority_streak
-            group = longest if serve_oldest else choose(groups, oldest=False)
-            assert group is not None
+            group, served_longest = select_group(groups, streak, policy, oldest=oldest)
+            if expected_group is not None and group.fingerprint != expected_group:
+                return ClaimResult("group-mismatch", next_due=due)
             now = clock() if callable(clock) else clock
             gate = _claim_source(db, source, now, gate_policy)
             if not gate.reserved:
@@ -1497,7 +1603,7 @@ class ObservationArchive:
                 INSERT INTO collection_state VALUES (?, ?)
                 ON CONFLICT (source) DO UPDATE SET priority_streak = excluded.priority_streak
                 """,
-                (source, 0 if group == longest else streak + 1),
+                (source, 0 if served_longest else streak + 1),
             )
             db.executemany(
                 """
@@ -1510,6 +1616,7 @@ class ObservationArchive:
                     for item in group.items
                 ),
             )
+            grants.append(("gate", source, stamp))
             return ClaimResult(
                 "reserved", Claim(source, now, group, gate), gate, next_due=due
             )
@@ -1525,7 +1632,9 @@ class ObservationArchive:
         """Commit observations, provenance, work outcome and gate release together."""
         group = claim.group
         try:
-            with self._connect(write=True) as db:
+            with self._connect(
+                write=True, operation=Operation.ACQUIRE, boundary="finish_work"
+            ) as db:
                 _release_source(
                     db,
                     claim.source,
@@ -1566,7 +1675,9 @@ class ObservationArchive:
         except ArchiveError:
             pass
         try:
-            with self._connect(write=True) as db:
+            with self._connect(
+                write=True, operation=Operation.ACQUIRE, boundary="finish_work"
+            ) as db:
                 _release_source(
                     db,
                     claim.source,
@@ -1606,7 +1717,12 @@ class ObservationArchive:
             else RefreshCompletion(failure.reason, "failed")
         )
         try:
-            with self._connect(write=True) as db:
+            with self._connect(
+                write=True,
+                operation=Operation.SETTLE,
+                boundary="fail_work",
+                owns=("gate", claim.source, _timestamp(claim.attempted_at)),
+            ) as db:
                 _release_source(db, claim.source, claim.attempted_at, completion)
                 rows = _fence_work(db, claim)
                 failed = {item.valid_at: failure.reason for item in claim.group.items}
@@ -1629,7 +1745,9 @@ class ObservationArchive:
 
         Events with unsettled work and pending work are never pruned.
         """
-        with self._connect(write=True) as db:
+        with self._connect(
+            write=True, operation=Operation.PRUNE, boundary="prune_notifications"
+        ) as db:
             return _prune(db, now, policy)
 
     def plan_recovery(
@@ -1644,6 +1762,7 @@ class ObservationArchive:
         sweep_from: datetime | None = None,
         admit: bool = False,
         clear_unresolved: bool = False,
+        repair_future_cursor: bool = False,
     ) -> RecoveryPlan:
         """Find missing ticks and admit bounded recovery work in one transaction.
 
@@ -1652,7 +1771,17 @@ class ObservationArchive:
         The notification source, when given, supplies a lost-session continuity gap.
         """
         try:
-            with self._connect(write=True) as db:
+            with self._connect(
+                write=True,
+                operation=(
+                    Operation.REPAIR
+                    if admit and repair_future_cursor
+                    else Operation.ADMIT
+                    if admit
+                    else Operation.PREVIEW
+                ),
+                boundary="plan_recovery",
+            ) as db:
                 plan = _plan_recovery(
                     db,
                     scopes,
@@ -1664,6 +1793,7 @@ class ObservationArchive:
                     sweep_from=sweep_from,
                     admit=admit,
                     clear_unresolved=clear_unresolved,
+                    repair_future_cursor=repair_future_cursor,
                 )
                 if not admit:
                     raise _Preview(plan)
@@ -1700,6 +1830,20 @@ class ObservationArchive:
                 )
                 for row in rows
             ]
+
+    def time_evidence(self, now: datetime, step: timedelta = FUTURE_MARGIN) -> Evidence:
+        """Read clock evidence without changing the archive.
+
+        This is the startup read. Durable writes read the same evidence again
+        inside their own transaction. An absent or unreadable archive has none.
+        """
+        if not self.path.exists():
+            return Evidence()
+        try:
+            with self._connect() as db:
+                return _read_evidence(db, now, step, deep=True)
+        except ArchiveError:
+            return Evidence()
 
     def priority_streak(self, source: str) -> int:
         """Consecutive priority claims since the longest-waiting work was last served."""
@@ -1784,6 +1928,151 @@ class ObservationArchive:
             )
 
 
+# Columns that record when the application itself saw something happen. Every
+# query reads a small or bounded table, or probes an existing index once per
+# station. Deadline columns (holds, leases, due and retry times) are excluded
+# because they legitimately lie in the future.
+_HAPPENED_AT: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("recovery_scopes.scanned_at",), "SELECT MAX(scanned_at) FROM recovery_scopes"),
+    (
+        ("refresh_sources.attempted_at",),
+        "SELECT MAX(attempted_at) FROM refresh_sources",
+    ),
+    (
+        ("refresh_scopes.attempted_at", "refresh_scopes.response_at"),
+        "SELECT MAX(attempted_at), MAX(response_at) FROM refresh_scopes",
+    ),
+    (
+        (
+            "notification_sessions.created_at",
+            "notification_sessions.connected_at",
+            "notification_sessions.subscribed_at",
+            "notification_sessions.failed_at",
+        ),
+        """SELECT MAX(created_at), MAX(connected_at), MAX(subscribed_at), MAX(failed_at)
+           FROM notification_sessions""",
+    ),
+    # Bounded by the admission limit. Covers late redelivery of an old event.
+    (
+        ("notification_events.received_at", "notification_events.last_delivery_at"),
+        "SELECT MAX(received_at), MAX(last_delivery_at) FROM notification_events",
+    ),
+    # Bounded by retention and the pending cap.
+    (
+        (
+            "notification_work.created_at",
+            "notification_work.pending_since",
+            "notification_work.claimed_at",
+            "notification_work.finished_at",
+        ),
+        """SELECT MAX(created_at), MAX(pending_since), MAX(claimed_at), MAX(finished_at)
+           FROM notification_work""",
+    ),
+    # Availability and retrieval stamps of imports and station metadata, through
+    # the (station_key, time) unique index and primary key, one probe per station.
+    (
+        ("historical_imports.imported_at",),
+        """SELECT MAX(m) FROM (SELECT (SELECT MAX(imported_at) FROM historical_imports AS h
+               WHERE h.station_key = s.id) AS m FROM stations AS s)""",
+    ),
+    (
+        ("station_retrievals.retrieved_at",),
+        """SELECT MAX(m) FROM (SELECT (SELECT MAX(retrieved_at) FROM station_retrievals AS r
+               WHERE r.station_key = s.id) AS m FROM stations AS s)""",
+    ),
+)
+# Times a provider named, which no local clock produced. A provider event names
+# its validity time. A work row's validity time is provider evidence only when the
+# row came from a provider event: published or corrected, or linked to an event
+# that is still retained. A recovery or reconciliation row is a tick Habiwise
+# generated itself from its own clock, so a clock that ran ahead made rows whose
+# validity times are not provider claims and must not outvote the clock.
+# (A row that came from an event whose identity was pruned and that recovery has
+# since reactivated no longer shows that origin: its provider evidence is then
+# older than the retention period, and this is the documented limit.)
+_PROVIDER_TIMES = (
+    "SELECT MAX(valid_at) FROM notification_events",
+    """SELECT MAX(valid_at) FROM notification_work AS w
+       WHERE w.motivation IN ('publication', 'correction')
+          OR EXISTS (SELECT 1 FROM notification_event_work AS l WHERE l.work_id = w.id)""",
+)
+# Read once at startup and for time-status, not in every write transaction:
+# observation_retrievals has no index that leads with the availability time, so
+# its newest stamp needs a scan of the covering primary-key index.
+_DEEP: tuple[tuple[tuple[str, ...], str], ...] = (
+    (
+        ("observation_retrievals.available_at",),
+        "SELECT MAX(available_at) FROM observation_retrievals",
+    ),
+)
+
+
+def _read_evidence(
+    db: sqlite3.Connection, now: datetime, step: timedelta, *, deep: bool = False
+) -> Evidence:
+    """Clock evidence as of this connection's snapshot."""
+    best: tuple[str, str] | None = None  # (stamp, column) of the latest recorded time
+    for columns, query in (*_HAPPENED_AT, *_DEEP) if deep else _HAPPENED_AT:
+        for column, value in zip(columns, db.execute(query).fetchone(), strict=True):
+            if value is not None and (best is None or value > best[0]):
+                best = (value, column)
+    provider = [
+        value for query in _PROVIDER_TIMES for value in db.execute(query).fetchone()
+    ]
+    future = tuple(
+        FutureScope(
+            row["source"],
+            row["station_id"],
+            row["parameters"],
+            datetime.fromisoformat(row["scan_cursor"]),
+            row["unresolved_from"] is not None,
+        )
+        for row in db.execute(
+            "SELECT * FROM recovery_scopes WHERE scan_cursor > ? ORDER BY 1, 2, 3",
+            (_timestamp(now + step),),
+        )
+    )
+    return Evidence(
+        datetime.fromisoformat(best[0]) if best else None,
+        max(
+            (datetime.fromisoformat(v) for v in provider if v is not None),
+            default=None,
+        ),
+        future,
+        best[1] if best else "",
+    )
+
+
+def _authorize(
+    db: sqlite3.Connection,
+    operation: Operation,
+    boundary: str,
+    owns: tuple[object, ...] | None = None,
+) -> tuple[TimeGuard, Evidence] | None:
+    """Ask the active clock guard to authorize this transaction, or raise.
+
+    Skipped without a guard (library use), and for reads and previews, which
+    never consume anything durable. Returns the guard and the evidence it
+    judged, for the check just before the commit.
+    """
+    guard = time_integrity.current()
+    if guard is None or operation in (Operation.READ, Operation.PREVIEW):
+        return None
+    evidence = _read_evidence(db, guard.now(), FUTURE_MARGIN)
+    guard.authorize(operation, evidence, boundary, owns=owns)
+    return guard, evidence
+
+
+def _permits(db: sqlite3.Connection, operation: Operation) -> bool:
+    """Whether the active guard would authorize `operation` here (no exception)."""
+    guard = time_integrity.current()
+    if guard is None:
+        return True
+    return guard.assess(_read_evidence(db, guard.now(), FUTURE_MARGIN)).permits(
+        operation
+    )
+
+
 class _Preview(Exception):
     """Carries a planned result out of a transaction that must roll back."""
 
@@ -1817,6 +2106,7 @@ def _plan_recovery(
     sweep_from: datetime | None,
     admit: bool,
     clear_unresolved: bool,
+    repair_future_cursor: bool,
 ) -> RecoveryPlan:
     end = due_end(now, policy)
     horizon = horizon_start(now, policy)
@@ -1870,6 +2160,7 @@ def _plan_recovery(
                 since=since,
                 sweep_from=sweep_from,
                 clear_unresolved=clear_unresolved,
+                repair_future_cursor=repair_future_cursor,
             )
         )
     sweep_start = min(
@@ -2029,6 +2320,7 @@ def _plan_scope(
     since: datetime | None,
     sweep_from: datetime | None,
     clear_unresolved: bool,
+    repair_future_cursor: bool,
 ) -> ScopeRecovery:
     key = _refresh_key(scope)
     stamp = _timestamp(now)
@@ -2036,6 +2328,7 @@ def _plan_scope(
         "SELECT * FROM recovery_scopes WHERE source = ? AND station_id = ? AND parameters = ?",
         key,
     ).fetchone()
+    restamped = 0
     unresolved: tuple[datetime, datetime] | None = None
     sweep: tuple[datetime, datetime] | None = None
     if row is None:
@@ -2059,6 +2352,29 @@ def _plan_scope(
                 sweep = (first, sweep_end)
         if since is not None and since < coverage:
             coverage, cursor = since, min(cursor, since)
+    if row is not None and cursor > now + FUTURE_MARGIN:
+        # The scope claims to have scanned ahead of the clock. Whatever advanced
+        # it, ticks between the real present and that cursor were never examined,
+        # and a corrected clock does not make them examined. Hold the scope.
+        if not repair_future_cursor:
+            return ScopeRecovery(
+                scope.station.station_id,
+                scope.parameters,
+                False,
+                coverage,
+                cursor,
+                cursor,
+                unresolved=unresolved,
+                future_cursor=cursor,
+            )
+        # Explicit, bounded and non-destructive: only the scan pointer moves, back
+        # to the start of claimed coverage. Observations, provenance and recorded
+        # unresolved ranges stay. Anything older than the horizon becomes an
+        # unresolved range below, never a coverage claim.
+        coverage = min(coverage, end)
+        cursor = coverage
+        clear_unresolved = False  # one explicit decision at a time
+        restamped = _restamp_future_work(db, key, now)
     cursor_before = cursor
     if clear_unresolved:
         unresolved = None
@@ -2226,7 +2542,47 @@ def _plan_scope(
         unresolved,
         tuple(ranges(missing, policy.step)[:_MAX_RANGES]),
         next_revisit,
+        restamped=restamped,
     )
+
+
+def _restamp_future_work(
+    db: sqlite3.Connection, key: tuple[str, str, str], now: datetime
+) -> int:
+    """Return poisoned recovery placeholders to honest planning times.
+
+    A clock that ran ahead leaves pending recovery rows whose creation, waiting
+    and due times lie in the future. Those times are local planning stamps, not
+    provider evidence, yet they hold recorded history ahead of the real clock
+    and defer the rows until the stamp is reached. Only rows that carry no
+    history are touched: pending, never claimed, never attempted and not
+    derived from a provider event. Their identity (the tick), generation and
+    motivation stay, so deduplication and revisit rules are unchanged, and a
+    row for a tick that is not yet due still waits for that tick. Nothing is
+    deleted, and rows with any attempt or provider link are left as they are.
+    """
+    limit, stamp = _timestamp(now + FUTURE_MARGIN), _timestamp(now)
+    return db.execute(
+        """
+        UPDATE notification_work SET created_at = MIN(created_at, :now),
+            pending_since = MIN(pending_since, :now), due_at = MIN(due_at, :now)
+        WHERE source = :source AND station_id = :station AND parameters = :parameters
+            AND state = 'pending' AND attempts = 0 AND claimed_at IS NULL
+            AND motivation IN ('recovery', 'reconciliation')
+            AND (created_at > :limit OR pending_since > :limit OR due_at > :limit)
+            AND NOT EXISTS (
+                SELECT 1 FROM notification_event_work AS l
+                WHERE l.work_id = notification_work.id
+            )
+        """,
+        {
+            "now": stamp,
+            "limit": limit,
+            "source": key[0],
+            "station": key[1],
+            "parameters": key[2],
+        },
+    ).rowcount
 
 
 def _revisit(
@@ -2684,7 +3040,7 @@ def _record_refresh_observations(
         _record_station(db, station, retrieved_at)
         station_key = _station_key(db, scope.station)
     assert station_key is not None
-    available_at = _timestamp(clock() if clock is not None else datetime.now(UTC))
+    available_at = _timestamp(clock() if clock is not None else time_integrity.now())
     for observation in acquisition.observations:
         if (
             observation.station != scope.station
@@ -3029,7 +3385,7 @@ def _import_chunk(
         ).fetchone()
     ):
         return None
-    imported = _timestamp(imported_at or datetime.now(UTC))
+    imported = _timestamp(imported_at or time_integrity.now())
     if acquired is not None and acquired > imported:
         raise ArchiveError("The historical acquisition time is after import.")
     station_time = None

@@ -4,12 +4,12 @@ import argparse
 import os
 import sys
 import time
-from datetime import UTC, datetime
+from datetime import datetime
 
-from habiwise import knmi_edr, knmi_refresh
+from habiwise import knmi_edr, knmi_refresh, time_integrity
 from habiwise import knmi_notifications as notifications
-from habiwise._cli import SafeArgumentParser
-from habiwise._weather_cli import safe_label, utc_timestamp
+from habiwise._cli import REFUSED, SafeArgumentParser, bounded_whole_number, group_id
+from habiwise._weather_cli import report_error, safe_label, utc_timestamp
 from habiwise.event_collection import (
     PRIORITIES,
     ArchiveReceiver,
@@ -17,11 +17,12 @@ from habiwise.event_collection import (
     WorkGroup,
     WorkItem,
     WorkOutcome,
-    choose,
     plan_groups,
     run_cycle,
+    select_group,
 )
 from habiwise.observation_archive import ObservationArchive
+from habiwise.time_integrity import Operation
 
 COMMANDS = ("receive-knmi", "process-knmi", "event-status")
 _POLICY = knmi_refresh.EVENT_POLICY
@@ -32,7 +33,7 @@ _MAX_STATUS_LIMIT = 200
 
 
 def _utc_now() -> datetime:
-    return datetime.now(UTC)
+    return time_integrity.now()
 
 
 def _time(instant: datetime | None) -> str:
@@ -62,7 +63,10 @@ def add_commands(commands: "argparse._SubParsersAction[SafeArgumentParser]") -> 
         "--seconds", type=int, default=1800, help="session duration, 1–1800 seconds"
     )
     receive.add_argument(
-        "--max-messages", type=int, default=3, help="stop after 1–100 deliveries"
+        "--max-messages",
+        type=bounded_whole_number(1, notifications.MAX_MESSAGES),
+        default=3,
+        help=f"stop after 1–{notifications.MAX_MESSAGES} deliveries",
     )
     process = commands.add_parser(
         "process-knmi", help="preview or explicitly run one bounded event work cycle"
@@ -75,6 +79,11 @@ def add_commands(commands: "argparse._SubParsersAction[SafeArgumentParser]") -> 
         type=int,
         default=_POLICY.request_budget,
         help=f"request budget (default {_POLICY.request_budget}, maximum {_MAX_BUDGET})",
+    )
+    process.add_argument(
+        "--expect-group",
+        type=group_id,
+        help="with --execute and one request: run only if the preview's group is still next",
     )
     status = commands.add_parser(
         "event-status", help="inspect durable KNMI events and work offline"
@@ -95,25 +104,18 @@ def run(args: argparse.Namespace, archive: ObservationArchive) -> int:
     return _status(args, archive)
 
 
-def _label(value: str) -> str:
-    key = os.environ.get(notifications.API_KEY_ENV)
-    if key:
-        value = value.replace(key, "[redacted]")
-    return safe_label(value)
-
-
 def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
     try:
         limits = notifications.SessionLimits(args.seconds, args.max_messages)
     except notifications.NotificationError as error:
-        print(str(error), file=sys.stderr)
+        report_error(error)
         return 2
     selection = knmi_refresh.scopes(
         args.station, tuple(part.strip() for part in args.parameters.split(","))
     )
     stations = ", ".join(scope.station.station_id for scope in selection)
     print(
-        _label(
+        safe_label(
             f"KNMI stations {stations}  Parameters {','.join(selection[0].parameters)}"
         )
     )
@@ -142,13 +144,13 @@ def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
         print("Preview only. Use --live to receive notifications into the archive.")
         return 0
     key = os.environ.get(notifications.API_KEY_ENV, "")
-    if key and any(key in scope.station.station_id for scope in selection):
-        print("Provide station IDs separately from the API key.", file=sys.stderr)
-        return 2
     archive.initialize()
     client_id, _ = archive.notification_session(notifications.SOURCE, _utc_now())
     printer = ReceptionPrinter()
     try:
+        # The session record above is a separate, earlier transaction: decide
+        # again immediately before connecting.
+        time_integrity.check_dispatch(Operation.RECEIVE, "receive_dispatch")
         notifications.collect(
             limits,
             client_id,
@@ -158,6 +160,13 @@ def _receive(args: argparse.Namespace, archive: ObservationArchive) -> int:
             ),
             printer,
         )
+    except time_integrity.DispatchRefused:
+        print(
+            "Time integrity: the MQTT connection was refused after the session was"
+            " recorded. No connection was attempted. Check time-status, then rerun.",
+            file=sys.stderr,
+        )
+        return REFUSED
     finally:
         printer.summary()
     return 0
@@ -211,7 +220,7 @@ class ReceptionPrinter:
             print(f"Rejected delivery  {record['reason']}", flush=True)
         elif status == "failed":
             print(
-                _label(f"Connection failed ({record['kind']})  {record['reason']}"),
+                safe_label(f"Connection failed ({record['kind']})  {record['reason']}"),
                 flush=True,
             )
         else:
@@ -249,10 +258,11 @@ def _group_line(group: WorkGroup, prefix: str) -> str:
         if ticks == 1
         else f"{_time(group.first)} to {_time(group.last)}"
     )
-    return _label(
+    return safe_label(
         f"{prefix}  {group.station_id}  {','.join(group.parameters)}  {span}"
         f"  ticks {ticks}  priority {PRIORITIES[group.priority]}"
         f"  waiting since {_time(group.waiting_since)}"
+        f"  origin {group.origin}  group {group.fingerprint}"
     )
 
 
@@ -260,6 +270,13 @@ def _process(args: argparse.Namespace, archive: ObservationArchive) -> int:
     budget = args.max_requests
     if type(budget) is not int or not 1 <= budget <= _MAX_BUDGET:
         print(f"Choose a request budget from 1 to {_MAX_BUDGET}.", file=sys.stderr)
+        return 2
+    expected = args.expect_group
+    if expected is not None and (not args.execute or budget != 1):
+        print(
+            "Use --expect-group together with --execute and --max-requests 1.",
+            file=sys.stderr,
+        )
         return 2
     if not args.execute:
         return _preview(archive, budget)
@@ -273,15 +290,57 @@ def _process(args: argparse.Namespace, archive: ObservationArchive) -> int:
         clock=_utc_now,
         sleep=time.sleep,
         budget=budget,
+        expected_group=expected,
+        proceed=lambda: time_integrity.permits(Operation.ACQUIRE),
+        may_prune=lambda: time_integrity.permits(Operation.PRUNE),
     )
     print(f"Provider requests {result.requests}")
+    print_request_accounting(result.unrecorded, result.undispatched)
     for outcome in result.outcomes:
         _print_outcome(outcome)
     if result.stopped is not None:
         _print_stop(result.stopped)
-    print(f"Pruned records {result.pruned}")
+    if time_integrity.permits(Operation.PRUNE):
+        print(f"Pruned records {result.pruned}")
+    else:
+        print("Retention skipped: pruning needs a trusted clock. Nothing was deleted.")
     _print_counts(archive, _utc_now())
-    return int(any(outcome.result != "stored" for outcome in result.outcomes))
+    if result.retention_refusal is not None:
+        # Acquisition committed and stays counted, but the run did not finish
+        # safely: report the refusal and exit with the clock status.
+        raise result.retention_refusal
+    if result.stopped is not None and result.stopped.decision == "clock-untrusted":
+        return REFUSED
+    refused = result.stopped is not None and result.stopped.decision in (
+        "group-mismatch",
+        "group-unavailable",
+    )
+    return int(
+        refused or any(outcome.result != "stored" for outcome in result.outcomes)
+    )
+
+
+def print_request_accounting(unrecorded: int, undispatched: int) -> None:
+    """Say what happened to requests that did not end in a stored outcome.
+
+    A request counts as made once the provider callback ran, and stays counted
+    whatever became of its response. A reservation whose dispatch was refused
+    counts as no request: the provider was never contacted.
+    """
+    if unrecorded:
+        print(
+            f"Unrecorded responses {unrecorded}: these requests were made and are"
+            " counted above, but the clock stopped being trustworthy before the"
+            " response or failure could be stored. Nothing was stored for them and"
+            " their reservations stay until they expire."
+        )
+    if undispatched:
+        print(
+            f"Reserved but not dispatched {undispatched}: the clock stopped being"
+            " trustworthy after the reservation committed, so no provider request"
+            " was made. The reservation and the provider gate stay held until they"
+            " expire; no request allowance was restored."
+        )
 
 
 def _print_outcome(outcome: WorkOutcome) -> None:
@@ -292,7 +351,7 @@ def _print_outcome(outcome: WorkOutcome) -> None:
     if outcome.last != outcome.first:
         span += f" to {_time(outcome.last)}"
     print(
-        _label(
+        safe_label(
             f"Request  {outcome.station_id}  {span}  priority {PRIORITIES[outcome.priority]}"
             f"  result {outcome.result}  ticks {ticks or 'none'}"
         )
@@ -314,6 +373,23 @@ def _print_outcome(outcome: WorkOutcome) -> None:
 def _print_stop(stopped: ClaimResult) -> None:
     if stopped.decision == "idle":
         print(f"No eligible work.  Next work due {_time(stopped.next_due)}")
+        return
+    if stopped.decision == "clock-untrusted":
+        print(
+            "Stopped: the clock stopped being trustworthy during this run."
+            "  No further request was started. Check time-status, then rerun."
+        )
+        return
+    if stopped.decision in ("group-mismatch", "group-unavailable"):
+        reason = (
+            "another group would be served now"
+            if stopped.decision == "group-mismatch"
+            else "no work is eligible now"
+        )
+        print(
+            f"Confirmation refused: {reason}. Nothing was requested or reserved."
+            "  Run the preview again and confirm the new group."
+        )
         return
     opens = stopped.gate.opens_at if stopped.gate is not None else None
     health = stopped.gate.health if stopped.gate is not None else "unknown"
@@ -339,14 +415,15 @@ def _preview(archive: ObservationArchive, budget: int) -> int:
     remaining = list(groups)
     streak = archive.priority_streak(knmi_refresh.SOURCE)
     for slot in range(budget):
-        longest = choose(remaining, oldest=True)
-        by_streak = streak >= _POLICY.priority_streak
-        last_slot = budget > 1 and slot == budget - 1
-        group = longest if by_streak or last_slot else choose(remaining, oldest=False)
-        if group is None:
+        if not remaining:
             break
+        last_slot = budget > 1 and slot == budget - 1
+        by_streak = streak >= _POLICY.priority_streak
+        group, served_longest = select_group(
+            remaining, streak, _POLICY, oldest=last_slot
+        )
         remaining.remove(group)
-        streak = 0 if group == longest else streak + 1
+        streak = 0 if served_longest else streak + 1
         reason = (
             "fairness slot"
             if last_slot
@@ -451,10 +528,10 @@ def print_recovery_progress(archive: ObservationArchive) -> None:
             line += (
                 f"  sweep pending {_time(scope.sweep[0])} to {_time(scope.sweep[1])}"
             )
-        print(_label(line))
+        print(safe_label(line))
         if scope.unresolved is not None:
             print(
-                _label(
+                safe_label(
                     f"Unresolved older range  {scope.station_id}  {','.join(scope.parameters)}"
                     f"  {_time(scope.unresolved[0])} to {_time(scope.unresolved[1])}"
                     "  outside automatic recovery: use a managed historical import"
@@ -469,7 +546,7 @@ def _item_line(item: WorkItem, now: datetime) -> str:
         if item.state == "pending"
         else f"finished {_time(item.finished_at)}"
     )
-    return _label(
+    return safe_label(
         f"{condition:<11}  {item.station_id}  {','.join(item.parameters)}"
         f"  valid {_time(item.valid_at)}  {item.motivation}"
         f"  priority {PRIORITIES[item.priority(now, _POLICY)]}"

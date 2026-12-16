@@ -20,8 +20,17 @@ explicitly import historical measurements for selected stations.
 Set `HABIWISE_KNMI_EDR_API_KEY` in the local environment used to launch
 Habiwise. Use an EDR API key from the KNMI Data Platform. The HTTPS request
 uses the key directly in the Authorization header. Keep the key out of TOML
-files and shell transcripts. [KNMI EDR API](https://developer.dataplatform.knmi.nl/edr-api)
+files and shell transcripts. Habiwise rejects a station option that contains a
+configured KNMI key and redacts both keys in output, but it cannot hide a key
+typed on a command line from the operating system or shell history. [KNMI EDR API](https://developer.dataplatform.knmi.nl/edr-api)
 · [KNMI fair use](https://developer.dataplatform.knmi.nl/fair-use)
+
+Commands that write acquisitions (`process-knmi --execute`, `refresh-knmi
+--execute`, the imports and `collect-knmi --execute`) need a trusted clock, or an
+operator attestation with `--trust-clock` for the invocation, and stop with exit
+status 3 otherwise. Each provider request is preceded by a durable reservation
+that checks the clock again, and a response that arrives after the clock stopped
+being trustworthy is not stored. See [Time integrity](../time-integrity.md).
 
 ```sh
 uv run --locked python -m habiwise.weather_observations_cli --list-stations

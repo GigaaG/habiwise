@@ -15,59 +15,56 @@ privacy-focused home intelligence.
 - **Home Profile:** Configure your home's location and timezone, or resolve a
   Dutch address through PDOK for offline reuse. Address lookups stay on the
   documented PDOK endpoint. [Address setup](docs/integrations/pdok.md)
-- **Weather Intelligence:** Request model-derived current conditions and a
-  48-hour hourly forecast from Open-Meteo using KNMI HARMONIE AROME Netherlands.
-  The CLI checks freshness before displaying a forecast.
-  [Weather forecast guide](docs/integrations/open-meteo.md)
-  List official KNMI stations and inspect recent station measurements on demand
-  with an EDR API key. The maintainer verified catalogue retrieval and nine
-  Berkhout measurement parameters on Windows on 2026-12-14.
-  [KNMI observations guide](docs/integrations/knmi-edr.md)
-  Retrieve one recent snapshot of community and official stations from WOW
-  on demand. The maintainer verified a live snapshot of 1,282 WOW stations
-  on Windows on 2026-12-14. [WOW integration guide](docs/integrations/wow.md)
-  Select a local weather-station network with an official reference where
-  available, directional coverage in dense local networks and a separate
-  view of recent measurements.
-  The maintainer verified combined KNMI EDR and WOW discovery on Windows at the
-  pre-hardening baseline. [Station discovery guide](docs/integrations/weather-stations.md)
-  Archive explicitly selected recent KNMI and WOW station measurements in local
-  SQLite, query their retrieval and revision history offline, and use
-  lightweight counts for a quick archive summary. The original archive was
-  verified with live KNMI and WOW data on Windows on 2026-12-14.
-  Preview and resume bounded historical KNMI EDR imports, validated live by
-  the maintainer on Windows. Stream selected historical WOW observations from
-  local gzip files and query their provenance offline.
-  Preview or explicitly run a bounded KNMI station refresh. It reuses recent
-  archived measurements and reports freshness, provider failures and when
-  another request is allowed. The maintainer verified this workflow with live
-  KNMI EDR data on Windows.
-  [KNMI refresh guide](docs/integrations/knmi-edr.md#refresh-selected-observations)
-  · [Observation archive guide](docs/observation-archive.md)
-  Preview the KNMI MQTT subscription offline or explicitly listen for a small
-  sample of file events. The maintainer received both event types on Windows
-  and verified the filename validity against the source file and EDR.
-  [KNMI notification guide](docs/integrations/knmi-notifications.md)
-  Receive KNMI file events into the archive in an explicit, bounded session,
-  then fetch only the announced windows for selected stations. Updates are
-  combined, corrections are revisited, and temporary outages leave work queued.
-  The managed `refresh-knmi`, `process-knmi` and `import-knmi` commands share
-  one request gate per archive. Tested offline and validated live on Windows
-  with one station: two broker sessions, one resumed, two genuine events, and
-  event and recovery acquisition through three EDR requests. Broker redelivery,
-  expired-session recovery and Raspberry Pi operation are not yet verified.
-  Bounded `collect-knmi` sessions reconnect with limited backoff and
-  retain reconciliation work for established selections after broker session
-  loss. `recover-knmi` previews and queues missing recent ticks and eligible
-  revisits offline. Acquisition uses the same request gate. There is no
-  background service yet.
-  [How weather data collection works](docs/weather-data-collection.md)
+- **Weather Intelligence:** Live station measurements, a 48-hour forecast and a
+  local archive you can query offline. [See below](#weather-intelligence)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)
 - **Capability Discovery:** Explore temperature, relative humidity and sensor
   availability with a fictional household simulator. No physical devices
   or accounts required. [Simulator guide](docs/integrations/simulator.md)
+
+## Weather Intelligence
+
+Know what the weather is doing around your home, what is coming and, in time,
+what it means for you. Measurements stay on your machine and every number says
+where it came from.
+
+<p align="center">
+  <img src="docs/assets/weather-outside.svg" alt="What's happening outside? Official KNMI station readings, community stations from WOW, an offline archive and nearby stations by direction, all available today." width="280">
+  <img src="docs/assets/weather-next.svg" alt="What's coming next? A 48-hour hourly forecast with a freshness check and sunrise, golden hour and daylight are available today. Solar production forecasts are planned." width="280">
+  <img src="docs/assets/weather-home.svg" alt="What does it mean for your home? Your home sets the context today. A daily Morning Briefing, advice with its reasoning and energy and comfort timing are planned." width="280">
+</p>
+
+### What's happening outside?
+
+**Available today:** read recent measurements from official KNMI stations and
+community stations on WOW, choose a balanced local set and keep it in an archive
+you can query offline, with corrections kept as history.
+Collection and gap recovery run in bounded sessions that you start. There is no
+background service yet.
+[Stations](docs/integrations/weather-stations.md) ·
+[Archive](docs/observation-archive.md) ·
+[Collection](docs/weather-data-collection.md)
+
+### What's coming next?
+
+**Available today:** a 48-hour hourly forecast, checked for freshness before it
+is shown, and sunrise, golden hour and daylight calculated offline for your
+home. **Planned:** solar production forecasts for your roof.
+[Forecast](docs/integrations/open-meteo.md) · [Solar geometry](docs/solar-geometry.md)
+
+### What does it mean for your home?
+
+**Planned, not available yet:** a daily Morning Briefing, advice that explains
+its reasoning and uncertainty, and energy and comfort timing. Your home's
+location already shapes today's calculations. [Product vision](docs/vision.md)
+
+Your data stays on your computer, and providers are contacted only when you
+ask. Habiwise refuses to store time-dependent data under a clock it cannot trust.
+Newer safeguards are offline-tested only and await independent review: see the
+[validation status](docs/validation-status.md) and
+[time integrity](docs/time-integrity.md).
 
 ## Try it locally
 

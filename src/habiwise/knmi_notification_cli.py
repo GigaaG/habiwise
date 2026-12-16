@@ -3,10 +3,11 @@
 import argparse
 import json
 import os
-import sys
 from collections.abc import Sequence
 
+from habiwise import _credentials
 from habiwise import knmi_notifications as knmi
+from habiwise._weather_cli import report_error
 
 
 def _emit(record: dict[str, object]) -> None:
@@ -14,6 +15,11 @@ def _emit(record: dict[str, object]) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    with _credentials.protected_output():
+        return _main(argv)
+
+
+def _main(argv: Sequence[str] | None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
         "--live", action="store_true", help="Authorize one MQTT connection."
@@ -50,7 +56,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 }
             )
     except knmi.NotificationError as error:
-        print(str(error), file=sys.stderr)
+        report_error(error)
         return 1
     return 0
 
