@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Correct the final accounting and validation findings (Task 023D.6, #65, #66,
+  #67, #68). `Unrecorded responses` now counts only provider responses that
+  arrived (of any HTTP status) and could not be recorded, so a timeout followed
+  by a retry that the clock refuses is one dispatched request and no unrecorded
+  response; a dispatched request stays counted. A retention transaction that the
+  clock refuses at commit still rolls back, and the command now reports it and
+  exits with status 3 instead of 0, keeping the acquisition that committed and
+  starting nothing further; a retention skipped by policy is unchanged. The
+  isolation harness no longer has a setting that enables child processes: it
+  permits only a Python child that still loads the guard (not with `-I`, `-E` or
+  `-S`) and one verified PowerShell fake-executable script, and rewrites the
+  child's environment. The benchmark scripts label the platform without starting
+  a process and run under the harness unchanged. CI runs the suite through the
+  harness, requires the platform-specific tests to have run rather than skipped
+  and checks the native `struct timex` layout on Ubuntu. No dependency or
+  schema change. [Validation status](docs/validation-status.md) ·
+  [Time integrity](docs/time-integrity.md)
+
 - Make the time-integrity enforcement exact at the provider boundary (Task
   023D.4, #65, #66, #68). The clock is decided again immediately before
   every provider dispatch, not only at reservation: a step after a reservation

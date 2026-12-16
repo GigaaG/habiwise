@@ -350,7 +350,8 @@ has already consumed:
 | After a reservation committed, immediately before the provider callback | Refused (`dispatch-refused`). **No request was made**: it is reported as `Reserved but not dispatched`, the reservation and the provider gate stay held until they expire and no failure is invented. |
 | After a request was made, storing its response | Refused. **No observation and no availability stamp is written**; the response is reported as unrecorded and the reservation stays until it expires, so the work becomes eligible again. Its request still counts against the budget. |
 | After a request was made, recording its failure, rate limit or hold | Allowed (settle), with anchored time, so a hold or failure streak is never lost. |
-| Retention after the loop | Skipped, nothing deleted. |
+| Retention after the loop, not permitted (an attested or unverified clock) | Skipped by policy, nothing deleted, status unchanged. This is not an error. |
+| Retention after the loop, permitted, then the clock stops being trustworthy before its transaction commits | The transaction rolls back and nothing is deleted. The acquisition that already committed stays stored and counted. The command reports the refusal (`prune refused during the run`, work committed earlier remains durable) and exits with status 3. No further cycle starts. |
 
 Holds, leases and claims are not released or expired because the clock changed.
 Reservation accounting, request-budget consumption and failure accounting stay
@@ -359,18 +360,30 @@ consistent: the anchored time used for them never moves.
 **Request accounting.** The report says what happened to each reservation, in
 stages that never overlap:
 
-| Stage | Counted in `Provider requests` | Reported as |
-| --- | --- | --- |
-| Reserved, clock refused before the callback | no (the provider was not contacted) | `Reserved but not dispatched N` |
-| Dispatched, response stored | yes | the `Request` line with its result |
-| Dispatched, failure or rate limit recorded | yes | the `Request` line and the recorded hold |
-| Dispatched, but the clock stopped being trustworthy before the outcome could be stored | yes | `Unrecorded responses N` |
+| Scenario | Dispatched logical requests | Unrecorded responses |
+| --- | ---: | ---: |
+| Refusal before reservation | 0 | 0 |
+| Reservation committed, dispatch refused | 0 (`Reserved but not dispatched 1`) | 0 |
+| Successful acquisition and storage | 1 | 0 |
+| Response received, storage refused | 1 | 1 |
+| Error response (HTTP 4xx or 5xx) received, its failure or hold not stored | 1 | 1 |
+| Timeout, reset or refused connection, no response | 1 | 0 |
+| Timeout followed by a retry the clock refuses | 1 | 0 |
+| Response received by an earlier attempt, then a retry the clock refuses | 1 | 1 |
 
-A request counts from the moment its callback was invoked, and a dispatched request
-is never un-counted, whatever became of its response. Inside a transport the count
-is conservative: a request is counted when the transport check passed, even if the
-connection then failed, so a total can overstate but never understate what was
-asked of a provider.
+**Definitions.** A *transport attempt* is a request or connection that passed the
+dispatch check; a *dispatched logical request* is an acquisition whose provider
+callback was invoked. A request counts from the moment its callback was invoked and
+is never un-counted, whatever became of its response, because a request cannot be
+recalled and the budget is conservative. A request is un-counted in exactly one
+case: the dispatch was refused before any transport attempt started. An
+*unrecorded response* is narrower: a provider response of any HTTP status arrived
+(the transports note it when it does) and the clock stopped being trustworthy before
+its result, or the hold that an error response implies, could be stored. A timeout
+or a reset delivers no response, and a retry refused after it leaves nothing
+unrecorded. Inside a transport the request count is conservative: an attempt
+counts when its check passed, even if the connection then failed, so a total can
+overstate but never understate what was asked of a provider.
 
 ## 11. Exit statuses and messages
 
@@ -380,7 +393,7 @@ A refusal because of the clock always exits with status **3**, on every path.
 | --- | --- |
 | Refused at startup | `Time integrity: <operation> refused. Clock <state> (<reasons>). Nothing was changed.` Before any write or provider contact. |
 | Refused at a boundary mid-run | `... refused during the run at <boundary>. ... Work committed earlier in this run remains durable. The refused transaction made no change.` Never says that nothing was changed. |
-| Stopped before the next request | `Stopped: the clock stopped being trustworthy ... No further request was started.` and, where a response could not be stored, `Unrecorded responses N`. The provider request count includes unrecorded ones. |
+| Stopped before the next request | `Stopped: the clock stopped being trustworthy ... No further request was started.` and, where a response arrived but could not be stored, `Unrecorded responses N`. The provider request count includes those requests. |
 | Scope held ahead of the clock (admission) | `HELD ...` and status 3 |
 | Interrupted by the user | Status 130, with the existing interruption text |
 

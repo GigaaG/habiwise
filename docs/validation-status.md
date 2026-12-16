@@ -31,29 +31,64 @@ validation does not establish Raspberry Pi reliability.
 ## Keeping offline validation offline
 
 Automated tests must never contact a provider. The test suite and ad-hoc
-reproductions are protected as follows:
+reproductions are protected as follows. This is a test harness that prevents
+*accidental* provider contact from Python code. It is not an operating-system
+sandbox or a universal security boundary: native extensions that open their own
+sockets, and programs it does not know about, are outside it. Do not run
+provider-capable code outside it.
 
 - **Credentials.** `tests/conftest.py` removes any real
   `HABIWISE_KNMI_EDR_API_KEY` and `HABIWISE_KNMI_NOTIFICATION_API_KEY` from the
-  test process, and every child interpreter starts with dummy values instead.
-- **Network.** The pytest guard blocks DNS lookups, socket connects and datagram
-  or message sends in the test process and fails the test. The
-  `tests/_isolation/` package extends the same fail-closed guard to child
-  interpreters through `sitecustomize`, including the creation of new processes.
-  A child's violation is a `BaseException`, so `except Exception` cannot swallow
-  it, and every violation is also written to a log that fails the run.
-- **Ad-hoc runs.** `tests/_isolation/run_isolated.py <module> [args]` starts a
-  module under that guard and first proves that DNS, TCP, UDP, an MQTT-style
-  connect and a child process are each refused, and that a child interpreter is
-  isolated with dummy credentials, before any application code runs.
-- **Whole-suite runs.** `HABIWISE_ISOLATION_PROCESSES=0` lets the wrapper run a
-  test suite that starts Python children, which the tests need. Network access
-  stays blocked in the wrapper and in every Python child. PowerShell children
-  are not covered by `sitecustomize`; the PowerShell helper tests replace `uv`
-  with a fake function that prints fixtures.
-- **Scope of the guard.** It is a Python-level guard, not an operating-system
-  firewall. It does not stop native extensions that open their own sockets.
-  Do not run provider-capable code outside it.
+  test process, and every child interpreter starts with dummy values instead,
+  even if the parent tried to pass real ones.
+- **Network.** The guard blocks DNS lookups, socket connects and datagram or
+  message sends and fails the test. A violation is a `BaseException`, so
+  `except Exception` cannot swallow it, and every violation is also written to a
+  log that fails the run.
+- **Child processes: fail closed, no switch.** There is no setting that enables
+  child processes broadly. The guard permits only two narrow cases and refuses
+  everything else, including shell command lines, explicit executables and any
+  program it does not know:
+  - A **Python child** that is the running interpreter, started in a mode that
+    still loads the guard. `-I`, `-E` and `-S` are refused (also inside a short
+    option cluster), because they skip `PYTHONPATH` or `site` and the child would
+    start unguarded. The guard rewrites the child's environment so isolation is
+    enabled, `PYTHONPATH` leads with `tests/_isolation` and the KNMI keys are
+    dummies; an environment that tries to switch this off is repaired, not trusted.
+    The child is guarded in the same way and so are its own children.
+  - **Windows PowerShell** running one script file, as `-NoProfile
+    -NonInteractive -File <script>`, whose first line is the marker
+    `# habiwise-isolation-allow: fake-uv` and which defines a fake `uv` function,
+    or the marker `policy-probe` for a script that only exits. PowerShell is **not**
+    guarded by this harness: it is permitted only because the script is verified
+    before it runs, and the helper tests replace `uv` with a fake function that
+    prints fixtures. A non-Python child is otherwise treated as unguarded and
+    refused.
+- **Ad-hoc and whole-suite runs.** `tests/_isolation/run_isolated.py <module or
+  script> [args]` (for example `pytest`, or `scripts/benchmark_recovery.py`) first
+  proves that DNS, TCP, UDP, an MQTT-style connect, a shell, an unknown program,
+  an unverified PowerShell command and a Python child started with `-I`, `-E` or
+  `-S` are each refused, and that a permitted child starts guarded with dummy
+  credentials even from a bare environment, before any application code runs.
+- **Benchmarks.** The shipped benchmark scripts run under that wrapper unchanged.
+  They label the platform with process-free calls (`scripts/_benchmark_environment.py`)
+  instead of `platform.platform()`, which can start a Windows version query.
+- **GitHub CI.** The workflow installs the locked dependencies (the one step that
+  needs a package repository), then runs lint, formatting and type checks and the
+  whole suite through the wrapper above on Ubuntu 24.04 and Windows. No provider
+  credential is available to the workflow. A separate step reads the JUnit report
+  and fails the job unless the platform-specific tests that must run on that
+  runner passed rather than skipped (`scripts/verify_mandatory_tests.py`):
+  - Ubuntu: the read-only `adjtimex` probe and the child-process guard, plus a
+    native check that compiles `<sys/timex.h>` and compares `sizeof` and `offsetof`
+    with the ctypes mirror (`scripts/check_timex_abi.py`, run outside the
+    isolated suite because it starts the compiler).
+  - Windows: the PowerShell validation helper with its fake executable, including
+    the case-sensitive station refusal (`abc` against `Abc`), and the
+    child-process guard.
+  Skips that do not apply to a platform (the Linux probe on Windows, the
+  PowerShell tests on Linux) are expected. Native ARM64 and Raspberry Pi
+  validation remain under [#50](https://github.com/GigaaG/habiwise/issues/50).
 
 ## Record of an earlier unauthorized request
 
