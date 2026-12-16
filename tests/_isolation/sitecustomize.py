@@ -67,6 +67,12 @@ HERE = Path(__file__).resolve().parent
 MARKER = "# habiwise-isolation-allow:"
 POWERSHELL = frozenset({"powershell", "powershell.exe", "pwsh", "pwsh.exe"})
 KEYS = ("HABIWISE_KNMI_EDR_API_KEY", "HABIWISE_KNMI_NOTIFICATION_API_KEY")
+ZONNEPLAN_KEYS = (
+    "HABIWISE_ZONNEPLAN_ACCESS_TOKEN",
+    "HABIWISE_ZONNEPLAN_REFRESH_TOKEN",
+    "HABIWISE_ZONNEPLAN_TOKEN_EXPIRES_AT",
+)
+CREDENTIALS_FILE = "HABIWISE_CREDENTIALS_FILE"  # empty disables the credential file
 REPORT_FAILED = 97  # exit status when the guard cannot establish or write its log
 _pair = ContextVar("habiwise_socketpair", default=False)
 
@@ -344,8 +350,17 @@ def install() -> None:
 
 
 def scrub_credentials(environment: dict[str, str] | None = None) -> None:
-    """Replace configured KNMI keys with obviously fake values."""
+    """Replace configured KNMI keys with fake values and disable the credential file."""
     target = os.environ if environment is None else environment
+    for key in ZONNEPLAN_KEYS:
+        if isinstance(target, dict):
+            _drop_env(target, key)
+        else:
+            target.pop(key, None)
+    if isinstance(target, dict):
+        _set_env(target, CREDENTIALS_FILE, "")
+    else:
+        target[CREDENTIALS_FILE] = ""
     for key in KEYS:
         value = "dummy-" + key.split("_")[-3].lower() + "-key-not-real"
         if isinstance(target, dict):

@@ -39,6 +39,13 @@ os.environ["HABIWISE_ISOLATION_LOG"] = str(log)
 sys.path.insert(0, str(HERE))
 for _key in ("HABIWISE_KNMI_EDR_API_KEY", "HABIWISE_KNMI_NOTIFICATION_API_KEY"):
     os.environ[_key] = "dummy-" + _key.split("_")[-3].lower() + "-key-not-real"
+os.environ["HABIWISE_CREDENTIALS_FILE"] = ""  # no real credential file is read
+for _key in (
+    "HABIWISE_ZONNEPLAN_ACCESS_TOKEN",
+    "HABIWISE_ZONNEPLAN_REFRESH_TOKEN",
+    "HABIWISE_ZONNEPLAN_TOKEN_EXPIRES_AT",
+):
+    os.environ.pop(_key, None)
 _launch = subprocess.run  # the guard blocks this later, so use it for the proof first
 
 
