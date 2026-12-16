@@ -633,6 +633,12 @@ foreach ($name in "HABIWISE_KNMI_NOTIFICATION_API_KEY", "HABIWISE_KNMI_EDR_API_K
 $db = Join-Path $env:LOCALAPPDATA ("Habiwise\recovery-validation-{0}.sqlite3" -f [guid]::NewGuid())
 $cli = @("run", "--locked", "python", "-m", "habiwise.observation_archive_cli", "--database", $db)
 $selection = @("--station", "0-20000-0-06249", "--parameters", "ta,ff")
+# Windows gives the application no clock-synchronization evidence, so durable
+# commands exit with status 3 unless you attest to the clock. Check the machine
+# clock first (w32tm /query /status, or Settings, Time & language, Sync now), then
+# set this to $true for this session only. The flag is never stored.
+$attestClock = $false
+if ($attestClock) { $cli += "--trust-clock" }
 
 function Invoke-Archive {
     & uv @cli @args
@@ -699,7 +705,8 @@ function Invoke-ValidationRequest {
     }
 }
 
-# 0. Clock check: offline and read-only. Stop unless the clock is trusted or unverified.
+# 0. Clock check: offline and read-only. Continue only if the clock is trusted, or
+#    unverified and you attested to it above. Stop if it is anomalous.
 Invoke-Archive time-status
 
 # 1. Offline recovery and session previews: no file, no connection.
@@ -860,11 +867,20 @@ offset against an NTP server was about 0.4 s.
 ([#65](https://github.com/GigaaG/habiwise/issues/65)), system clock validity
 ([#66](https://github.com/GigaaG/habiwise/issues/66)), one MQTT message limit
 ([#67](https://github.com/GigaaG/habiwise/issues/67)) and explicit acquisition
-group confirmation ([#68](https://github.com/GigaaG/habiwise/issues/68)) are
-implemented in Task 023D and await independent offline review. Their live
-behavior is not validated. The clock design is in
+group confirmation ([#68](https://github.com/GigaaG/habiwise/issues/68)) were
+implemented in Task 023D and corrected in Task 023D.2. Both await independent
+offline review, and their live behavior is not validated. The clock design is in
 [Time integrity](time-integrity.md); acquisition confirmation is described in
 [Weather data collection](weather-data-collection.md).
+
+**Recovering a scan cursor that ran ahead of the clock.** A scope whose cursor lies
+ahead of the clock is reported as `HELD` and admits nothing, and a corrected
+clock does not change that. Inspect with `time-status` and `query`, then
+`recover-knmi --admit --repair-future-cursor` moves only the scan pointer back to
+the start of the scope's coverage so the ticks are examined again. Observations
+and recorded unresolved ranges are kept, and anything older than the recovery
+horizon stays unresolved until imported. See
+[Time integrity](time-integrity.md#14-poisoned-scan-cursors).
 
 ## Measurements
 

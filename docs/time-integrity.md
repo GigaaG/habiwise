@@ -4,42 +4,51 @@ Habiwise stamps durable state with the time it observes: when an event was
 received, when a response became available, how far recovery has scanned and when
 work may be retried. A wrong system clock can therefore damage more than one
 request. This guide explains how the application decides whether to trust the
-clock, what it does when it cannot, and what it cannot detect.
+clock, what it does when it cannot, what it cannot establish and how to recover.
 
-The design is implemented in `src/habiwise/time_integrity.py` and the command
-boundary in `src/habiwise/_time_cli.py`. The work is tracked in
-[#66](https://github.com/GigaaG/habiwise/issues/66). Evidence for it comes from
-offline tests with injected clocks. No physical Raspberry Pi, real-time-clock
-failure or operating-system time change has been exercised
-([#50](https://github.com/GigaaG/habiwise/issues/50)).
+The design is implemented in `src/habiwise/time_integrity.py` (policy, anchor,
+context and operating-system evidence), `src/habiwise/_time_cli.py` (the command
+boundary) and the write gate in `src/habiwise/observation_archive.py`. The work
+is tracked in [#66](https://github.com/GigaaG/habiwise/issues/66). All evidence
+comes from offline tests with injected clocks and kernel readings. No physical
+Raspberry Pi, real-time-clock failure, suspend or operating-system time change
+has been exercised ([#50](https://github.com/GigaaG/habiwise/issues/50)), and the
+Linux kernel probe has not been run on Linux at all ([section 6](#6-operating-system-evidence)).
 
 Contents: [1 Purpose](#1-purpose-and-scope) · [2 Time-dependent state](#2-what-depends-on-time) ·
 [3 Failure scenarios](#3-failure-scenarios) · [4 Anchored time](#4-anchored-time) ·
-[5 Clock trust](#5-clock-trust) · [6 Evidence](#6-evidence) ·
-[7 Behavior matrix](#7-what-each-state-permits) · [8 Steps during a run](#8-clock-steps-during-a-run) ·
-[9 Recovery](#9-recovering-from-an-anomalous-clock) ·
-[10 Acquisition and recovery](#10-interaction-with-acquisition-and-recovery) ·
-[11 Persisted deadlines](#11-persisted-deadlines) · [12 Platforms and limits](#12-platforms-validation-and-limits) ·
-[13 Future integrations](#13-guidance-for-future-integrations)
+[5 Clock trust](#5-clock-trust) · [6 Operating-system evidence](#6-operating-system-evidence) ·
+[7 What each state permits](#7-what-each-state-permits) · [8 Operator trust](#8-operator-trust) ·
+[9 Decisions at durable boundaries](#9-decisions-at-durable-boundaries) ·
+[10 Anomalies during a run](#10-anomalies-during-a-run) · [11 Exit statuses](#11-exit-statuses-and-messages) ·
+[12 Durable evidence](#12-durable-evidence) · [13 Retention](#13-retention) ·
+[14 Poisoned scan cursors](#14-poisoned-scan-cursors) · [15 Poisoned history](#15-history-stamped-ahead-of-the-clock) ·
+[16 Boundaries of enforcement](#16-where-trust-is-enforced) · [17 Platforms, validation and limits](#17-platforms-validation-and-limits) ·
+[18 Future integrations](#18-guidance-for-future-integrations)
 
 ## 1. Purpose and scope
 
 The goal is narrow: before a command writes durable state that depends on the
-current time, it checks whether the clock is plausible, and it refuses the
-operations that would be hardest to undo when it is not. Reading and previewing
-always work, so a poisoned clock can always be inspected.
+current time, it checks whether the clock is trustworthy, and it refuses the
+operations that would be hardest to undo when it is not. The default is closed:
+an unknown clock is not a trusted clock. Reading and previewing always work, so a
+poisoned clock can always be inspected.
 
 In scope:
 
-- one anchored clock per command, so a wall-clock step during a run cannot reach
-  a stored timestamp;
-- a classification of the clock as trusted, unverified or anomalous;
+- one immutable time anchor per command, so a wall-clock step during a run cannot
+  reach a stored timestamp;
+- a classification of the clock as trusted, unverified, attested or anomalous;
 - a fixed matrix of operations that each class permits;
-- a read-only `time-status` command and a per-run `--trust-clock` override.
+- authorization of every durable archive write, with evidence read inside the
+  write transaction;
+- a read-only `time-status` command, a per-invocation `--trust-clock` attestation
+  and an explicit, non-destructive `--repair-future-cursor`.
 
 Out of scope: setting or correcting the system clock, contacting a time service,
-running subprocesses, repairing or rewriting archives, and any schema change. The
-archive schema stays at version 1.
+running subprocesses, deleting or rewriting archived measurements, and any schema
+change. The archive schema stays at version 1 and existing archives remain
+compatible.
 
 ## 2. What depends on time
 
@@ -61,10 +70,11 @@ wrong clock is therefore wrong for as long as the row lives.
 | --- | --- |
 | Boot without a real-time clock (date far in the past) | Events, availability and holds are stamped in the past. Pruning and expiry misjudge what is old. |
 | Clock behind the archive | Newly stamped rows sort before older ones. Leases and holds look unexpired or expired in the wrong order. |
-| Forward jump of more than a week | Recovery sees a long silent period and scans a far larger window than the archive can hold. |
-| Forward jump while scan progress was recorded | The cursor moves ahead of reality. Later, correct times look already scanned. |
+| Forward jump | Recovery sees a long silent period. Scan progress, retention and as-of stamps follow the wrong time. |
+| Forward jump while scan progress was recorded | The cursor moves ahead of reality. Later, correct times look already scanned, and a corrected clock does not undo that. |
 | Step during a run | One command writes stamps from two different timelines. |
 | Clock behind data the provider has already published | The application stamps observations as available before they were valid. |
+| Receipt-side pruning at capacity on a fast clock | Settled history is deleted early to make room. |
 
 ## 4. Anchored time
 
@@ -75,321 +85,449 @@ advances it with the monotonic clock:
 now = wall clock at the first reading + monotonic time elapsed since then
 ```
 
-All durable stamps in the command come from `time_integrity.now()`. A step of the
-wall clock during the run is therefore invisible to stored data. The guard
-compares the wall clock with the anchored time whenever it is asked; a difference
-of more than two minutes is a step ([section 8](#8-clock-steps-during-a-run)).
+All durable stamps in the command come from `time_integrity.now()`. The anchor is
+**immutable**: nothing replaces it during the invocation, not a step, not hours of
+stable time and not a later synchronization report. A wall clock that differs from
+anchored time by more than two minutes is a *step*. The first time any decision
+notices it, the invocation is classified anomalous with reason `clock-stepped`
+and **stays anomalous until it ends**. A new invocation starts from a fresh
+assessment and a fresh anchor.
+
+Elapsed-time budgets (session seconds, reconnect delays, source spacing, idle
+waits) are measured with the monotonic clock only, so a wall-clock step cannot
+lengthen or shorten them. Anchored time and those budgets advance together.
 
 Anchored time can differ from the wall clock after the host suspends, because the
 monotonic clock may not advance during suspension. Commands are short and
 bounded, so this affects at most the run in which the suspension happens, and it
 is judged as a step.
 
-## 5. Clock trust
+Gradual drift below two minutes is not a step and is not detected.
 
-The guard classifies the clock once, before the first durable write.
+## 5. Clock trust
 
 ```mermaid
 stateDiagram-v2
     [*] --> Assessing: command starts
-    Assessing --> Trusted: OS reports synchronized and no anomaly
-    Assessing --> Unverified: no anomaly but no positive evidence
-    Assessing --> Anomalous: anomaly found
-    Unverified --> Trusted: OS reports synchronized later
-    Unverified --> Unverified: --trust-clock accepts an overridable anomaly
-    Anomalous --> Unverified: --trust-clock accepts an overridable anomaly
-    Anomalous --> Trusted: OS reports synchronized, history anomalies only
-    Trusted --> Anomalous: wall clock steps during the run
-    Unverified --> Anomalous: wall clock steps during the run
-    Anomalous --> Trusted: stable 5 min and synchronized again
-    Trusted --> [*]: command ends
-    Unverified --> [*]: command ends
-    Anomalous --> [*]: command ends
+    Assessing --> Anomalous: contradiction found
+    Assessing --> Trusted: OS positively reports synchronized
+    Assessing --> Attested: no evidence, operator attested
+    Assessing --> Unverified: no evidence, or OS reports unsynchronized
+    Trusted --> Unverified: synchronization evidence lost
+    Unverified --> Trusted: synchronization evidence returns
+    Trusted --> Anomalous: step or contradiction appears
+    Attested --> Anomalous: step or contradiction appears
+    Unverified --> Anomalous: step or contradiction appears
+    Anomalous --> Anomalous: latched for the invocation
+    Anomalous --> [*]: command ends, next invocation reassesses
 ```
 
 | State | Meaning |
 | --- | --- |
-| `trusted` | The operating system positively reports a synchronized clock and nothing in the archive contradicts it. |
-| `unverified` | Nothing contradicts the clock, but nothing vouches for it either, or an operator accepted it for this run. |
-| `anomalous` | The clock contradicts evidence, or moved during the run. |
+| `trusted` | The operating system positively reports a synchronized clock and nothing recorded contradicts it. |
+| `attested` | There is no evidence either way, nothing contradicts the clock, and an operator attested to it for this invocation ([section 8](#8-operator-trust)). |
+| `unverified` | There is no positive evidence, or the operating system explicitly reports an unsynchronized clock. This is the default when nothing is known. |
+| `anomalous` | The clock contradicts evidence, or moved during this run. Latched. |
 
-Anomalies:
+Contradictions make a clock anomalous whatever else is claimed:
 
-| Reason | Condition | Override |
-| --- | --- | --- |
-| `implausibly-old` | Before 2026-12-01, earlier than the software can have existed | Never |
-| `behind-provider-data` | More than two minutes before an observation time a provider published | Never |
-| `behind-recorded-history` | More than two minutes before a time the application recorded | `--trust-clock` |
-| `future-progress-recorded` | A recovery scan cursor is more than one step beyond the clock | `--trust-clock` |
-| `unverified-forward-step` | More than 7 days after the last recorded time, with no synchronization evidence | `--trust-clock` |
-| `clock-stepped` | The wall clock moved during this run | Never |
+| Reason | Condition |
+| --- | --- |
+| `implausibly-old` | Before 2026-12-01, earlier than the software can have existed |
+| `behind-provider-data` | More than two minutes before an observation time a provider published |
+| `behind-recorded-history` | More than two minutes before a time the application recorded ([section 12](#12-durable-evidence)) |
+| `clock-stepped` | The wall clock moved during this run |
 
-Positive synchronization evidence is the exception that matters. When the
-operating system reports a synchronized clock, `behind-recorded-history`,
-`future-progress-recorded` and `unverified-forward-step` no longer block. Scan
-progress ahead of the clock is then reported as a warning
-(`future-progress-warning`) only. Provider data ahead of the clock and an
-implausibly old clock still block, because synchronization evidence cannot
-explain them.
+Reasons that accompany the other states are `no-synchronization-evidence`,
+`os-reports-unsynchronized`, `unverified-forward-step` (more than 7 days after the
+last recorded time with no evidence, informational), `operator-attestation` and
+`future-progress-warning` ([section 14](#14-poisoned-scan-cursors)).
 
-## 6. Evidence
+A synchronized clock does **not** outvote recorded history or provider data.
+If synchronization evidence is stale, wrong or from a clock that was set a moment
+ago, history is the harder fact. Only an explicit repair of scan pointers
+([section 14](#14-poisoned-scan-cursors)) accepts that exception.
 
-All evidence is read-only and comes from three places. No evidence needs a
-network request.
+## 6. Operating-system evidence
 
-**The archive.** Times the application recorded itself: scan times, attempt and
-response times, session connection, subscription and failure times, and the
-receipt and last-delivery times of the latest 200 events. The latest of these is
-the *high-water mark*. Deadline columns (holds, leases, due times, retry times)
-are deliberately excluded because they legitimately lie in the future.
-The latest `valid_at` among the same 200 events is the *provider time*. A recovery
-cursor more than one step beyond the clock is *future progress*.
+The only evidence of synchronization is the kernel's own clock state, read with
+`adjtimex(2)` in read-only mode (`modes = 0`, no privilege, no adjustment, no
+subprocess), through `ctypes` from the standard library:
 
-**The operating system.** On Linux the guard checks for the marker
-`/run/systemd/timesync/synchronized`, which `systemd-timesyncd` creates after a
-successful exchange. The marker present means `synchronized`, its directory
-present without the marker means `unsynchronized`, and anything else means
-`unknown`. No subprocess runs. Other time services and other platforms leave no
-marker the application reads, so Windows and macOS report `unknown`.
+| Kernel report | Evidence |
+| --- | --- |
+| Clock state is `TIME_ERROR`, or `STA_UNSYNC` is set | `unsynchronized` |
+| Clock is not marked unsynchronized and its error bound is at most 5 s | `synchronized` |
+| The error bound is larger, negative or the state is out of range | `unknown` |
+| Any other platform, a 32-bit layout, an unreadable state, any error | `unknown` |
 
-**The operator.** `--trust-clock` accepts the overridable anomalies for a single
-run. It never persists, and never overrides an implausibly old clock, provider
-data ahead of the clock or a step during the run.
+Why this is stronger than a marker file. The kernel marks its clock
+unsynchronized whenever the clock is set, and a synchronizing daemon
+(`systemd-timesyncd`, chrony or ntpd) clears the mark and keeps the error bound
+fresh. Both facts are current, independent of the wall clock being judged, and
+change when synchronization is lost. A marker file's existence only proves that
+synchronization happened once, and its modification time is a wall-clock reading.
+No marker file is consulted.
 
-Use `time-status` to see all of it:
+The probe runs at startup and again at every durable decision, so losing
+evidence mid-run is noticed at the next boundary and regaining it restores trust
+unless a step latched an anomaly.
 
-```powershell
-uv run --locked python -m habiwise.observation_archive_cli --database observations.local.sqlite3 time-status
-```
+Limits that matter:
 
-`time-status` is read-only and never contacts a provider. It prints the clock
-class and reasons, the synchronization evidence, the latest recorded and provider
-times, whether scan progress is ahead of the clock, the current anchored time and
-the behavior matrix.
+- **Not validated on Linux.** The `struct timex` layout (208 bytes, 64-bit ABI) was
+  written from the `adjtimex(2)` manual and checked only for its size. This
+  development machine runs Windows, so only fake kernel readings were exercised.
+  The probe falls back to `unknown` on any layout or call problem, which fails
+  closed. Validate it on the Raspberry Pi before relying on it
+  ([#50](https://github.com/GigaaG/habiwise/issues/50)).
+- **32-bit systems.** On a 32-bit operating system (including 32-bit Raspberry Pi
+  OS) the probe reports `unknown` always. Nothing prunes, and acquisition and
+  reception need `--trust-clock`. Use a 64-bit image or accept that.
+- **Windows and macOS** always report `unknown`. Developers there operate with
+  `--trust-clock` ([section 8](#8-operator-trust)).
+- A kernel that reports synchronization may still be wrong. Positive evidence is
+  the best the application can read, not proof.
+- Other probes can be added behind `SyncEvidence` without changing the policy
+  ([#70](https://github.com/GigaaG/habiwise/issues/70)).
 
 ## 7. What each state permits
 
-| Operation | Trusted | Unverified, evidence unknown | Unverified, OS unsynchronized | Anomalous |
+| Operation | Trusted | Attested | Unverified | Anomalous |
 | --- | --- | --- | --- | --- |
-| Read (status, queries) | allowed | allowed | allowed | allowed |
-| Preview (rolled back) | allowed | allowed | allowed | allowed |
-| Receive (live reception) | allowed | allowed | allowed | refused |
-| Admit (recovery admission, cursors) | allowed | allowed | allowed | refused |
-| Acquire (provider requests, availability stamps) | allowed | allowed | refused | refused |
-| Prune (retention) | allowed | allowed | refused | refused |
+| Read (status, queries, historical inspection) | allowed | allowed | allowed | allowed |
+| Preview (rolled back planning) | allowed | allowed | allowed | allowed |
+| Receive (durable event reception) | allowed | allowed | refused | refused |
+| Admit (recovery admission, coverage advancement) | allowed | allowed | refused | refused |
+| Acquire (provider requests, new availability stamps) | allowed | allowed | refused | refused |
+| Prune (automatic retention) | allowed | **refused** | refused | refused |
+| Settle (accounting for a request already made) | allowed | allowed | in flight only | in flight only |
 
 The matrix printed by `time-status` is generated from the same policy that
-enforces it. A host that gives no evidence (`unknown`) keeps its previous
-permissions, so a platform without a probe is not locked out. The anomaly
-checks still apply to it, including the seven-day forward-step check
-([section 12](#12-platforms-validation-and-limits)). A host that
-positively reports an unsynchronized clock may still receive and queue events,
-which preserves what the broker delivers, but does not make requests or delete
-history.
+enforces it. "In flight only" for settle means: allowed for the rest of an
+invocation whose own start was trusted or attested, whatever the clock does
+afterwards ([section 10](#10-anomalies-during-a-run)); never for an invocation
+that started unverified or anomalous.
+
+Repair of a scan pointer is a separate operation with its own rule
+([section 14](#14-poisoned-scan-cursors)).
+
+Previews and reads under an unproven clock print a caution that eligibility,
+freshness and coverage are computed from that clock and may be wrong. They never
+reserve, claim, admit or consume anything.
 
 ```mermaid
 flowchart TD
-    A[Command starts] --> B[Read evidence from archive and OS]
-    B --> C{Clock before 2026-12-01 or behind provider data?}
-    C -- yes --> X[Anomalous, no override]
-    C -- no --> D{OS reports synchronized?}
+    A[Command starts] --> B["Anchor the clock, read evidence from archive and kernel"]
+    B --> C{"Contradiction: too old, behind provider data, behind history, step?"}
+    C -- yes --> X["Anomalous, latched"]
+    C -- no --> D{Kernel reports synchronized?}
     D -- yes --> T[Trusted]
-    D -- no --> E{Behind history, future progress or forward step over 7 days?}
-    E -- no --> U[Unverified]
-    E -- yes --> F{"--trust-clock given?"}
-    F -- yes --> U
-    F -- no --> X
-    T --> G[Run with anchored time]
-    U --> H{Operation allowed in this state?}
-    H -- yes --> G
-    H -- no --> R["Refuse: exit status 3, nothing changed"]
-    X --> I{Read or preview?}
-    I -- yes --> G
-    I -- no --> R
+    D -- no --> E{Kernel reports unsynchronized?}
+    E -- yes --> U["Unverified, attestation does not apply"]
+    E -- no --> F{"--trust-clock?"}
+    F -- yes --> AT[Attested]
+    F -- no --> U
+    T --> G{Operation permitted?}
+    AT --> G
+    U --> G
+    X --> G
+    G -- yes --> H["Run, each durable write asks again"]
+    G -- no --> R["Refuse: exit status 3, before any write or provider contact"]
 ```
 
-A refused command prints one line and exits with status 3:
+## 8. Operator trust
 
-```text
-Time integrity: acquire refused. Clock anomalous (the clock is earlier than times already in the archive). Nothing was changed. See docs/time-integrity.md.
+`--trust-clock` is an informed, per-invocation statement by the operator that
+they checked the clock independently, for example against a trusted device. It is:
+
+- never persisted, never stored in the archive and never converted into
+  synchronization evidence (`time-status` shows `Operator attestation  given`
+  and the evidence stays `unknown`);
+- sufficient for reception, admission and acquisition when nothing contradicts the
+  clock and the operating system does not explicitly report an unsynchronized
+  clock;
+- insufficient for automatic pruning, which deletes history;
+- unable to override a step detected in the run, an implausibly old clock, provider
+  timestamps ahead of the clock, an explicit unsynchronized report or recorded
+  history ahead of the clock.
+
+On Windows and macOS, and on any host without a probe, development work uses it
+deliberately:
+
+```powershell
+uv run --locked python -m habiwise.observation_archive_cli --database observations.local.sqlite3 --trust-clock recover-knmi --station 0-20000-0-06249 --parameters ta --admit
 ```
 
-A command that runs while the clock is not trusted prints a one-line warning on
-standard error first. Refusal happens before any archive write and before any
-provider or broker contact.
+Check the machine's clock first (Windows: Settings, Time & language, "Sync now",
+or `w32tm /query /status`). The flag goes before the command name. Without it,
+Windows development runs of durable commands exit with status 3 by design.
 
-## 8. Clock steps during a run
+## 9. Decisions at durable boundaries
 
-The guard compares the wall clock with anchored time each time a command asks
-whether a new phase may start. A difference of more than two minutes latches the
-step: the state becomes anomalous with reason `clock-stepped`, and no new
-reception, admission, acquisition or pruning phase starts. Work already in
-flight finishes with its anchored stamps, so nothing is written on a mixed
-timeline. A collection session that is stopped this way ends with the stop reason
-`clock-untrusted`.
+A startup assessment does not authorize later writes. Every durable archive write
+names the time operation it performs, and the archive asks the active guard to
+authorize it **inside the same write transaction**, with evidence read in that
+transaction. Another process that changes the archive after startup is therefore
+seen at the next write, and a refusal rolls the transaction back.
 
-After a step the guard no longer compares against the anchor, because that would
-keep reporting the same step forever. It observes the wall clock incrementally. It
-adopts the wall clock again only after the clock has stayed consistent for five
-minutes **and** the operating system positively reports a synchronized clock.
-Another step restarts the five-minute window. Stamps written earlier in the run
-keep their anchored values.
+| Archive write | Operation |
+| --- | --- |
+| `notification_session`, `record_subscription`, `record_rejection`, `record_event` | Receive |
+| `plan_recovery` with admission | Admit |
+| `plan_recovery` with `repair_future_cursor` | Repair |
+| `plan_recovery` preview (rolled back) | Preview (not gated) |
+| `reserve_refresh`, `reserve_source`, `claim_work`, `ingest`, `import_chunk`, `import_source_artifact`, `finish_work`, `finish_refresh` storing observations | Acquire |
+| `release_source`, `fail_work`, `record_connection_failure`, `clear_connection_hold`, `finish_refresh` without observations | Settle |
+| `prune_notifications`, and the receipt-side prune at capacity | Prune |
 
-A clock that is synchronized after the command started (delayed synchronization)
-is adopted without waiting, because no step occurred.
-
-Gradual drift below two minutes is not a step and is not detected.
-
-## 9. Recovering from an anomalous clock
-
-The application never repairs an archive destructively. Recovery from a clock
-anomaly is deliberate and uses ordinary commands.
-
-```mermaid
-flowchart TD
-    A[time-status shows anomalous] --> B{Which reason?}
-    B -- implausibly-old or behind-provider-data --> C[Fix the system clock. Rerun time-status.]
-    B -- behind-recorded-history --> D[Wait for time to pass the marker, or fix the clock]
-    B -- future-progress-recorded --> E{Is the system clock now correct?}
-    B -- unverified-forward-step --> F{Was the host really off for this long?}
-    E -- yes --> G["--trust-clock per run, or restore synchronization evidence"]
-    E -- no --> C
-    F -- yes --> G
-    F -- no --> C
-    G --> H{Recovery range falsely marked unresolved?}
-    H -- yes --> I["import-knmi, then recover-knmi --admit --clear-unresolved"]
-    H -- no --> J[Continue normally]
-    C --> K[time-status trusted or unverified]
-    D --> K
-    K --> J
-```
-
-What is deliberately left alone:
-
-- Work for ticks in the future stays pending. It is acquired only once its time
-  arrives, because a provider cannot serve it earlier.
-- Records written under an unverified clock keep their stamps. Rewriting history
-  to match a later correction would hide that something went wrong.
-- A recovery cursor that moved ahead of the clock is not rewound
-  automatically. If a range was marked unresolved because of it, fetch the data
-  with `import-knmi` and clear the marker with
-  `recover-knmi --admit --clear-unresolved`
-  ([gap recovery guide](weather-data-recovery.md)).
-
-Explicit rewind tooling is possible later, but nothing needs it yet.
-
-## 10. Interaction with acquisition and recovery
-
-Time integrity gates *when* a phase may start. It does not change how recovery
-plans work, how requests are spaced or what the source gate protects.
-`plan_recovery(now)` remains a pure function of an injected time.
+A write that does not name an operation is a programming error and raises, so a
+new write cannot bypass the gate silently. The loops add a decision before each
+provider request and after each spacing wait. Evidence is read once per
+transaction, not per SQL statement.
 
 ```mermaid
 sequenceDiagram
-    participant C as collect-knmi
+    participant C as Command
     participant G as TimeGuard
-    participant R as Reception
-    participant P as Recovery planning
-    participant A as Acquisition
-    C->>G: assess clock
-    G-->>C: state and matrix
-    C->>G: receive allowed?
-    C->>R: receive events (anchored stamps)
-    R->>G: proceed before each reconnect
-    C->>G: admit allowed?
-    C->>P: plan and admit recovery work
-    C->>G: acquire allowed?
-    C->>A: request within budget
-    A->>G: proceed and may_prune before each request
-    Note over G,A: A step during the run stops the next phase. In-flight work finishes with anchored stamps.
+    participant A as Archive write transaction
+    participant P as Provider
+    C->>G: assess at startup (anchor, kernel, archive)
+    C->>A: reserve or claim (Acquire)
+    A->>A: BEGIN IMMEDIATE, read evidence
+    A->>G: authorize(Acquire, evidence)
+    G-->>A: allowed or ClockRefused
+    A-->>C: reserved (committed)
+    C->>P: one request
+    C->>A: store response (Acquire) or record failure (Settle)
+    A->>G: authorize again with fresh evidence
+    Note over G,A: A step or contradiction appearing here refuses Acquire, never Settle
 ```
 
-- `collect-knmi` assesses before any phase. A refusal for any phase it would run
-  stops it before reception, so a command never starts what it cannot finish.
-- `receive-knmi --live` is a receive. `recover-knmi --admit` is an admission.
-  `process-knmi`, `refresh-knmi` and the imports are acquisitions when they
-  execute. Their previews are previews.
-- If the clock steps during reception, recovery admission is skipped and the
-  command exits with status 3.
-- The group confirmation added alongside, `process-knmi --expect-group`, is
-  independent: it confirms *which* work is requested, while time integrity
-  decides *whether* acquisition may start. Both must hold.
+## 10. Anomalies during a run
 
-## 11. Persisted deadlines
+Phases that have not started do not start. Work in flight is handled by what it
+has already consumed:
 
-Several stored columns are future times: `refresh_sources.next_attempt` and
-`reserved_until`, `refresh_scopes.next_attempt`, `notification_sessions.hold_until`
-and `notification_work.due_at`.
+| Boundary | Behavior |
+| --- | --- |
+| Before reception, admission, a reservation or a claim | Refused. Nothing is reserved, claimed or changed. |
+| Before an event is stored | The write is refused. The delivery is not acknowledged (no PUBACK) and the broker redelivers it in a later session. |
+| After the spacing or retry wait, before the next request | The reservation refuses. The cycle ends with `clock-untrusted`. |
+| After a request was made, storing its response | Refused. **No observation and no availability stamp is written**; the response is reported as unrecorded and the reservation stays until it expires, so the work becomes eligible again. Its request still counts against the budget. |
+| After a request was made, recording its failure, rate limit or hold | Allowed (settle), with anchored time, so a hold or failure streak is never lost. |
+| Retention after the loop | Skipped, nothing deleted. |
 
-| Clock error when written | Consequence | Mitigation |
+Holds, leases and claims are not released or expired because the clock changed.
+Reservation accounting, request-budget consumption and failure accounting stay
+consistent: the anchored time used for them never moves.
+
+## 11. Exit statuses and messages
+
+A refusal because of the clock always exits with status **3**, on every path.
+
+| Situation | Message and effect |
+| --- | --- |
+| Refused at startup | `Time integrity: <operation> refused. Clock <state> (<reasons>). Nothing was changed.` Before any write or provider contact. |
+| Refused at a boundary mid-run | `... refused during the run at <boundary>. ... Work committed earlier in this run remains durable. The refused transaction made no change.` Never says that nothing was changed. |
+| Stopped before the next request | `Stopped: the clock stopped being trustworthy ... No further request was started.` and, where a response could not be stored, `Unrecorded responses N`. The provider request count includes unrecorded ones. |
+| Scope held ahead of the clock (admission) | `HELD ...` and status 3 |
+| Interrupted by the user | Status 130, with the existing interruption text |
+
+`time-status` always exits 0 and is read-only.
+
+## 12. Durable evidence
+
+The high-water mark is the latest time the application itself recorded:
+
+| Table and column | Read |
+| --- | --- |
+| `recovery_scopes.scanned_at`, `refresh_sources.attempted_at`, `refresh_scopes.attempted_at` and `response_at` | each write |
+| `notification_sessions` created, connected, subscribed and failed times | each write |
+| `notification_events.received_at` and `last_delivery_at` (all rows; covers late redelivery of an older event) | each write |
+| `notification_work` created, pending-since, claimed and finished times | each write |
+| `historical_imports.imported_at`, `station_retrievals.retrieved_at` (one index probe per station) | each write |
+| `observation_retrievals.available_at` (stored availability, scan of the covering primary key) | startup and `time-status` only |
+
+Deadline columns (holds, leases, due and retry times) are excluded because they
+legitimately lie in the future. The provider time is the latest observation time
+among all event and work rows. `time-status` names the column that supplied the
+high-water mark, so the scope of a problem can be inspected.
+
+Nothing samples the latest rows: events and work are bounded by the admission
+limit and by retention, and those tables are read completely.
+
+**Cost.** Measured offline on the Windows development machine with a synthetic
+archive of 100,000 observations, 12,000 events (the admission limit) and a 55 MB
+file, medians over 300 events:
+
+| Measure | Reviewed baseline (`5121001`) | This implementation |
 | --- | --- | --- |
-| Too early | The deadline is early, so the request may be made sooner than the provider's rate limit allows. | The anomaly is refused before acquisition. The shared gate also limits request rates independently. |
-| Too late | The deadline is far in the future and work waits. | The same wait would apply to an honest clock far ahead. `time-status` shows it, and `--trust-clock` after the clock is fixed lets the work be reclaimed once the real time arrives. |
+| `record_event` without a guard | 13.6 ms | 13.1 to 14.0 ms (two runs) |
+| `record_event` under a guard | not applicable | 32.0 ms (p95 47 ms) |
+| Evidence read per write at the 12,000-event limit | not applicable | 15.8 to 17.1 ms, of which about 7.2 ms events and 3.9 ms work |
+| Evidence read at startup including stored availability stamps | not applicable | 36 to 42 ms |
+| `plan_recovery` preview | 16 to 26 ms (noisy) | 15.5 to 17.7 ms |
 
-These columns are excluded from the high-water mark. A hold is a promise about
-the future, not a record that the clock reached that time, so it cannot show the
-clock moved. Leases are short (about two minutes) and expire on their own.
+The guarded write costs about 18 ms more at the admission limit, because schema v1
+has no index on `notification_events.received_at` or the work time columns, so
+their maxima need a scan of at most 12,000 rows. At a few hundred events the cost
+is a small fraction of a millisecond. A collection session stores at most 100
+events, so the added time at the worst case is about 1.8 s per session. An index
+on those columns would remove it; that is a schema change, which this work does
+not make.
 
-## 12. Platforms, validation and limits
+**What cannot be established.**
 
-**Platforms.** Linux with `systemd-timesyncd` gives positive evidence in both
-directions. Hosts that use another time service (chrony, ntpd), Windows and
-macOS give `unknown` and behave as they did before this feature, apart from the
-anomaly checks that need no evidence. A probe for another service can be added
-behind the same `SyncEvidence` interface without changing the policy
-([#70](https://github.com/GigaaG/habiwise/issues/70)).
+- Retention deletes events and work. After that, their stamps are no evidence, so
+  a poisoned stamp that retention already deleted is no longer visible.
+- A stored availability stamp (`observation_retrievals.available_at`) is checked at
+  startup but not at every write, because no index leads with it.
+- Receipt-side and housekeeping pruning is skipped unless the clock is trusted,
+  which limits how much evidence a wrong clock can delete.
 
-**Validation.** The matrix, every anomaly, mid-run steps, revalidation, the
-command refusals, the prune and acquire gates and the interaction with recovery
-are covered by offline tests with injected clocks:
-`tests/test_time_integrity.py` and `tests/test_time_integrity_commands.py`. The
-whole suite passes on the Windows development machine. That run establishes the
-logic, not Raspberry Pi reliability: no real-time clock failure, resume from
-suspend or time-daemon behavior has been exercised on a device
-([#50](https://github.com/GigaaG/habiwise/issues/50)).
+## 13. Retention
 
-**Overhead.** A synthetic measurement on a 1,008-event archive (4,032 work rows)
-on the Windows development machine gave a median of about 1.2 ms to read time
-evidence and about 1.1 ms to construct and assess a guard. Fingerprinting all 56
-groups of that archive took about 12 ms in total. These are desktop figures
-that do not carry over to a Raspberry Pi.
+Only a trusted clock may delete history. This applies to housekeeping after a
+cycle and to the prune that frees room when the event admission limit is reached.
+Without a trusted clock the second becomes **backpressure**: the delivery is
+deferred, not acknowledged and nothing is deleted, with the existing
+"admission limit is reached" diagnostic. Process pending work, restore a trusted
+clock or raise the limit deliberately. `process-knmi` prints `Retention skipped`
+instead of a pruned count.
+
+## 14. Poisoned scan cursors
+
+A recovery scan cursor that ran ahead of the clock (for example from a run on a
+fast clock before this protection) claims that ticks were examined which never
+were. Correcting the clock does not repair that claim, and a synchronized clock
+does not make the cursor trustworthy.
+
+- A cursor more than 10 minutes ahead of the clock is *held*. Admission for
+  that scope admits nothing and changes nothing, in every state, including a
+  trusted one. `recover-knmi` prints `HELD ...` and exits with status 3 when
+  `--admit` was requested. Other scopes continue. `time-status` lists the held
+  scopes and whether an unresolved range is recorded.
+- Archived measurements stay readable, so the observations that exist can be
+  inspected independently with `query`.
+- The explicit repair moves only the scan pointer:
+
+```powershell
+uv run --locked python -m habiwise.observation_archive_cli --database observations.local.sqlite3 recover-knmi --station 0-20000-0-06249 --parameters ta --admit --repair-future-cursor
+```
+
+The repair moves the cursor back to the start of the scope's claimed coverage.
+Observations, provenance, recorded unresolved ranges and existing work are kept.
+The ordinary scan then examines the ticks again within the usual limits
+(recovery horizon, scan window, admission limits), admitting work for ticks that
+have no archived measurement. Whatever lies older than the recovery horizon is
+recorded as an unresolved range, never as coverage; recover it with a managed
+historical import, and clear the marker only afterwards with `--clear-unresolved`
+in a separate run. Nothing is deleted, rewound automatically or overwritten, and
+coverage is never declared complete.
+
+The repair needs positive evidence: a trusted clock, or a synchronized clock that
+only recorded history contradicts. Attestation is not accepted. It is refused
+with a step, a provider contradiction or an implausible date.
+
+```mermaid
+flowchart TD
+    A[time-status or recover-knmi shows HELD] --> B{Is the clock now trusted by the OS?}
+    B -- no --> C[Restore synchronization, then rerun time-status]
+    B -- yes --> D[Inspect archived data with query]
+    D --> E["recover-knmi --admit --repair-future-cursor"]
+    E --> F[Ordinary recovery re-examines ticks within the horizon]
+    F --> G{Older range marked unresolved?}
+    G -- yes --> H["import-knmi, then recover-knmi --admit --clear-unresolved"]
+    G -- no --> I[Continue normally]
+    H --> I
+```
+
+## 15. History stamped ahead of the clock
+
+If a fast clock also stamped other tables (scan times, events, attempts), every
+later run on the corrected clock is anomalous (`behind-recorded-history`) until
+time passes the latest stamp, which can be as long as the original jump. This is
+deliberate: those stamps cannot be told from a correct record. During that period
+nothing durable is written except the scan-pointer repair above, but everything
+can be inspected:
+
+- `time-status` names the table and column holding the latest stamp;
+- `query`, `stats`, `event-status` and previews work;
+- `--trust-clock` does not help, by design;
+- the options are to wait, or for the maintainer to correct the offending stamps
+  deliberately with SQLite tooling after taking a backup. The application does not
+  do that.
+
+## 16. Where trust is enforced
+
+Enforced: every command of `python -m habiwise.observation_archive_cli`, the only
+entry point that opens an archive. It assesses the clock before the command starts
+and makes the guard active; the archive enforces it on each durable write. This
+covers `collect-knmi`, `receive-knmi`, `recover-knmi`, `process-knmi`,
+`refresh-knmi`, `ingest-*`, `import-*` and the status commands.
+
+Not enforced:
+
+- **Library use.** Code that calls `ObservationArchive` without an active guard is
+  not protected, and `time_integrity.now()` falls back to the wall clock. The
+  protection is not library-wide.
+- **Other entry points** (`knmi_notification_cli`, `weather_observations_cli`,
+  `weather_stations_cli`, `wow_cli`) do not write an archive.
+- **Clock reads outside the archive path**: Open-Meteo forecast retrieval time,
+  PDOK validation time, the solar and station-discovery tools, waste collection
+  dates and the WOW month bound check. A wrong clock affects what those show,
+  not archived data ([#71](https://github.com/GigaaG/habiwise/issues/71)).
+
+The active guard is held in a `ContextVar`: a thread, task or nested command has
+its own, and restores the enclosing one on exit. A new thread does **not** inherit
+it. Nothing under `src/` writes the archive from a worker thread. Code that adds
+one must run the work in `contextvars.copy_context().run(...)` or capture
+`time_integrity.bound_now()`; otherwise that thread runs unguarded.
+
+## 17. Platforms, validation and limits
+
+**Platforms.** On 64-bit Linux the kernel state gives positive evidence in both
+directions, provided the probe works there (not yet validated). Windows, macOS and
+32-bit Linux report `unknown`: durable commands need `--trust-clock`, and nothing
+prunes automatically. Operate with attestation, or prune by a deliberate process,
+on those hosts.
+
+**Validation.** The matrix, anchor immutability, the context, evidence cases,
+boundary refusals, in-flight handling, exit statuses, retention, scan-cursor
+holds and repair, concurrency and the production guard factory are covered by
+offline tests: `tests/test_time_integrity.py`,
+`tests/test_time_integrity_transactions.py`,
+`tests/test_time_integrity_commands.py` and a PUBACK case in
+`tests/test_knmi_notifications.py`. The suite passes on the Windows development
+machine. That establishes the logic, not Raspberry Pi reliability.
 
 **Known limits.**
 
-- A forward jump of up to 7 days between two runs, on a host without
-  synchronization evidence, cannot be told apart from a quiet period.
-- On hosts that report `unknown`, a genuine absence of more than 7 days is
-  indistinguishable from a forward step and needs `--trust-clock` once.
-- A forward jump before an unverified run leaves records with availability
-  stamps nobody can vouch for. Retention can then prune earlier than intended,
-  by up to the size of the jump, until synchronization evidence exists.
-- Sub-tolerance (under two minutes) steps are not detected.
-- Only the latest 200 events and the small status tables are examined, so an
-  old inconsistency outside that window cannot be found.
-- Code that does not write the archive still reads the wall clock directly: the
-  Open-Meteo forecast retrieval time, PDOK validation time, the solar and
-  station-discovery command-line tools, waste collection dates and the month
-  bound check for historical WOW files. A wrong clock affects what those show,
-  not stored archive data ([#71](https://github.com/GigaaG/habiwise/issues/71)).
+- A forward jump on a host without synchronization evidence is refused rather
+  than detected by size: every unproven clock is `unverified`.
+- A kernel that reports synchronization after a wrong manual setting will be
+  trusted until the kernel itself marks the clock unsynchronized.
+- Sub-tolerance (under two minutes) steps and gradual drift are not detected.
+- Stored availability stamps are checked at startup, not at every write.
+- Evidence that retention deleted cannot be recovered.
 - No external time service is contacted, so the accuracy of a synchronized clock
   is the operating system's.
 
-## 13. Guidance for future integrations
+## 18. Guidance for future integrations
 
 - Obtain every durable timestamp from `time_integrity.now()`, never from
-  `datetime.now()`. Pure planning functions should keep taking an injected `now`.
-- Add a new operation to the `Operation` enum and to the matrix only when it
-  writes time-dependent state; reading and previewing always stay allowed.
+  `datetime.now()`. Pure planning functions keep taking an injected `now`.
+- Every new archive write names its `Operation`; a missing name raises. Add an
+  operation to the enum and the matrix only when it writes time-dependent state.
 - Gate a new command in `_time_cli.operations`, so the refusal happens before any
   write or provider contact.
-- New provider adapters should check that an observation's time is not ahead of
-  the anchored time by more than the provider's known latency before storing it.
-  The current KNMI path does not yet compare receipt lag against valid time
+- Provider adapters should check that an observation's time is not ahead of the
+  anchored time by more than the provider's known latency before storing it
   ([#71](https://github.com/GigaaG/habiwise/issues/71)).
-- Time-dependent adapters outside the archive, such as the WOW client, already
-  read time through the guard, but have no separate hardening.
 - Keep deadlines out of the high-water mark.
 
 Related guides: [Observation archive](observation-archive.md) ·
 [Weather data collection](weather-data-collection.md) ·
-[Gap recovery](weather-data-recovery.md) · [Architecture](architecture.md).
+[Gap recovery](weather-data-recovery.md) · [Validation status](validation-status.md) ·
+[Architecture](architecture.md).

@@ -163,6 +163,14 @@ fixed rejection reason. Provider-supplied URLs, raw payloads, and broker
 error strings stay out of output. There is no MQTT client logging, EDR I/O,
 file download, household information in the request, or archive access.
 
+**Clock trust.** Durable reception (`receive-knmi --live` and `collect-knmi
+--live`) stores received times and acknowledges a delivery only after its commit.
+It therefore needs a trusted clock, or an operator attestation with
+`--trust-clock` for the invocation. If the clock stops being trustworthy before a
+delivery is stored, the write is refused, the delivery is **not acknowledged** and
+the broker redelivers it in a later session; the command exits with status 3.
+See [Time integrity](../time-integrity.md).
+
 ## Windows maintainer MQTT validation
 
 Run in PowerShell from the Task 023A checkout. Keep the existing Notification

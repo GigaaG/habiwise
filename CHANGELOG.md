@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+- Correct the Task 023D hardening after independent review (Task 023D.2, #65,
+  #66, #68). Time integrity now fails closed: only a clock that the kernel
+  reports as synchronized is trusted, a missing or unreadable report is
+  `unknown` and refuses reception, admission and acquisition, and only a trusted
+  clock may prune or delete history. `--trust-clock` is now a per-invocation
+  operator attestation for reception, admission and acquisition that can no
+  longer override a step, an implausible date, provider data ahead of the clock,
+  an explicit unsynchronized report or recorded history. The time anchor is
+  immutable for an invocation and a detected step latches. Every durable archive
+  write names a time operation and is authorized inside its own write
+  transaction with fresh evidence, including receipt-side pruning at capacity,
+  which now defers instead of deleting history. In-flight accounting (holds,
+  failure streaks) is still recorded after a step, but a response that arrives
+  after one is not stored and no availability stamp is invented. Every clock
+  refusal now exits with status 3, and `Unrecorded responses` is reported.
+  Recovery scopes whose scan cursor lies ahead of the clock are held, and
+  `recover-knmi --admit --repair-future-cursor` is a new explicit,
+  non-destructive repair. The marker-file probe is replaced by a read-only
+  `adjtimex` reading (not yet validated on Linux). Behavior changes: hosts
+  without evidence, including Windows, now need `--trust-clock` for durable
+  commands, where previously they ran. The credential redactor now covers every
+  exception and output boundary, with a broad handler that prints only the
+  exception type (#65). A refused `process-knmi --expect-group` is mutation-free
+  and skips housekeeping, and the Windows validation procedure was corrected and
+  tested (#68). The archive schema stays at version 1. Offline tests run under
+  verified network isolation; no provider, broker or time service was contacted.
+  [Time integrity](docs/time-integrity.md) ·
+  [Validation status](docs/validation-status.md)
+
 - Restore a product-oriented README Weather Intelligence section built around
   three questions (what is happening outside, what is coming next and what it
   means for your home), with repository-hosted illustrations that render in
@@ -10,15 +39,11 @@
   package E).
 
 - Add operational hardening and time integrity (Task 023D, #65, #66, #67, #68).
-  Each command now stamps durable state from one anchored clock and classifies
-  the system clock as trusted, unverified or anomalous from archive history,
-  provider observation times and, on Linux with `systemd-timesyncd`, the
-  operating system's synchronization marker. Anomalous clocks refuse reception,
-  admission, acquisition and pruning with exit status 3 before anything is
-  written. Reading and previewing always work. New `time-status` command and
-  per-run `--trust-clock` override (new CLI surface). A step of the clock during
-  a run stops later phases. Hosts without evidence behave as before, except
-  that an absence of more than seven days needs `--trust-clock` once (#66).
+  Each command now stamps durable state from one anchored clock and refuses
+  time-dependent writes when the system clock is not trustworthy, with exit
+  status 3 before anything is written. Reading and previewing always work. New
+  `time-status` command and per-run `--trust-clock` option (new CLI surface). The
+  clock policy was rewritten in Task 023D.2 (see above).
   `process-knmi --expect-group` confirms the previewed group inside the
   reservation transaction and refuses without requesting when it changed;
   previews show `origin` and `group` (#68). Both configured KNMI keys are

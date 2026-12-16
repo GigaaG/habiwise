@@ -483,8 +483,11 @@ or household data, but keep it private like any local archive.
 
 ## Known limitations
 
-- Commands refuse to write time-dependent state when the system clock is not
-  trustworthy. See [Time integrity](time-integrity.md).
+- Durable commands refuse to write time-dependent state unless the system clock
+  is positively known to be synchronized, or you attest to it for one invocation
+  with `--trust-clock` (exit status 3 otherwise). Automatic retention needs a
+  trusted clock and is skipped under attestation. See
+  [Time integrity](time-integrity.md).
 - Collection runs only while an explicit command runs. There is no service or
   scheduler. `collect-knmi` reconnects within explicit bounds only.
 - Missed events are recovered by comparing the archive with the ten-minute grid

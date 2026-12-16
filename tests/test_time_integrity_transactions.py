@@ -645,3 +645,39 @@ def test_sibling_commands_in_other_threads_cannot_authorize_each_other(
     for thread in threads:
         thread.join(timeout=10)
     assert sorted(outcomes) == ["allowed", "refused"]
+
+
+# --- Loops: every request and every import asks again ----------------------------------------
+
+
+def test_a_step_between_two_refresh_reservations_stops_the_second(
+    archive: ObservationArchive, database: Path
+) -> None:
+    clocks, guard = trusted()
+    first, second = scope("A"), scope("B")
+    with time_integrity.active(guard):
+        assert archive.reserve_refresh(first, guard.now, GATE).decision == "reserved"
+        clocks.step(30 * DAY)
+        before = snapshot(database)
+        with pytest.raises(ClockRefused) as refused:
+            archive.reserve_refresh(second, guard.now, GATE)
+    assert refused.value.boundary == "reserve_refresh"
+    assert snapshot(database) == before
+
+
+def test_a_step_during_an_import_stores_nothing_and_leaves_the_archive_unchanged(
+    archive: ObservationArchive, database: Path
+) -> None:
+    clocks, guard = trusted()
+    reading = WeatherObservation(
+        STATION.identity, WeatherVariable.TEMPERATURE, 1.0, TICK, T0
+    )
+    before = snapshot(database)
+    with time_integrity.active(guard):
+        archive.ingest([STATION], [reading], station_retrieved_at=T0)
+        stored = snapshot(database)
+        assert stored != before
+        clocks.step(DAY * 9)
+        with pytest.raises(ClockRefused):
+            archive.ingest([STATION], [reading], station_retrieved_at=T0)
+    assert snapshot(database) == stored
