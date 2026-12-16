@@ -16,6 +16,7 @@ from pathlib import Path
 from statistics import median, quantiles
 from tempfile import TemporaryDirectory
 from time import perf_counter
+from typing import Any
 
 from habiwise import knmi_edr, knmi_notifications, knmi_refresh
 from habiwise.event_collection import (
@@ -26,7 +27,6 @@ from habiwise.event_collection import (
     run_cycle,
 )
 from habiwise.observation_archive import ObservationArchive
-from habiwise.time_integrity import Operation
 from habiwise.weather_observations import (
     ObservationQuality,
     StationIdentity,
@@ -105,17 +105,9 @@ class ExplainingArchive(ObservationArchive):
     """Trace one public call to obtain the SQL plans SQLite actually chose."""
 
     @contextmanager
-    def _connect(
-        self,
-        *,
-        write: bool = False,
-        create: bool = False,
-        operation: Operation | None = None,
-        boundary: str = "",
-    ) -> Iterator[sqlite3.Connection]:
-        with super()._connect(
-            write=write, create=create, operation=operation, boundary=boundary
-        ) as db:
+    def _connect(self, **options: Any) -> Iterator[sqlite3.Connection]:
+        # Forward every option so the tracer follows the archive's own signature.
+        with super()._connect(**options) as db:
             statements: list[str] = []
             db.set_trace_callback(statements.append)
             yield db
