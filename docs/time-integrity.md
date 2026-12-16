@@ -282,9 +282,42 @@ seen at the next write, and a refusal rolls the transaction back.
 | `prune_notifications`, and the receipt-side prune at capacity | Prune |
 
 A write that does not name an operation is a programming error and raises, so a
-new write cannot bypass the gate silently. The loops add a decision before each
-provider request and after each spacing wait. Evidence is read once per
-transaction, not per SQL statement.
+new write cannot bypass the gate silently. Evidence is read once per transaction,
+not per SQL statement.
+
+**A decision at every dispatch.** A reservation or claim that committed says the
+clock was trustworthy *then*. Immediately before a provider callback is invoked,
+the loop and the transport adapter each decide again with a fresh assessment
+(`check_dispatch`: the kernel probe, the step check and the recorded-history
+evidence). A refusal raises `DispatchRefused` strictly before any transport work:
+no request is made, no counter that means "a request was made" is incremented, and
+the reservation and gate stay held until they expire. This holds when the clock
+steps *after* the reservation, after a spacing wait, between two requests of one
+cycle, and inside the transport of a single request (EDR, WOW and the MQTT
+connection). A decision is never reused across two dispatches.
+
+**A recheck at commit.** The archive repeats the check after a write's own
+statements ran and before the transaction commits (`verify`). It reuses the
+evidence the transaction began with, plus a fresh kernel probe and step check, and
+it does not re-read the archive, so the transaction's own uncommitted stamps are not
+mistaken for contradicting history. A refusal rolls everything back. This closes
+the window in which a step landed between the first check and the commit.
+
+**Settlement is owned by the invocation.** A hold, failure streak or release must
+be recorded after a step, so SETTLE is allowed without a trusted clock, but only
+for something this invocation created. When a write commits, the archive grants the
+guard an in-memory ownership token (a gate stamp, a connection hold or a source
+hold). A settling write must present the matching token; row fencing
+(`attempted_at`, `claimed_at`) still applies on top. Another process's reservation,
+a record that existed before this invocation, or a stale claim therefore cannot be
+settled, released or failed under an untrusted clock. Tokens live in memory only;
+nothing about them is stored, and the archive schema stays at version 1.
+
+**Not atomic with the network.** A request cannot be undone. The final check
+before a dispatch narrows, but cannot remove, the window between the check and the
+bytes leaving the host, and a refusal at the commit that stores a response happens
+after the request was made. That is why those requests stay counted (see below)
+and why the response is reported rather than silently dropped.
 
 ```mermaid
 sequenceDiagram
@@ -314,6 +347,7 @@ has already consumed:
 | Before reception, admission, a reservation or a claim | Refused. Nothing is reserved, claimed or changed. |
 | Before an event is stored | The write is refused. The delivery is not acknowledged (no PUBACK) and the broker redelivers it in a later session. |
 | After the spacing or retry wait, before the next request | The reservation refuses. The cycle ends with `clock-untrusted`. |
+| After a reservation committed, immediately before the provider callback | Refused (`dispatch-refused`). **No request was made**: it is reported as `Reserved but not dispatched`, the reservation and the provider gate stay held until they expire and no failure is invented. |
 | After a request was made, storing its response | Refused. **No observation and no availability stamp is written**; the response is reported as unrecorded and the reservation stays until it expires, so the work becomes eligible again. Its request still counts against the budget. |
 | After a request was made, recording its failure, rate limit or hold | Allowed (settle), with anchored time, so a hold or failure streak is never lost. |
 | Retention after the loop | Skipped, nothing deleted. |
@@ -321,6 +355,22 @@ has already consumed:
 Holds, leases and claims are not released or expired because the clock changed.
 Reservation accounting, request-budget consumption and failure accounting stay
 consistent: the anchored time used for them never moves.
+
+**Request accounting.** The report says what happened to each reservation, in
+stages that never overlap:
+
+| Stage | Counted in `Provider requests` | Reported as |
+| --- | --- | --- |
+| Reserved, clock refused before the callback | no (the provider was not contacted) | `Reserved but not dispatched N` |
+| Dispatched, response stored | yes | the `Request` line with its result |
+| Dispatched, failure or rate limit recorded | yes | the `Request` line and the recorded hold |
+| Dispatched, but the clock stopped being trustworthy before the outcome could be stored | yes | `Unrecorded responses N` |
+
+A request counts from the moment its callback was invoked, and a dispatched request
+is never un-counted, whatever became of its response. Inside a transport the count
+is conservative: a request is counted when the transport check passed, even if the
+connection then failed, so a total can overstate but never understate what was
+asked of a provider.
 
 ## 11. Exit statuses and messages
 
@@ -436,6 +486,38 @@ The repair needs positive evidence: a trusted clock, or a synchronized clock tha
 only recorded history contradicts. Attestation is not accepted. It is refused
 with a step, a provider contradiction or an implausible date.
 
+**Recovery work admitted ahead of the clock.** A fast clock also let recovery
+admit placeholder work whose creation, waiting and due times lie ahead of the real
+clock. Those are local planning stamps, not provider claims, yet they hold recorded
+history in the future. The repair therefore also caps those three times at the
+corrected clock (`restamped` in its report). It touches only a row that is still
+`pending`, was never claimed or attempted, has motivation `recovery` or
+`reconciliation` and is linked to no provider event. Its tick identity (`valid_at`),
+generation and motivation are unchanged, so deduplication and revisit rules do not
+change and a tick that is not yet due still waits for it. Observations, provider
+events, event-linked work, claimed or attempted work and all provenance stay
+exactly as they were. Provider times are evidence and are never backdated,
+rewritten or deleted. The classification is:
+
+| Evidence | Origin | Treated as |
+| --- | --- | --- |
+| `notification_events` receipt and delivery times, observation and retrieval times | the provider or a real receipt | provider evidence; a contradiction with the clock stays an anomaly |
+| `notification_work` linked to a provider event, or already claimed or attempted | a provider event or a real attempt | provider evidence |
+| `notification_work` created by recovery ahead of the clock, still untouched | a local tick | local; capped by the repair |
+| `recovery_scopes.scan_cursor` | the local planner | local; moved back by the repair |
+
+A row that cannot be shown to be local stays as evidence, and the clock stays
+refused until time passes it.
+
+**Operating a poisoned archive.** Preserve the poisoned file read-only (copy it
+aside, and do not edit it with SQLite tooling). Restore synchronization, confirm
+with `time-status` that the clock is trusted, then run the repair above against a
+copy or the original after a backup. Where evidence cannot be classified, or
+the unresolved range is large, start a separately initialized archive (`init` at a
+new path) and bring the older history in with a managed `import-knmi` rather than
+by editing rows. The application never deletes, backdates or rewrites provider
+evidence for you.
+
 ```mermaid
 flowchart TD
     A[time-status or recover-knmi shows HELD] --> B{Is the clock now trusted by the OS?}
@@ -494,7 +576,15 @@ one must run the work in `contextvars.copy_context().run(...)` or capture
 ## 17. Platforms, validation and limits
 
 **Platforms.** On 64-bit Linux the kernel state gives positive evidence in both
-directions, provided the probe works there (not yet validated). Windows, macOS and
+directions. The probe is a read-only `adjtimex` call (`modes = 0`) over a ctypes
+mirror of `struct timex`. The layout is pinned by a platform-independent test
+(208 bytes, 8-byte alignment; `maxerror` at 24, `status` at 40, `time` at 72, `tai`
+at 160) and a Linux-only test performs the real read-only call, skipped on other
+systems. A read-only check by the maintainer on x86-64 Linux reported size 208,
+alignment 8, `adjtimex` returning 0 with `modes` 0 and `status` 0. That is evidence
+for the layout and the call on x86-64 only. It is **not** an ARM64 or Raspberry Pi
+result and not an end-to-end integration test; native validation stays with
+[#50](https://github.com/GigaaG/habiwise/issues/50). Windows, macOS and
 32-bit Linux report `unknown`: durable commands need `--trust-clock`, and nothing
 prunes automatically. Operate with attestation, or prune by a deliberate process,
 on those hosts.
@@ -504,6 +594,10 @@ boundary refusals, in-flight handling, exit statuses, retention, scan-cursor
 holds and repair, concurrency and the production guard factory are covered by
 offline tests: `tests/test_time_integrity.py`,
 `tests/test_time_integrity_transactions.py`,
+`tests/test_time_integrity_dispatch.py` (the decision at every dispatch and request
+accounting by stage), `tests/test_time_integrity_ownership.py` (invocation-owned
+settlement and the commit-time recheck), `tests/test_time_integrity_poisoned_recovery.py`
+(the poisoned archive and its repair),
 `tests/test_time_integrity_commands.py` (including a second process that changes
 the archive after this invocation started, and a step inside the first fetch of
 `refresh-knmi` and `import-knmi`) and a PUBACK case in
@@ -517,7 +611,12 @@ machine. That establishes the logic, not Raspberry Pi reliability.
 - A kernel that reports synchronization after a wrong manual setting will be
   trusted until the kernel itself marks the clock unsynchronized.
 - Sub-tolerance (under two minutes) steps and gradual drift are not detected.
-- Stored availability stamps are checked at startup, not at every write.
+- Stored availability stamps are checked at startup, not at every write. Every
+  writer of `available_at` also writes an indexed stamp at least as late, which a
+  test enforces, so the per-write evidence still detects the same history.
+- A provider request cannot be recalled: a check immediately before dispatch and a
+  recheck at commit narrow the window around a request but cannot make a request
+  atomic with a database transaction.
 - Evidence that retention deleted cannot be recovered.
 - No external time service is contacted, so the accuracy of a synchronized clock
   is the operating system's.

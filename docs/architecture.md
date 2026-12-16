@@ -277,7 +277,10 @@ a context variable, so each command, thread and task has its own. The command
 boundary in `_time_cli` assesses the clock before the command starts and refuses
 with exit status 3 before any write or provider contact, and the archive's
 single write choke point authorizes every durable transaction again with
-evidence read inside that transaction. Reading and previewing always work.
+evidence read inside that transaction and rechecks it at commit. A fresh
+decision is also taken immediately before each provider dispatch, and settlement
+under an untrusted clock is limited to records the invocation itself created.
+Reading and previewing always work.
 Domain and planning functions stay clock-free and take an injected `now`; only
 adapters and the command boundary read time. Nothing sets the clock, contacts a
 time service or runs a subprocess, and the archive schema is unchanged.

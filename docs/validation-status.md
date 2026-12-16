@@ -19,7 +19,7 @@ repeating it.
 | Capability | Status |
 | --- | --- |
 | Reconnect backoff and session-loss reconciliation in `collect-knmi` | Offline tests only |
-| Time integrity: fail-closed clock trust, transactional enforcement, scan-cursor holds ([guide](time-integrity.md)) | Offline tests with injected clocks and kernel readings. Awaiting independent review. The Linux kernel probe has not been run on Linux |
+| Time integrity: fail-closed clock trust, transactional enforcement, scan-cursor holds ([guide](time-integrity.md)) | Offline tests with injected clocks and kernel readings, including a decision at every dispatch and a commit-time recheck. Awaiting independent targeted review. The Linux probe layout is tested and read-only checked on x86-64 only, not on ARM64 or a Raspberry Pi (#50) |
 | Group confirmation, credential protection at exception and output boundaries, one message limit | Offline tests only. Awaiting independent review |
 
 ## Not verified

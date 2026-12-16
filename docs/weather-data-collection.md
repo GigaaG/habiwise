@@ -477,6 +477,18 @@ is still visible to the operating system's process list and shell history, and
 a key placed in any other file, tool or log is outside the application. Keep
 keys in the environment only.
 
+The supported output contract is narrow. Only the two configured key values are
+protected, and only in output that passes through standard output and standard
+error while a command runs. Overlapping protected contexts (several threads, or
+nested ones) share one pair of redacting streams: the first installs it, the last
+restores the streams it replaced, in any order of ending and on any exception, and
+a stream that something else replaced meanwhile is left alone. A key split across
+several writes or `print` calls is held back per thread until it completes and is
+then redacted; a fragment that never completes a key is released unchanged when
+that thread leaves its outermost context. A `flush` does not release a held
+fragment. Output written by another process, to a file, or through a stream the
+application does not own is outside the contract.
+
 Station IDs
 and timestamps are public provider data. The archive contains no Home Profile
 or household data, but keep it private like any local archive.

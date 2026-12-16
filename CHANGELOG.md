@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- Make the time-integrity enforcement exact at the provider boundary (Task
+  023D.4, #65, #66, #67, #68). The clock is decided again immediately before
+  every provider dispatch, not only at reservation: a step after a reservation
+  now stops the request before any transport work (`Reserved but not dispatched`,
+  exit status 3, hold and gate kept, no failure invented) in the loops and in the
+  EDR, WOW and MQTT transports. A dispatched request stays counted whatever became
+  of its response (`Unrecorded responses`). Every durable write is rechecked at
+  commit and rolled back when the clock stopped being trustworthy, and settlement
+  after an untrusted clock is allowed only for records this invocation created
+  (in-memory ownership tokens; no schema change). `recover-knmi --admit
+  --repair-future-cursor` now also caps the local planning stamps of untouched
+  recovery work that a fast clock placed in the future, without deleting,
+  backdating or rewriting any provider evidence. `protected_output` contexts that
+  overlap share one redacting stream pair and redact a key split across writes
+  (#65). The Windows validation helper compares the station case-sensitively
+  (#68). The `struct timex` layout is pinned by tests and a read-only Linux probe
+  test was added; the production ABI is unchanged. The shipped benchmark scripts
+  were repaired, a time-integrity benchmark was added and a test guards their
+  tracer signature. The test harness resolves the platform query before it blocks
+  processes. The archive schema stays at version 1 and no dependency changed.
+  Offline only: no provider, broker or time service was contacted, and no
+  Raspberry Pi or live validation was performed (#50 remains open). Awaiting
+  independent targeted review.
+  [Time integrity](docs/time-integrity.md)
+
 - Correct the Task 023D hardening after independent review (Task 023D.2, #65,
   #66, #68). Time integrity now fails closed: only a clock that the kernel
   reports as synchronized is trusted, a missing or unreadable report is

@@ -879,10 +879,11 @@ offline review, and their live behavior is not validated. The clock design is in
 **Recovering a scan cursor that ran ahead of the clock.** A scope whose cursor lies
 ahead of the clock is reported as `HELD` and admits nothing, and a corrected
 clock does not change that. Inspect with `time-status` and `query`, then
-`recover-knmi --admit --repair-future-cursor` moves only the scan pointer back to
-the start of the scope's coverage so the ticks are examined again. Observations
-and recorded unresolved ranges are kept, and anything older than the recovery
-horizon stays unresolved until imported. See
+`recover-knmi --admit --repair-future-cursor` moves the scan pointer back to
+the start of the scope's coverage so the ticks are examined again, and caps the
+local planning stamps of untouched recovery work that the fast clock placed in the
+future. Observations, provider events and recorded unresolved ranges are kept, and
+anything older than the recovery horizon stays unresolved until imported. See
 [Time integrity](time-integrity.md#14-poisoned-scan-cursors).
 
 ## Measurements
