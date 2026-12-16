@@ -693,7 +693,9 @@ function Invoke-ValidationRequest {
         Ticks = $Ticks; Origin = $Origin
     }
     foreach ($name in $wanted.Keys) {
-        if ($found[$name] -ne $wanted[$name]) {
+        # Strings are compared exactly: -ne ignores case, -cne does not.
+        $differs = if ($wanted[$name] -is [string]) { $found[$name] -cne $wanted[$name] } else { $found[$name] -ne $wanted[$name] }
+        if ($differs) {
             throw "The planned group differs in ${name}: expected $($wanted[$name]), preview shows $($found[$name])."
         }
     }

@@ -9,13 +9,48 @@ connection.
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
 
 GUIDE = Path(__file__).parent.parent / "docs" / "weather-data-recovery.md"
 POWERSHELL = shutil.which("powershell")
-pytestmark = pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell needed")
+
+
+def _script_files_blocked_by_host_policy() -> str:
+    """Why the host's execution policy refuses a script file, or an empty string.
+
+    The tests run a temporary script file. Where the host policy forbids that, the
+    tests are skipped with this reason: the policy is respected, never bypassed, and
+    the same tests run in CI where script files are permitted.
+    """
+    if POWERSHELL is None:
+        return ""
+    with tempfile.TemporaryDirectory() as directory:
+        probe = Path(directory) / "probe.ps1"
+        probe.write_text("exit 0\n", encoding="utf-8")
+        result = subprocess.run(
+            [POWERSHELL, "-NoProfile", "-NonInteractive", "-File", str(probe)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    refused = (
+        "running scripts is disabled",
+        "not digitally signed",
+        "UnauthorizedAccess",
+    )
+    if result.returncode != 0 and any(text in result.stderr for text in refused):
+        return "the host execution policy does not allow script files"
+    return ""
+
+
+_BLOCKED = _script_files_blocked_by_host_policy()
+pytestmark = [
+    pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell needed"),
+    pytest.mark.skipif(bool(_BLOCKED), reason=_BLOCKED or "script files allowed"),
+]
 
 GATE = "Shared KNMI request gate eligible  Source health unknown  Next request allowed none"
 GROUP = "0123456789abcdef"
@@ -175,6 +210,24 @@ def test_a_different_group_is_never_requested(
     assert result.returncode != 0
     assert f"differs in {what}" in result.stderr
     assert executions(calls) == []
+
+
+def test_the_station_must_match_exactly_including_case(tmp_path: Path) -> None:
+    """PowerShell's `-ne` ignores case: a different station must still be refused."""
+    call = CALL.replace("0-20000-0-06249", "abc")
+    result, calls = run_helper(tmp_path, call, preview(planned(station="Abc")))
+
+    assert result.returncode != 0
+    assert "differs in Station" in result.stderr
+    assert executions(calls) == []
+
+
+def test_the_identical_station_is_still_accepted_in_any_case(tmp_path: Path) -> None:
+    call = CALL.replace("0-20000-0-06249", "Abc")
+    result, calls = run_helper(tmp_path, call, preview(planned(station="Abc")))
+
+    assert result.returncode == 0, result.stderr
+    assert len(executions(calls)) == 1
 
 
 def test_a_closed_gate_is_never_requested_through(tmp_path: Path) -> None:
