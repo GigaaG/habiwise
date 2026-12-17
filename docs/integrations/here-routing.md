@@ -1,6 +1,7 @@
 # HERE Routing API v8: commute discovery (Task 028B)
 
-Status: **exploratory, not implemented.** Nothing in Habiwise calls HERE yet.
+Status: the discovery passed its smoke test. Task 028C builds the first
+on-demand integration on it, see the [commute guide](../commute.md).
 The script [`scripts/here_routing_discovery.py`](../../scripts/here_routing_discovery.py)
 exists for the maintainer's local smoke test. It complements the
 [NDW report](ndw-traffic.md): NDW explains *why* a road is disrupted, HERE
@@ -171,20 +172,19 @@ does not implement EV routing.
 
 ## Smoke test results
 
-To be completed by the maintainer. Paste only the shareable summary.
+The maintainer ran the script once (2026-12-17, one commute route, the
+shareable summary only). All four requests returned HTTP 200.
 
 | Item | Result |
 | --- | --- |
-| Requests sent, statuses | |
-| Duration now / free-flow / typical | |
-| Duration at +30 and +60 min | |
-| Alternatives returned and how they differ | |
-| Road numbers and directions in spans | |
-| `via` corridor equals the preferred route? | |
-| `Cache-Control` and rate-limit headers | |
-| Transactions counted in the HERE dashboard | |
-| HERE Traffic incidents vs NDW matches | |
-| NDW matches: same / opposite / near miss | |
+| Duration now / typical / free-flow | **[V]** 2873 s / 2901 s / 2539 s for 59.053 km. Now is 28 s faster than typical and 334 s (13%) slower than free-flow. |
+| Alternatives | **[V]** Two returned, 2933 s and 3502 s (60 s and 629 s slower than the fastest). |
+| Departure +30 and +60 min | **[V]** 2883 s and 2890 s. At that moment the estimate barely moved (within 20 s of now). Whether it changes at the start of the peak is **[?]**. |
+| HERE Traffic corridor | **[V]** The corridor query worked and returned 3 incidents. |
+| NDW correlation | **[V]** 9 same-direction and 8 opposite-direction carriageway management candidates, 1 same-direction vehicle obstruction and 1 opposite-direction accident. Nearly half of the matches are on the other carriageway, so direction filtering is required. |
+| Cache headers | **[V]** The responses reported no `Cache-Control` or `Expires` header. That does not grant a caching right; see below. |
+| Transaction counting and allowance | **[?]** Not verified. HERE documents delayed usage reporting, and the exact subscription allowance is unknown. |
+| Road numbers and directions in spans, `via` corridor versus the preferred route | Not reported in the shareable summary **[?]**. |
 
 ## Recommendation
 
