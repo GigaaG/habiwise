@@ -19,7 +19,9 @@ from typing import Any
 from habiwise.geometry import Point, plane
 
 Ring = list[tuple[float, float]]
-MIN_LABEL_SEPARATION_KM = 9.0
+CHAR_WIDTH_KM = 1.6
+LABEL_HEIGHT_KM = 3.6
+"""Space a label needs on the map at the size the studio draws it (about 2.7 km high)."""
 MAX_PLACES = 8
 LABEL_MARGIN_KM = 3.0
 
@@ -100,6 +102,12 @@ def _basemap() -> dict[str, Any]:
     return document
 
 
+def _overlap(a: str, ax: float, ay: float, b: str, bx: float, by: float) -> bool:
+    """Whether two place labels would overlap (labels sit just above their point)."""
+    half_widths = (len(a) + len(b)) * CHAR_WIDTH_KM / 2 + 2.0
+    return abs(ax - bx) < half_widths and abs(ay - by) < LABEL_HEIGHT_KM
+
+
 def local_view(
     home: Point, radius_km: int, places: Sequence[NamedPlace] = ()
 ) -> dict[str, object]:
@@ -140,7 +148,7 @@ def local_view(
         if math.hypot(x, y) < 3.0:
             continue  # the household marker sits there
         if any(
-            math.hypot(x - ox, y - oy) < MIN_LABEL_SEPARATION_KM or name == oname
+            name == oname or _overlap(name, x, y, oname, ox, oy)
             for oname, ox, oy in shown
         ):
             continue

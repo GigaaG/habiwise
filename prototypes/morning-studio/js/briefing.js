@@ -594,10 +594,15 @@
         },
         developments: s.weather.developments,
         hourly: hourly,
-        nowcast: { provenance: simulated("Gesimuleerde neerslagverwachting", asOf), intervalMinutes: 5, startsAt: s.time, intensityMmPerHour: s.weather.nowcast, anyPrecipitation: rainy },
+        nowcast: {
+          provenance: simulated("Gesimuleerde neerslagverwachting", asOf), intervalMinutes: 5, startsAt: s.time, intensityMmPerHour: s.weather.nowcast, anyPrecipitation: rainy,
+          // Same shape as real data: one step per five minutes, all predictions.
+          steps: s.weather.nowcast.map(function (mm, i) { return { validAtMs: Date.parse(asOf) + (i + 1) * 300000, kind: "forecast", mmPerHour: mm }; }),
+          advice: null,
+        },
         advice: outdoor.concat(rain ? [rain] : []),
         solar: solarBlock(s, options.live, options.today),
-        radar: { provenance: { status: "unavailable", source: "KNMI-radar", asOf: null, reason: "planned" } },
+        radar: { provenance: { status: "unavailable", source: "KNMI-radar", asOf: null, reason: "demo" } },
       },
       mobility: mob,
       household: demoHousehold(s, asOf, nowMin, waste, dish, washer),
@@ -708,9 +713,49 @@
     return { status: "unavailable", source: source, asOf: asOf || null, reason: reason || "missing-snapshot" };
   }
 
-  function liveWeather(lw, now, solar) {
-    var nowcast = { provenance: unavailable("KNMI-neerslagverwachting", "planned"), intervalMinutes: 5, startsAt: null, intensityMmPerHour: [], anyPrecipitation: false };
-    var radar = { provenance: unavailable("KNMI-radar", "planned") };
+  // The precipitation block is its own source (KNMI radar), independent of the
+  // forecast: it is real, stale or unavailable on its own.
+  function livePrecipitation(lp, now) {
+    var none = function (reason, asOf) {
+      return {
+        nowcast: { provenance: unavailable("KNMI-radar", reason, asOf), intervalMinutes: 5, startsAt: null, steps: [], advice: null },
+        radar: { provenance: unavailable("KNMI-radar", reason, asOf) },
+      };
+    };
+    if (!lp) return none("missing-snapshot");
+    if (lp.provenance === "unavailable") return none(lp.reason, lp.retrievedAt);
+    if (now >= new Date(lp.validUntil)) return none("expired", lp.retrievedAt);
+    var status = lp.provenance;
+    if (status === "real" && now > new Date(lp.freshUntil)) status = "stale";
+    var provenance = {
+      status: status,
+      source: lp.source.provider + " · " + lp.source.dataset,
+      sourceLabel: "KNMI-radar",
+      asOf: lp.analysisAt,
+      attribution: lp.source.attribution,
+      licence: lp.source.licence,
+    };
+    var steps = lp.series.map(function (x) {
+      return { validAtMs: Date.parse(x.validAt), kind: x.kind, mmPerHour: x.intensityMmPerHour };
+    });
+    var advice = status === "real" && lp.advice && now < new Date(lp.advice.validUntil) ? lp.advice : null;
+    return {
+      nowcast: { provenance: provenance, intervalMinutes: lp.intervalMinutes, startsAt: null, steps: steps, advice: advice, adviceStale: status === "real" && !advice },
+      radar: {
+        provenance: provenance,
+        radiusKm: lp.coverage.radiusKm,
+        size: lp.radar.size,
+        levels: lp.radar.levelsMmPerHour,
+        frames: lp.radar.frames.map(function (f) { return { validAtMs: Date.parse(f.validAt), kind: f.kind, rows: f.rows }; }),
+        map: lp.radar.map,
+        analysisAtMs: Date.parse(lp.analysisAt),
+      },
+    };
+  }
+
+  function liveWeather(lw, now, solar, precipitation) {
+    var nowcast = precipitation.nowcast;
+    var radar = precipitation.radar;
     var empty = function (provenance) {
       return { provenance: provenance, current: null, developments: [], hourly: [], nowcast: nowcast, advice: [], solar: solar, radar: radar };
     };
@@ -872,7 +917,7 @@
     var asOf = iso(local.date, local.time, local.offset);
     var demo = build(base, {});
     var solar = liveSolar(live, options.today || local.date);
-    var weather = liveWeather(live.weather, now, solar);
+    var weather = liveWeather(live.weather, now, solar, livePrecipitation(live.precipitation, now));
     var household = liveHousehold(live.household, now, nowMin, options.today || local.date, live.timezone || "Europe/Amsterdam");
     var frost = weather.advice.filter(function (a) { return a.kind === "frost"; })[0];
     var rain = weather.advice.filter(function (a) { return a.kind === "umbrella" || a.kind === "raincoat"; })[0];

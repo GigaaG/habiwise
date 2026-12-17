@@ -353,6 +353,54 @@
     "clock-before-cache": "De klok staat vóór het tijdstip van de opgeslagen prijzen.",
   };
 
+  // Precipitation and radar: reasons and the practical statement.
+  var RADAR_REASON = {
+    "missing-snapshot": "Er is nog geen lokale momentopname gemaakt.",
+    "not-refreshed": "Nog geen radar opgehaald. Gebruik --refresh-radar.",
+    expired: "De laatste radarverwachting is verlopen. Haal een nieuwe op met --refresh-radar.",
+    clock: "De klok klopt niet met de opgeslagen radargegevens.",
+    "home-changed": "De opgeslagen radar hoort bij een andere woning of instelling. Haal hem opnieuw op met --refresh-radar.",
+    demo: "De radar toont alleen echte gegevens: start met --refresh-radar.",
+  };
+
+  function clock(iso) { return iso ? iso.slice(11, 16) : null; }
+  function minutesBetween(iso, nowMs) { return Math.max(0, Math.round((Date.parse(iso) - nowMs) / 60000)); }
+  var CLASS_WORD = { light: "licht", moderate: "matig", heavy: "zwaar" };
+
+  /** rain(advice, nowMs) -> { title, detail, tone } for the precipitation statement. */
+  function rain(a, nowMs) {
+    var peak = a.intensity ? "regen (piek: " + CLASS_WORD[a.intensity] + ")" : "regen";
+    switch (a.code) {
+      case "dry":
+        return { tone: "good", title: "Naar verwachting droog tot " + clock(a.until) + ".", detail: "Volgens de radar valt er in deze periode geen regen op jouw plek." };
+      case "rain-expected": {
+        var m = minutesBetween(a.startsAt, nowMs);
+        return {
+          tone: "caution",
+          title: m <= 5 ? "Zo meteen regen." : "Over " + m + " minuten regen.",
+          detail: (m > 5 ? "Naar verwachting droog tot " + clock(a.startsAt) + ". " : "") + (a.endsAt ? "Daarna " + peak + " tot " + clock(a.endsAt) + "." : "Daarna " + peak + "."),
+        };
+      }
+      case "raining": {
+        if (!a.endsAt) return { tone: "caution", title: "Het blijft minstens tot " + clock(a.until) + " regenen.", detail: "Nu " + peak + "; de verwachting kent daarna geen droge periode meer." };
+        var wait = minutesBetween(a.endsAt, nowMs);
+        return {
+          tone: "caution",
+          title: wait <= 30 ? "Wacht nog " + wait + " minuten voordat je naar buiten gaat." : "Regen tot " + clock(a.endsAt) + ".",
+          detail: "Nu " + peak + "; volgens de radar is het om " + clock(a.endsAt) + " droog.",
+        };
+      }
+      case "incomplete":
+        return {
+          tone: "info",
+          title: a.state === "raining" ? "Regen, einde nog niet te zeggen." : "Droog tot minstens " + clock(a.knownUntil) + ".",
+          detail: "Daarna ontbreken radargegevens, dus geen verwachting.",
+        };
+      default:
+        return { tone: "info", title: "Geen neerslagadvies.", detail: "De radargegevens zijn nu niet compleet genoeg." };
+    }
+  }
+
   var NEWS_REASON = {
     default: "Het nieuws is nu niet beschikbaar. Er worden geen voorbeeldberichten getoond.",
     "not-refreshed": "Er is nog geen nieuws opgehaald.",
@@ -404,6 +452,8 @@
     SITUATION: SITUATION,
     provenance: PROVENANCE,
     unavailableReason: UNAVAILABLE_REASON,
+    radarReason: RADAR_REASON,
+    rain: rain,
     mobilityReason: MOBILITY_REASON,
     newsReason: NEWS_REASON,
     scenes: SCENES,
