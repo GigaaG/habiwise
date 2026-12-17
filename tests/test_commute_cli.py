@@ -37,6 +37,7 @@ def snapshot(tmp_path: Path) -> Path:
         document(
             record("Accident", point(*ROUTE[10], bearing=32)),  # on the route, same way
             record("Accident", point(*ROUTE[10], bearing=212)),  # other carriageway
+            record("Accident", point(*ROUTE[10])),  # direction unknown
             record(
                 "AbnormalTraffic",
                 line(ALONG),
@@ -117,11 +118,15 @@ def test_a_live_run_reports_the_estimate_and_candidate_events_privately(
         and "Preferred route (your waypoints): 15 min" in out
     )
     assert "Leaving in 30 min: 15 min" in out
-    assert "2 traffic event(s) on the route in your direction" in out  # accident + jam
+    assert "2 reported situation(s) on the route in your direction" in out
+    assert "1 more on the route with unknown direction" in out
+    assert "direction unknown (may not apply):" in out
+    assert "Advice: Leave now." in out
     assert (
         "1 on the opposite carriageway" in out and "1 not valid during the drive" in out
     )
     assert "queue 900 m" in out and "proof of the cause" in out
+    assert "Compared (leave, drive, arrive):" in out and "08:00" in out
     for private in (KEY, ORIGIN, DESTINATION, WAYPOINT, "apiKey", "52.0"):
         assert private not in out
 
@@ -167,3 +172,34 @@ def test_a_failed_estimate_exits_nonzero_and_names_only_the_status(
     assert run(args, opener=Opener(OSError("down"))) == 1
     out = capsys.readouterr().out
     assert "Fastest route: unavailable" in out and "HERE requests sent: 1" in out
+
+
+def test_arrive_by_is_validated_before_any_request_and_shown_in_the_advice(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    commute = str(commute_file(tmp_path, via=False))
+    opener = Opener()
+    assert (
+        run(["--commute", commute, "--live", "--arrive-by", "nine"], opener=opener) == 2
+    )
+    assert opener.urls == [] and "--arrive-by" in capsys.readouterr().err
+    on_time = ["--commute", commute, "--live", "--arrive-by", "08:20"]
+    assert run(on_time, opener=opener) == 0
+    out = capsys.readouterr().out
+    assert "Advice: Expect significant delays." not in out
+    assert "5 min before your latest arrival of 08:20" in out
+    late_args = ["--commute", commute, "--live", "--arrive-by", "08:10"]
+    assert run(late_args, opener=opener) == 0
+    late = capsys.readouterr().out
+    assert "Advice: Expect significant delays." in late
+    assert "5 min after your latest arrival of 08:10" in late
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("08:30", "2026-12-17T08:30"), ("07:30", "2026-12-18T07:30")],
+)
+def test_arrive_by_means_the_next_occurrence_of_that_time(
+    text: str, expected: str
+) -> None:
+    assert commute_cli.parse_arrive_by(text, NOW).isoformat().startswith(expected)
