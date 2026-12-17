@@ -195,11 +195,11 @@ def test_arrive_by_is_validated_before_any_request_and_shown_in_the_advice(
     assert "5 min after your latest arrival of 08:10" in late
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [("08:30", "2026-12-17T08:30"), ("07:30", "2026-12-18T07:30")],
-)
-def test_arrive_by_means_the_next_occurrence_of_that_time(
-    text: str, expected: str
-) -> None:
-    assert commute_cli.parse_arrive_by(text, NOW).isoformat().startswith(expected)
+def test_arrive_by_stays_on_today_so_a_missed_deadline_is_not_hidden() -> None:
+    assert (
+        commute_cli.parse_arrive_by("08:30", NOW)
+        .isoformat()
+        .startswith("2026-12-17T08:30")
+    )
+    past = commute_cli.parse_arrive_by("07:30", NOW)  # before NOW: already missed
+    assert past.isoformat().startswith("2026-12-17T07:30") and past < NOW

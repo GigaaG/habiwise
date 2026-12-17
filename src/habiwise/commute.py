@@ -85,6 +85,19 @@ def load_commute(path: Path) -> Commute:
 # -- neutral route estimates --
 
 
+def parse_arrive_by(text: str, now: datetime) -> datetime:
+    """A local HH:MM time on today's date (the date of `now`).
+
+    A time that has already passed stays in the past: the advisor then reports the
+    deadline as missed. It is never moved to tomorrow, which would hide the miss.
+    """
+    try:
+        hour, minute = (int(part) for part in text.split(":"))
+        return now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    except ValueError:
+        raise ValueError("--arrive-by must be a time such as 09:00.") from None
+
+
 @dataclass(frozen=True)
 class Route:
     """One route with its duration estimates in seconds (None when unavailable)."""
@@ -171,6 +184,7 @@ class RouteSituation:
     end: datetime | None  # None: open-ended
     updated: datetime | None
     queue_m: int | None
+    at: Point | None = None  # where it touches the route (latitude, longitude)
 
 
 @dataclass(frozen=True)
@@ -189,7 +203,7 @@ class EventsOnRoute:
 
 
 Relation = Literal["same", "unknown", "opposite", "other"]
-_Match = tuple[TrafficEvent, float, Relation]
+_Match = tuple[TrafficEvent, float, Relation, Point]
 _PRIORITY = ("same", "unknown", "opposite", "other")
 
 
@@ -214,20 +228,21 @@ def _event_heading(event: TrafficEvent, vertex: int) -> float | None:
 
 
 def _merge(matches: list[_Match]) -> RouteSituation:
-    events = [event for event, _, _ in matches]
+    events = [match[0] for match in matches]
     starts = [e.start for e in events if e.start is not None]
     updates = [e.updated for e in events if e.updated is not None]
     queues = [e.queue_m for e in events if e.queue_m is not None]
     return RouteSituation(
         situation=events[0].situation,
         kinds=tuple(sorted({e.kind for e in events})),
-        distance_m=min(distance for _, distance, _ in matches),
+        distance_m=min(match[1] for match in matches),
         start=min(starts) if starts else None,
         end=None
         if any(e.end is None for e in events)
         else max(e.end for e in events if e.end),
         updated=max(updates) if updates else None,
         queue_m=max(queues) if queues else None,
+        at=min(matches, key=lambda match: match[1])[3],
     )
 
 
@@ -272,7 +287,9 @@ def events_on_route(route: Route, events: Iterable[TrafficEvent]) -> EventsOnRou
                 if difference > OPPOSITE_DIRECTION_DEGREES
                 else "other"
             )
-        groups.setdefault(key, []).append((event, distance, relation))
+        groups.setdefault(key, []).append(
+            (event, distance, relation, event.vertices[vertex_number])
+        )
     confirmed: list[RouteSituation] = []
     unconfirmed: list[RouteSituation] = []
     opposite = other = 0

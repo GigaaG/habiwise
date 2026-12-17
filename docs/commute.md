@@ -42,7 +42,7 @@ Every missing value is shown as `unavailable`, never as zero.
 `habiwise.departure_advisor.advise` is deterministic and provider independent. It
 compares **estimated arrival times** (departure plus duration), because a shorter
 predicted drive after a later start is not an earlier arrival. `--arrive-by
-HH:MM` sets an optional latest arrival (local time, next occurrence).
+HH:MM` sets an optional latest arrival (local time, today; a time that has passed is reported as missed, never moved to tomorrow).
 
 | Recommendation | When |
 | --- | --- |

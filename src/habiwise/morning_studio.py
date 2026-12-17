@@ -3,12 +3,14 @@
 By default the snapshot is built offline: today's solar day is calculated
 locally and the weather comes from the previously stored snapshot. Only
 `--refresh` contacts a provider, with one bounded Open-Meteo forecast request
-at most every 15 minutes. The snapshot holds derived local times and model
+at most every 15 minutes, and `--refresh-commute` one bounded commute request set
+(HERE route estimates and one NDW download, at most every 10 minutes). The snapshot holds derived local times and model
 values only, never coordinates or an address.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -16,8 +18,11 @@ import sys
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
+from habiwise import commute_briefing, here_routing, local_credentials
 from habiwise._cli import SafeArgumentParser
+from habiwise.commute import Commute, load_commute
 from habiwise.energy_briefing import household_block
 from habiwise.home import Coordinates, HomeProfile
 from habiwise.open_meteo import WeatherProviderError, fetch_forecast
@@ -42,6 +47,7 @@ MIN_REFRESH_INTERVAL = timedelta(minutes=15)
 """At most one forecast request per interval, whatever the previous outcome."""
 
 type Fetch = Callable[[Coordinates], WeatherForecast]
+DEFAULT_LATER_MINUTES = (30, 60)
 
 
 class IncompatibleSnapshot(ValueError):
@@ -57,6 +63,9 @@ def build_snapshot(
     missing: str | None = None,
     energy: State | None = None,
     energy_missing: str = "no-cache",
+    commute: Mapping[str, object] | None = None,
+    commute_last_refresh: Mapping[str, object] | None = None,
+    commute_missing: str = "not-configured",
 ) -> dict[str, object]:
     """Describe the solar day, stored weather and cached prices at `now`."""
     profile = load_home_profile(config)
@@ -80,7 +89,51 @@ def build_snapshot(
     snapshot["household"] = household_block(
         energy, now, timezone, missing=energy_missing
     )
+    block = commute_briefing.evaluate(commute, now, missing=commute_missing)
+    if commute_last_refresh is not None:
+        block["lastRefresh"] = dict(commute_last_refresh)
+    snapshot["commute"] = block
     return snapshot
+
+
+def load_stored_commute(
+    path: Path,
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
+    """Read the stored commute block and its last request attempt, if any.
+
+    A damaged block raises `IncompatibleSnapshot`. Expiry is judged by the caller.
+    """
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, None
+    except (OSError, ValueError):
+        raise IncompatibleSnapshot from None
+    block = document.get("commute") if isinstance(document, dict) else None
+    if block is None:
+        return None, None
+    try:
+        if not isinstance(block, dict):
+            raise IncompatibleSnapshot
+        last = block.get("lastRefresh")
+        if last is not None:
+            if not isinstance(last, dict):
+                raise IncompatibleSnapshot
+            _next_refresh(last, commute_briefing.MIN_REFRESH_INTERVAL)
+        if block.get("provenance") not in ("real", "stale"):
+            return None, last
+        record = {
+            key: value
+            for key, value in block.items()
+            if key not in ("provenance", "freshMinutes", "staleMinutes", "lastRefresh")
+        }
+        for key in ("retrievedAt", "journey", "advice"):
+            if key not in record:
+                raise IncompatibleSnapshot
+        datetime.fromisoformat(record["retrievedAt"])
+        return record, last
+    except (ValueError, KeyError, TypeError):
+        raise IncompatibleSnapshot from None
 
 
 def load_stored(
@@ -144,6 +197,8 @@ def main(
     now: datetime | None = None,
     clock: Callable[[], datetime] | None = None,
     fetch: Fetch = fetch_forecast,
+    opener: Callable[..., object] | None = None,
+    ndw_opener: Callable[..., object] | None = None,
 ) -> int:
     parser = SafeArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path, help="Local household TOML configuration")
@@ -171,13 +226,50 @@ def main(
         help="Zonneplan cache to read, never refresh (default: as python -m "
         "habiwise.zonneplan)",
     )
+    parser.add_argument(
+        "--commute",
+        type=Path,
+        default=None,
+        help="Private commute TOML file (see docs/commute.md); needed by "
+        "--refresh-commute",
+    )
+    parser.add_argument(
+        "--refresh-commute",
+        action="store_true",
+        help="Request the commute once: HERE route estimates (at most four) and "
+        "one NDW download, at most every 10 minutes",
+    )
+    parser.add_argument(
+        "--later",
+        nargs="*",
+        type=int,
+        default=list(DEFAULT_LATER_MINUTES),
+        metavar="MINUTES",
+        help="with --refresh-commute: also estimate leaving this many minutes "
+        "from now (default: 30 60)",
+    )
+    parser.add_argument(
+        "--arrive-by",
+        metavar="HH:MM",
+        help="with --refresh-commute: latest desired arrival today, local time",
+    )
+    parser.add_argument(
+        "--credentials", type=Path, help="credential file (default .local.env)"
+    )
     args = parser.parse_args(argv)
+    if args.refresh_commute and args.commute is None:
+        print("--refresh-commute needs --commute FILE.", file=sys.stderr)
+        return 2
     if clock is None:
         clock = (lambda: now) if now else (lambda: datetime.now(UTC))
     started = clock()
     try:
         profile = load_home_profile(args.config)
         record, last_refresh = load_stored(args.output_dir / SNAPSHOT_NAME, started)
+        commute_record, commute_last = load_stored_commute(
+            args.output_dir / SNAPSHOT_NAME
+        )
+        commute = load_commute(args.commute) if args.commute else None
     except (ConfigurationError, ValueError) as error:
         if isinstance(error, IncompatibleSnapshot):
             print(
@@ -234,6 +326,16 @@ def main(
                 last_refresh["result"] = "provider-error"
                 status = 1
 
+    commute_missing = "not-refreshed" if commute else "not-configured"
+    if args.refresh_commute and commute is not None:
+        outcome = _refresh_commute(
+            args, commute, started, commute_last, opener, ndw_opener
+        )
+        if outcome is None:
+            return 2
+        commute_record, commute_last, commute_status = outcome
+        status = max(status, commute_status)
+
     energy, energy_missing = _energy(args.zonneplan_cache or state_file_path())
     # Evaluate after any request: the provider stamps its retrieval afterwards.
     snapshot = build_snapshot(
@@ -244,6 +346,9 @@ def main(
         missing=missing,
         energy=energy,
         energy_missing=energy_missing,
+        commute=commute_record,
+        commute_last_refresh=commute_last,
+        commute_missing=commute_missing,
     )
     try:
         write_snapshot(args.output_dir, snapshot)
@@ -254,13 +359,81 @@ def main(
         return 1
     weather = snapshot["weather"]
     household = snapshot["household"]
+    commute_block = snapshot["commute"]
     assert isinstance(weather, dict) and isinstance(household, dict)
+    assert isinstance(commute_block, dict)
     print(
         "Morning Studio snapshot written "
-        f"(weather: {weather['provenance']}, prices: {household['provenance']})."
+        f"(weather: {weather['provenance']}, prices: {household['provenance']}, "
+        f"commute: {commute_block['provenance']})."
     )
     print("Reload the studio to use it.")
     return status
+
+
+def _refresh_commute(
+    args: argparse.Namespace,
+    commute: Commute,
+    started: datetime,
+    last: dict[str, object] | None,
+    opener: Callable[..., object] | None,
+    ndw_opener: Callable[..., object] | None,
+) -> tuple[dict[str, object] | None, dict[str, object] | None, int] | None:
+    """One bounded request set; None when the run must stop with a usage error."""
+    later = sorted(set(args.later))
+    needed = here_routing.request_count(commute, later)
+    if needed > here_routing.MAX_REQUESTS or any(
+        not 0 < m <= here_routing.MAX_LATER_MINUTES for m in later
+    ):
+        print(
+            f"At most {here_routing.MAX_REQUESTS} HERE requests per run, each later "
+            f"departure 1 to {here_routing.MAX_LATER_MINUTES} minutes ahead; this "
+            f"needs {needed}.",
+            file=sys.stderr,
+        )
+        return None
+    timezone = ZoneInfo(commute.timezone)
+    allowed_at = _next_refresh(last, commute_briefing.MIN_REFRESH_INTERVAL)
+    stored, _ = load_stored_commute(args.output_dir / SNAPSHOT_NAME)
+    if allowed_at is not None and started < allowed_at:
+        print(
+            "The commute was requested less than 10 minutes ago; using the stored "
+            f"estimate. Next request allowed after {_local(allowed_at, timezone)}."
+        )
+        return stored, last, 0
+    try:
+        key = here_routing.load_api_key(args.credentials)
+    except local_credentials.CredentialFileError as error:
+        print(error, file=sys.stderr)
+        return None
+    if not key:
+        print(
+            "Set HABIWISE_HERE_API_KEY in the environment or the credential file.",
+            file=sys.stderr,
+        )
+        return None
+    attempt: dict[str, object] = {"attemptedAt": _local(started, timezone)}
+    try:
+        collected = commute_briefing.refresh(
+            commute,
+            key,
+            later_minutes=later,
+            arrive_by=args.arrive_by,
+            now=started,
+            opener=opener,
+            ndw_opener=ndw_opener,
+        )
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return None
+    for problem in collected.problems:
+        print(f"Commute: {problem}.", file=sys.stderr)
+    if collected.block is None:
+        attempt["result"] = "provider-error"
+        print("The previous commute estimate was kept.", file=sys.stderr)
+        return stored, attempt, 1
+    attempt["result"] = "stored" if not collected.problems else "partial"
+    return collected.block, attempt, 1 if collected.problems else 0
 
 
 def _energy(path: Path) -> tuple[State | None, str]:
@@ -315,7 +488,10 @@ def _missing_weather(profile: HomeProfile | None) -> str:
     return "not-refreshed"
 
 
-def _next_refresh(last_refresh: Mapping[str, object] | None) -> datetime | None:
+def _next_refresh(
+    last_refresh: Mapping[str, object] | None,
+    interval: timedelta = MIN_REFRESH_INTERVAL,
+) -> datetime | None:
     attempted = last_refresh.get("attemptedAt") if last_refresh else None
     if attempted is None:
         return None
@@ -324,7 +500,7 @@ def _next_refresh(last_refresh: Mapping[str, object] | None) -> datetime | None:
     instant = datetime.fromisoformat(attempted)
     if instant.utcoffset() is None:
         raise ValueError("attemptedAt needs an offset")
-    return instant + MIN_REFRESH_INTERVAL
+    return instant + interval
 
 
 def _local(instant: datetime, timezone: tzinfo) -> str:

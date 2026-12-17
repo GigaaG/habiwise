@@ -14,7 +14,7 @@ coordinates, names, key or provider messages.
 import argparse
 import sys
 from collections.abc import Callable, Sequence
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -26,6 +26,7 @@ from habiwise.commute import (
     describe_events,
     events_on_route,
     load_commute,
+    parse_arrive_by,
 )
 from habiwise.departure_advisor import advise, describe_advice
 from habiwise.ndw_situations import (
@@ -33,16 +34,6 @@ from habiwise.ndw_situations import (
     fetch_situations,
     parse_situations,
 )
-
-
-def parse_arrive_by(text: str, now: datetime) -> datetime:
-    """The next occurrence of a local HH:MM time at or after `now`."""
-    try:
-        hour, minute = (int(part) for part in text.split(":"))
-        moment = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    except ValueError:
-        raise ValueError("--arrive-by must be a time such as 09:00.") from None
-    return moment if moment >= now else moment + timedelta(days=1)
 
 
 def main(

@@ -114,30 +114,62 @@ def _kinds(items: Iterable[RouteSituation]) -> Counter[str]:
     return Counter(kind for item in items for kind in item.kinds)
 
 
-def _cause_lines(route: Route, events: EventsOnRoute | None) -> tuple[str, ...]:
+@dataclass(frozen=True)
+class Cause:
+    """What is known about why the route is slower. Never a proven cause.
+
+    `status`: `none` (no meaningful delay to explain), `events_unavailable`,
+    `possible` (reported situations that could slow traffic), or `unknown`.
+    """
+
+    status: Literal["none", "events_unavailable", "possible", "unknown"]
+    reported: tuple[tuple[str, int], ...] = ()  # kind and count, your direction
+    possible: tuple[tuple[str, int], ...] = ()
+    unconfirmed: int = 0  # unknown-direction situations, never counted as causes
+
+
+def cause_of(route: Route, events: EventsOnRoute | None) -> Cause:
     delay, _ = _delay(route)
     if delay is None or delay < MIN_ARRIVAL_SAVING_SECONDS:
-        return ()  # nothing to explain
+        return Cause("none")
     if events is None:
+        return Cause("events_unavailable")
+    reported = _kinds(events.confirmed)
+    possible = Counter({k: n for k, n in reported.items() if k in _POSSIBLE_CAUSES})
+    return Cause(
+        "possible" if possible else "unknown",
+        tuple(sorted(reported.items())),
+        tuple(sorted(possible.items())),
+        len(events.unconfirmed),
+    )
+
+
+def _cause_lines(route: Route, events: EventsOnRoute | None) -> tuple[str, ...]:
+    cause = cause_of(route, events)
+    if cause.status == "none":
+        return ()  # nothing to explain
+    if cause.status == "events_unavailable":
         return (
             "Traffic events are unavailable, so the cause of the delay is unknown.",
         )
     lines: list[str] = []
-    reported = _kinds(events.confirmed)
-    if reported:
-        lines.append(f"Reported on your route in your direction: {_plural(reported)}.")
-    possible = Counter({k: n for k, n in reported.items() if k in _POSSIBLE_CAUSES})
-    if possible:
+    if cause.reported:
         lines.append(
-            f"Possible cause (reported nearby, not proven): {_plural(possible)}."
+            "Reported on your route in your direction: "
+            f"{_plural(Counter(dict(cause.reported)))}."
+        )
+    if cause.possible:
+        lines.append(
+            "Possible cause (reported nearby, not proven): "
+            f"{_plural(Counter(dict(cause.possible)))}."
         )
     else:
         lines.append(
             "No reported event on your route explains the delay: cause unknown."
         )
-    if events.unconfirmed:
+    if cause.unconfirmed:
         lines.append(
-            f"{len(events.unconfirmed)} more situation(s) on the route have an unknown "
+            f"{cause.unconfirmed} more situation(s) on the route have an unknown "
             "direction and are not counted as causes."
         )
     return tuple(lines)
@@ -178,7 +210,7 @@ def advise(
         for r in others
     ]
     later = [
-        Option(f"Same route, leaving in {item.minutes_ahead} min", item.route)
+        Option(_later_label(item.minutes_ahead, item.route, base), item.route)
         for item in estimate.later
         if item.route is not None
     ]
@@ -272,6 +304,13 @@ def advise(
     return Advice(
         action, chosen, options, tuple(reasons), _cause_lines(base, events), late
     )
+
+
+def _later_label(minutes: int, route: Route, base: Route) -> str:
+    """A later departure is routed afresh, so say so when its roads differ."""
+    if route.road_numbers == base.road_numbers and route.length_m == base.length_m:
+        return f"Same roads, leaving in {minutes} min"
+    return f"Leaving in {minutes} min (route may differ)"
 
 
 def _seconds(value: int) -> timedelta:
