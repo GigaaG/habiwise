@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- Refine news relevance and presentation (Task 029): articles older than 24 hours
+  (`national` scope) or 48 hours (other scopes) are left out by default, overridable
+  per source with `max_age_hours`, and a source is never padded with old articles.
+  Sources can opt in to photographs with `photos = true` (and an optional
+  `photo_credit`): at most ten photograph requests per refresh, each photograph
+  fetched once and kept as a local file next to the snapshot, so the studio still
+  renders offline. The featured article is then photo-led with a dark translucent
+  panel for headline, publisher and age; without a photograph the typography-led
+  card remains. Photographs stay off by default pending publisher permission
+  (issue #87).
+- Bring real news into Morning Studio (Task 029): a provider-neutral news model
+  (`habiwise.news`), an RSS 2.0 adapter (`habiwise.rss_news`), local source
+  configuration (`news.local.toml`, see `news.example.toml`) and a `news` block in
+  the studio snapshot. `python -m habiwise.morning_studio ... --news FILE
+  --refresh-news` makes at most one request per enabled feed and none for a feed
+  asked less than 30 minutes ago, failed attempts included, with conditional
+  requests, no redirects, no retries and a size cap. The last result is kept when
+  a request fails and labelled real (60 minutes), stale (12 hours) or dropped, per
+  source. Selection is deterministic: recent, duplicate-free, sources take turns
+  in priority order. The **Nieuws** scene keeps the lead-and-list carousel with a
+  typography-led lead, optional local logo, status chip and a real link to the
+  publisher's page; a configured news file never falls back to fictional news.
+  Headlines, times, publisher names and links are used under the publishers'
+  RSS terms; introductions, photographs and logos stay optional pending
+  permission (issue #87); the feeds' descriptions often hold the complete article
+  and are never stored in full. The maintainer's live smoke test with NOS and
+  NH Nieuws succeeded. `scripts/news_discovery.py` gives a bounded look at
+  feeds. Verified feed findings and usage conditions:
+  [News feeds](docs/integrations/news-rss.md). No database, scheduler or new
+  dependency; no Noordhollands Dagblad.
 - Add a read-only commute estimate (Tasks 028B and 028C, still in review):
   `python -m habiwise.commute_cli` combines HERE Routing API v8 estimates
   (current, typical and free-flow duration, alternatives, your preferred route

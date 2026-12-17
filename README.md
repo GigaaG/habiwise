@@ -31,8 +31,14 @@ privacy-focused home intelligence.
   Zonneplan electricity prices with clothing, umbrella, frost, dishwasher and
   washing-machine advice, each marked fresh, stale or unavailable. Travel time
   comes from your commute when configured (otherwise it stays a labelled
-  demonstration) and news remains simulated, and seven demonstration scenarios run on fictional data.
-  [Morning Studio](docs/morning-studio.md)
+  demonstration). The **Nieuws** scene shows real headlines from the RSS feeds
+  you configure (national and regional, for example NOS and NH Nieuws), with
+  links to the publisher's page, and says so honestly when sources are stale or
+  unavailable; without a news file it stays labelled fictional. Seven
+  demonstration scenarios run on fictional data. News is early: photographs are off
+  unless you enable them per source, no logos are shipped, and articles older
+  than 24 hours (national) or 48 hours (regional) are left out.
+  [Morning Studio](docs/morning-studio.md), [News feeds](docs/integrations/news-rss.md)
 - **Commute Intelligence (early, command line):** How long your drive takes now
   versus typical and free-flow, your preferred route next to the fastest, a
   later departure, and the NDW traffic events on your route in your direction.

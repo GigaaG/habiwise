@@ -353,6 +353,13 @@
     "clock-before-cache": "De klok staat vóór het tijdstip van de opgeslagen prijzen.",
   };
 
+  var NEWS_REASON = {
+    default: "Het nieuws is nu niet beschikbaar. Er worden geen voorbeeldberichten getoond.",
+    "not-refreshed": "Er is nog geen nieuws opgehaald.",
+    "no-recent-articles": "Er zijn geen recente berichten.",
+    expired: "Het laatst opgehaalde nieuws is te oud om te tonen.",
+  };
+
   var MOBILITY_REASON = {
     "not-configured": "Er is geen woon-werkroute ingesteld. Zie docs/commute.md.",
     "not-refreshed": "Nog geen reistijd opgehaald. Maak een momentopname met --commute en --refresh-commute.",
@@ -382,6 +389,7 @@
     duration: duration,
     signedMinutes: signedMinutes,
     cap: cap,
+    list: list,
     greeting: greeting,
     headline: headline,
     advice: advice,
@@ -397,6 +405,7 @@
     provenance: PROVENANCE,
     unavailableReason: UNAVAILABLE_REASON,
     mobilityReason: MOBILITY_REASON,
+    newsReason: NEWS_REASON,
     scenes: SCENES,
     driver: DRIVER,
   };
