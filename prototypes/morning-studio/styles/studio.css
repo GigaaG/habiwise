@@ -120,7 +120,7 @@ button:focus { outline: none; }
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   background: linear-gradient(115deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 45%);
 }
-.pill[data-focus].is-focused, .tabbar .tab.is-focused, .controls .ctl.is-focused, .options .option.is-focused {
+.pill[data-focus].is-focused, .controls .ctl.is-focused, .options .option.is-focused {
   background: #fff; color: var(--label-on-focus);
   transform: scale(var(--focus-scale));
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
@@ -139,11 +139,14 @@ button:focus { outline: none; }
   position: relative; height: 72px; padding: 0 34px; border-radius: var(--radius-control);
   font: var(--callout); color: var(--label-secondary); white-space: nowrap;
 }
-.tab.is-current { color: var(--label-primary); background: rgba(255, 255, 255, 0.16); }
+/* The white capsule always marks the scene on screen; focus is an outline. */
+.tab.is-current { color: var(--label-on-focus); background: #fff; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3); }
+.tab.is-focused { color: var(--label-primary); outline: 3px solid rgba(255, 255, 255, 0.9); outline-offset: 3px; }
+.tab.is-current.is-focused { color: var(--label-on-focus); }
 .tab .progress { position: absolute; left: 34px; right: 34px; bottom: 10px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); overflow: hidden; opacity: 0; }
 .tab.is-current .progress { opacity: 1; }
 .tab .progress i { display: block; height: 100%; width: 0; background: currentColor; border-radius: 2px; }
-.tab.is-focused .progress { background: rgba(0, 0, 0, 0.15); }
+.tab.is-current .progress { background: rgba(0, 0, 0, 0.15); }
 .controls { margin-left: auto; display: flex; gap: 6px; padding: 8px; border-radius: var(--radius-control); }
 .ctl { height: 72px; min-width: 72px; padding: 0 22px; border-radius: var(--radius-control); display: inline-flex; align-items: center; justify-content: center; gap: 14px; font: var(--caption-1); color: var(--label-primary); }
 .ctl .sym { font-size: 34px; }
@@ -430,9 +433,7 @@ button:focus { outline: none; }
 .volume .level i { width: 14px; border-radius: 4px; background: rgba(255, 255, 255, 0.2); }
 .volume .level i.on { background: #fff; }
 .ramp-switch { margin-left: auto; display: inline-flex; align-items: center; gap: 14px; white-space: nowrap; }
-.ramp { display: flex; align-items: center; gap: 24px; margin-top: 16px; color: var(--label-secondary); }
-.ramp .secondary { white-space: nowrap; font: var(--caption-1); }
-.ramp svg { flex: 1; min-width: 0; height: 56px; }
+.ramp-note { margin: 14px 0 0; text-align: right; font: var(--caption-1); color: var(--label-secondary); }
 /* The switch stays visible on the white focus background as well. */
 .toggle { width: 60px; height: 34px; border-radius: 999px; background: rgba(255, 255, 255, 0.24); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35); position: relative; flex: none; }
 .toggle::after { content: ""; position: absolute; top: 4px; left: 4px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); transition: transform 200ms var(--ease-out); }

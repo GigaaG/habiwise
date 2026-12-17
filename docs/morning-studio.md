@@ -99,6 +99,11 @@ moving focus never activates anything.
 | S | (demo only) | Choose a demonstration scenario. |
 | F | (not needed on tvOS) | Toggle fullscreen. |
 
+The white capsule in the tab bar always marks the scene on screen, also during
+automatic rotation, and carries the rotation progress. Keyboard or remote focus
+is a separate white outline. Moving focus along the tab bar never changes the
+scene; Enter selects it.
+
 Scenes rotate every 18 seconds. Inside a scene, two things rotate more
 slowly: the morning advice cards and the news lead story. Rotation waits while
 focus is inside a scene or a sheet is open, so content never disappears under
@@ -121,9 +126,9 @@ their wording does (*verwacht*, *mogelijk*).
 | Nieuws | One rotating lead story with an illustration, headline, short summary and source, followed by the next stories. On each turn the list moves up while the lead slides out to the left, and the top story becomes the new lead. Each opens with a QR concept for reading on a phone. | When stories exist |
 
 Morning audio is a concept sheet behind the music control: three playlists,
-play and pause, volume steps and a switch for a gradual volume increase next
-to them. When the switch is on, the increase is drawn below across the sheet.
-It plays nothing.
+play and pause, volume steps and a *Langzaam opbouwen* switch next to them.
+When the switch is on, one line explains the increase (*Van 10% naar 32% in 15
+minuten*); when it is off, only the switch remains. It plays nothing.
 
 Traffic events read as one plain sentence each: *Ongeval op de A9*,
 *Werk aan de weg op de N242*, *Normale spits op de A5*. A suspected cause is
@@ -419,7 +424,7 @@ All screenshots use simulated demonstration scenarios.
 | --- | --- |
 | ![Morning scene on a grey working day with clothing and departure advice.](assets/morning-studio/morning-workday.jpg) | ![Weather scene in heavy rain with hourly strip, two-hour precipitation timeline and radar placeholder.](assets/morning-studio/weather-rain.jpg) |
 | ![Mobility scene with a confirmed A9 incident on a simplified map with road shields, two alternative routes and advice to work from home first.](assets/morning-studio/mobility-traffic.jpg) | ![Household scene on waste collection day with waste, washing machine and dishwasher actions above a tariff chart.](assets/morning-studio/household-waste.jpg) |
-| ![News scene with a rotating fictional lead story, its illustration, summary and source, and the next stories.](assets/morning-studio/news.jpg) | ![Morning audio concept sheet with playlists, volume and gradual volume increase.](assets/morning-studio/audio.jpg) |
+| ![News scene with a rotating fictional lead story, its illustration, summary and source, and the next stories.](assets/morning-studio/news.jpg) | ![Morning audio concept sheet with playlists, volume and the gradual volume increase switch with its one-line explanation.](assets/morning-studio/audio.jpg) |
 
 ## Limitations
 

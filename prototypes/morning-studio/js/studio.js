@@ -853,13 +853,10 @@
         return '<i class="' + (i < Math.round(au.volume / 10) ? "on" : "") + '" style="height:' + (30 + i * 7) + '%"></i>';
       }).join("");
       var r = au.ramp;
-      // The switch sits with the volume controls; only the chart and its
-      // details depend on it.
-      var curve = "M6 " + (64 - r.fromVolume * 0.6) + " C 360 " + (64 - r.fromVolume * 0.6) + ", 640 " + (64 - r.toVolume * 0.6) + ", 994 " + (64 - r.toVolume * 0.6);
-      var rampChart = r.enabled
-        ? '<div class="ramp"><svg viewBox="0 0 1000 70" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 64 H994" stroke-opacity=".25"/>' +
-          '<path d="' + curve + ' V64 H6 Z" fill="#30d158" fill-opacity=".14" stroke="none"/><path d="' + curve + '" stroke="#30d158"/></svg>' +
-          '<span class="secondary">' + r.fromVolume + "% naar " + r.toVolume + "% in " + r.minutes + " min</span></div>"
+      // The switch sits with the volume controls; only the explanation
+      // depends on it.
+      var rampNote = r.enabled
+        ? '<p class="ramp-note">Van ' + r.fromVolume + "% naar " + r.toVolume + "% in " + r.minutes + " minuten</p>"
         : "";
       return '<div class="sheet audio-sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon("music") + "Ochtendmuziek</div>" +
         '<h2>Rustig wakker worden</h2><div class="playlists">' + lists + "</div>" +
@@ -869,7 +866,7 @@
         '<span class="secondary">' + au.volume + "%</span></div>" +
         '<button type="button" tabindex="-1" class="pill ramp-switch" role="switch" aria-checked="' + r.enabled + '" data-focus data-focus-id="au-ramp" data-action="audio-ramp">' +
         '<span class="toggle' + (r.enabled ? " on" : "") + '"></span>Langzaam opbouwen</button></div>' +
-        rampChart +
+        rampNote +
         '<p class="concept-note">' + icon("info") + "Concept: er wordt geen muziek afgespeeld en er wordt geen apparaat bediend.</p>" +
         '<div class="actions">' + closeButton("Klaar") + "</div></div>";
     }

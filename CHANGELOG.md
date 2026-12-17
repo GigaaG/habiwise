@@ -24,7 +24,9 @@
   labels and the *nu* marker on one time axis (fixing a misplaced marker and
   showing missing intervals as gaps) without the *eten* marker, the travel
   summary wraps inside its panel, the news list moves up as the lead slides
-  out, and the audio ramp switch sits next to the volume with its chart below.
+  out, and the audio ramp switch sits next to the volume with a one-line
+  explanation when on. The tab bar's white capsule always marks the scene on
+  screen; keyboard focus is a separate outline.
   No new dependency.
   [Morning Studio](docs/morning-studio.md#actual-household-mode)
 
