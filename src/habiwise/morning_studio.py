@@ -4,8 +4,10 @@ By default the snapshot is built offline: today's solar day is calculated
 locally and the weather comes from the previously stored snapshot. Only
 `--refresh` contacts a provider, with one bounded Open-Meteo forecast request
 at most every 15 minutes, and `--refresh-commute` one bounded commute request set
-(HERE route estimates and one NDW download, at most every 10 minutes). The snapshot holds derived local times and model
-values only, never coordinates or an address.
+(HERE route estimates and one NDW download, at most every 10 minutes) and
+`--refresh-news` one request per enabled news feed (at most every 30 minutes
+each). The snapshot holds derived local times and model values only, never
+coordinates or an address.
 """
 
 from __future__ import annotations
@@ -15,16 +17,17 @@ import hashlib
 import json
 import os
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from habiwise import commute_briefing, here_routing, local_credentials
+from habiwise import commute_briefing, here_routing, local_credentials, news_briefing
 from habiwise._cli import SafeArgumentParser
 from habiwise.commute import Commute, load_commute
 from habiwise.energy_briefing import household_block
 from habiwise.home import Coordinates, HomeProfile
+from habiwise.news import load_sources
 from habiwise.open_meteo import WeatherProviderError, fetch_forecast
 from habiwise.solar_geometry import SolarGeometry
 from habiwise.startup import ConfigurationError, load_home_profile
@@ -66,6 +69,8 @@ def build_snapshot(
     commute: Mapping[str, object] | None = None,
     commute_last_refresh: Mapping[str, object] | None = None,
     commute_missing: str = "not-configured",
+    news: Sequence[Mapping[str, object]] = (),
+    news_missing: str = "not-configured",
 ) -> dict[str, object]:
     """Describe the solar day, stored weather and cached prices at `now`."""
     profile = load_home_profile(config)
@@ -93,7 +98,28 @@ def build_snapshot(
     if commute_last_refresh is not None:
         block["lastRefresh"] = dict(commute_last_refresh)
     snapshot["commute"] = block
+    news_block = news_briefing.build(news, now, missing=news_missing)
+    if news:
+        news_block["stored"] = list(news)
+    snapshot["news"] = news_block
     return snapshot
+
+
+def load_stored_news(path: Path) -> list[dict[str, object]]:
+    """Read the stored per-source news records, if any; damage raises `IncompatibleSnapshot`."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError):
+        raise IncompatibleSnapshot from None
+    block = document.get("news") if isinstance(document, dict) else None
+    if block is None:
+        return []
+    try:
+        return news_briefing.stored_records(block)
+    except (ValueError, KeyError, TypeError):
+        raise IncompatibleSnapshot from None
 
 
 def load_stored_commute(
@@ -199,6 +225,7 @@ def main(
     fetch: Fetch = fetch_forecast,
     opener: Callable[..., object] | None = None,
     ndw_opener: Callable[..., object] | None = None,
+    news_opener: Callable[..., object] | None = None,
 ) -> int:
     parser = SafeArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path, help="Local household TOML configuration")
@@ -254,9 +281,24 @@ def main(
         help="with --refresh-commute: latest desired arrival today, local time",
     )
     parser.add_argument(
+        "--news",
+        type=Path,
+        default=None,
+        help="Private news sources TOML file (see docs/news.md); needed by "
+        "--refresh-news",
+    )
+    parser.add_argument(
+        "--refresh-news",
+        action="store_true",
+        help="Request each enabled news feed once, at most every 30 minutes per feed",
+    )
+    parser.add_argument(
         "--credentials", type=Path, help="credential file (default .local.env)"
     )
     args = parser.parse_args(argv)
+    if args.refresh_news and args.news is None:
+        print("--refresh-news needs --news FILE.", file=sys.stderr)
+        return 2
     if args.refresh_commute and args.commute is None:
         print("--refresh-commute needs --commute FILE.", file=sys.stderr)
         return 2
@@ -270,6 +312,8 @@ def main(
             args.output_dir / SNAPSHOT_NAME
         )
         commute = load_commute(args.commute) if args.commute else None
+        news_records = load_stored_news(args.output_dir / SNAPSHOT_NAME)
+        news_sources = load_sources(args.news) if args.news else None
     except (ConfigurationError, ValueError) as error:
         if isinstance(error, IncompatibleSnapshot):
             print(
@@ -336,6 +380,28 @@ def main(
         commute_record, commute_last, commute_status = outcome
         status = max(status, commute_status)
 
+    news_missing = "not-configured"
+    if news_sources is not None:
+        news_missing = "not-refreshed"
+        if args.refresh_news:
+            refreshed = news_briefing.refresh(
+                news_sources, news_records, started, opener=news_opener
+            )
+            news_records = refreshed.records
+            for problem in refreshed.problems:
+                print(f"News: {problem}.", file=sys.stderr)
+            if refreshed.skipped:
+                print(
+                    f"News: {refreshed.skipped} source(s) were requested less than "
+                    "30 minutes ago; using the stored result."
+                )
+            if refreshed.problems:
+                status = 1
+        else:
+            news_records = news_briefing.reconcile(news_sources, news_records)
+    elif news_records:
+        news_missing = "not-refreshed"
+
     energy, energy_missing = _energy(args.zonneplan_cache or state_file_path())
     # Evaluate after any request: the provider stamps its retrieval afterwards.
     snapshot = build_snapshot(
@@ -349,6 +415,8 @@ def main(
         commute=commute_record,
         commute_last_refresh=commute_last,
         commute_missing=commute_missing,
+        news=news_records,
+        news_missing=news_missing,
     )
     try:
         write_snapshot(args.output_dir, snapshot)
@@ -360,12 +428,13 @@ def main(
     weather = snapshot["weather"]
     household = snapshot["household"]
     commute_block = snapshot["commute"]
+    news_block = snapshot["news"]
     assert isinstance(weather, dict) and isinstance(household, dict)
-    assert isinstance(commute_block, dict)
+    assert isinstance(commute_block, dict) and isinstance(news_block, dict)
     print(
         "Morning Studio snapshot written "
         f"(weather: {weather['provenance']}, prices: {household['provenance']}, "
-        f"commute: {commute_block['provenance']})."
+        f"commute: {commute_block['provenance']}, news: {news_block['provenance']})."
     )
     print("Reload the studio to use it.")
     return status
