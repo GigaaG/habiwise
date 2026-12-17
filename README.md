@@ -32,6 +32,13 @@ privacy-focused home intelligence.
   washing-machine advice, each marked fresh, stale or unavailable. Traffic and
   news remain simulated, and seven demonstration scenarios run on fictional data.
   [Morning Studio](docs/morning-studio.md)
+- **Commute Intelligence (early, command line):** How long your drive takes now
+  versus typical and free-flow, your preferred route next to the fastest, a
+  later departure, and the NDW traffic events on your route in your direction.
+  Read-only, on demand, at most four HERE requests per run. The HERE request
+  shape was verified live by the maintainer; the combined command is verified
+  against fictional responses only and is not in Morning Studio yet.
+  [Commute guide](docs/commute.md)
 - **Capability Discovery:** Explore temperature, relative humidity and sensor
   availability with a fictional household simulator. No physical devices
   or accounts required. [Simulator guide](docs/integrations/simulator.md)

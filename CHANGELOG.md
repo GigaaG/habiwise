@@ -2,14 +2,20 @@
 
 ## Unreleased
 
-- Add a HERE Routing API v8 commute discovery (Task 028B):
-  `scripts/here_routing_discovery.py` and
-  [docs/integrations/here-routing.md](docs/integrations/here-routing.md). The
-  script sends at most four requests per explicit `--live` run, never retries,
-  reads the key `HABIWISE_HERE_API_KEY` from the private credential file and keeps
-  keys and coordinates out of its output. Exploratory only: no adapter,
-  scheduler or Morning Studio change, no new dependency, no live request in
-  tests. Smoke-test results are still to be recorded.
+- Add a read-only commute estimate (Tasks 028B and 028C, still in review):
+  `python -m habiwise.commute_cli` combines HERE Routing API v8 estimates
+  (current, typical and free-flow duration, alternatives, your preferred route
+  through `via` waypoints, optional later departures) with NDW traffic events
+  that are valid, on the route and in your direction. Provider data is
+  translated into a neutral model (`habiwise.commute`) by the adapters
+  `habiwise.here_routing` and `habiwise.ndw_situations`. At most four HERE
+  requests per explicit `--live` run, no retries, a stop at the first failure,
+  missing values shown as unavailable, nothing from HERE stored, no coordinates
+  or provider text in the output. New private setting `HABIWISE_HERE_API_KEY`.
+  The discovery script `scripts/here_routing_discovery.py` and its
+  [report](docs/integrations/here-routing.md) record the maintainer's live
+  smoke test. No scheduler, database, new dependency, EV routing or Morning
+  Studio change. [Commute guide](docs/commute.md)
 - Add an NDW traffic data discovery report (Task 028A):
   [docs/integrations/ndw-traffic.md](docs/integrations/ndw-traffic.md) and the
   offline analysis script `scripts/ndw_discovery.py`. Exploratory only: no

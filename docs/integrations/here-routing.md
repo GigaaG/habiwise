@@ -7,10 +7,9 @@ exists for the maintainer's local smoke test. It complements the
 [NDW report](ndw-traffic.md): NDW explains *why* a road is disrupted, HERE
 estimates *how long* the drive takes.
 
-Legend: **[D]** documented by HERE (linked), **[V]** verified by the smoke test,
-**[?]** open. At the time of writing nothing is **[V]**: no live HERE request
-was made during development, in CI or in this report. Fill in the
-[smoke test results](#smoke-test-results) after running the script.
+Legend: **[D]** documented by HERE (linked), **[V]** verified by the maintainer's
+smoke test (see [results](#smoke-test-results)), **[?]** open. Items in the
+capability tables below are documented unless the results table verifies them.
 
 ## What the script does
 
@@ -138,7 +137,7 @@ relied on.
 - **Caching [?]**: the HERE Platform Terms are said to forbid caching beyond
   what HTTP cache headers allow and to cap storage at 30 days (24 hours for
   Japan). The script records `Cache-Control` and similar headers of each
-  response, so the smoke test shows what HERE allows. Read the current
+  response; the smoke test reported none, which grants no caching right. Read the current
   [Platform Terms](https://www.here.com/terms/here-platform-terms) before
   storing any HERE result.
 - **Fair use**: no polling rate is published in the pages read. Habiwise should
@@ -186,13 +185,13 @@ shareable summary only). All four requests returned HTTP 200.
 | Transaction counting and allowance | **[?]** Not verified. HERE documents delayed usage reporting, and the exact subscription allowance is unknown. |
 | Road numbers and directions in spans, `via` corridor versus the preferred route | Not reported in the shareable summary **[?]**. |
 
-## Recommendation
+## Outcome
 
-Decide after the smoke test. Provisionally **[A]**, the smallest useful next
-step (Task 028C) is a read-only, on-demand commute estimate: one route request
-for "leave now" and two later departures inside a commute window, shown as
-"about N minutes, M more than usual", with NDW events on the route explaining
-the delay. Keep waypoints (not alternatives) as the way to pin the preferred
-corridor if request 4 reproduces it, skip the HERE Traffic API unless it adds
-incidents NDW lacks, and store no HERE result beyond what the cache headers and
-terms allow.
+Task 028C implemented the smallest useful step from this discovery: a
+read-only, on-demand [commute estimate](../commute.md) with one request for the
+fastest route (and two alternatives), one for the preferred route through
+`via` waypoints, and one per later departure, with NDW events on the route
+shown as candidates. The HERE Traffic corridor query is not part of it: in the
+smoke test it found three incidents, and whether they add anything NDW lacks
+is not established. Nothing from HERE is stored until the caching terms are
+verified.
