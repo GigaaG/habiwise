@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- The studio runs fully offline: no network requests are allowed. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Habiwise Morning Studio</title>
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/studio.css">
+</head>
+<body>
+  <div id="viewport">
+    <div id="stage" class="stage">
+      <div id="atmosphere" class="atmosphere" aria-hidden="true">
+        <div class="sky"></div>
+        <div class="drift"><div class="sun-glow"></div></div>
+        <div class="drift clouds"><i></i><i></i><i></i><i></i></div>
+        <canvas id="particles" width="1920" height="1080"></canvas>
+        <div class="frost-edge"></div>
+        <div class="scrim"></div>
+      </div>
+
+      <header class="topbar">
+        <div class="brand">habiwise<b>.</b> <span class="tertiary">studio</span></div>
+        <nav id="tabbar" class="tabbar glass" role="tablist" aria-label="Scènes"></nav>
+        <div id="controls" class="controls glass" role="toolbar" aria-label="Bediening"></div>
+      </header>
+
+      <main id="scenes" class="scenes"></main>
+      <footer id="footer" class="footer"></footer>
+      <div id="sheet-layer" class="sheet-layer" hidden></div>
+    </div>
+  </div>
+
+  <!-- Optional local snapshot written by `python -m habiwise.morning_studio`.
+       When it is absent the studio runs on simulated demo data only. -->
+  <script src="data/live.local.js"></script>
+  <script src="js/symbols.js"></script>
+  <script src="js/scenarios.js"></script>
+  <script src="js/briefing.js"></script>
+  <script src="js/nl.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/artwork.js"></script>
+  <script src="js/studio.js"></script>
+</body>
+</html>

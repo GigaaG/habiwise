@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- Add the Morning Studio prototype (Task 025): a Dutch, TV-style morning
+  briefing for a future Apple TV app that runs locally and offline in Edge.
+  Five scenes (morning, weather, mobility, household, news) rotate automatically
+  and can be browsed with a Siri Remote-like keyboard focus model, paused and
+  explained per advice. Seven demonstration scenarios run on clearly labelled
+  simulated data. `python -m habiwise.morning_studio` optionally writes an
+  ignored local snapshot with today's solar times, calculated offline. Includes
+  a design specification and a SwiftUI migration outline. The briefing contract
+  is unstable. No new dependency or provider request.
+  [Morning Studio](docs/morning-studio.md) ·
+  [Design specification](docs/morning-studio-design.md)
+
+- Refine the Morning Studio design after review (Task 025, PR #79). Urgent advice
+  stays visible while other relevant advice and the news lead story rotate.
+  Certainty badges are gone from cards; the wording and the explanation sheet
+  carry it. Sunrise and sunset move from the opening screen to the weather
+  scene. The weather layout no longer overflows, household appliances share one
+  card style in time order, and traffic events read as plain sentences. The
+  mobility scene shows a hand-drawn, simplified route map with Dutch road shields
+  and two alternative routes; it is not a map service or routing. The news scene
+  leads with one rotating story with a drawn illustration, summary and source.
+  Breaking changes to the unstable briefing contract (still `0.1.0`):
+  `morning.advice` holds all relevant advice with `pinned`, `morning.solar` moved
+  to `weather.solar`, `mobility.alternative` became `mobility.alternatives[]`,
+  and route segments and news items gained `path` and `art`. Background animation
+  is unchanged (#80). No new dependency or provider request.
+
 - Complete the Zonneplan fair-use handling (Task 024A, additional work on #76).
   A persisted HTTP 429 pause now stops `login`, `select` and `refresh` before any
   prompt or request, while the cache-only `show` stays available. A 429 met by

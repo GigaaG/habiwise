@@ -225,6 +225,7 @@ __marimo__/
 # Private household configuration and credentials
 *.local.toml
 *.local.json
+*.local.js
 .local.env
 *.local.env
 !.local.env.example

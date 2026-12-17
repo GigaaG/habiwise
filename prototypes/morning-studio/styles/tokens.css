@@ -1,0 +1,93 @@
+/*
+ * Habiwise Morning Studio design tokens.
+ * Reference canvas: 1920 x 1080 points (tvOS @1x), scaled to the window.
+ * See docs/morning-studio-design.md for the rationale and SwiftUI mapping.
+ */
+:root {
+  /* Canvas and tvOS safe area (HIG layout: 60 pt top/bottom, 80 pt sides). */
+  --canvas-w: 1920px;
+  --canvas-h: 1080px;
+  --safe-x: 80px;
+  --safe-y: 60px;
+
+  /* Spacing scale (8 pt base; 40 pt is the tvOS grid gutter). */
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+  --space-5: 40px;
+  --space-6: 56px;
+  --space-7: 80px;
+  --gutter: 40px;
+
+  /* Typography: tvOS text styles (size / leading). Medium is the tvOS default weight. */
+  --font-system: -apple-system, "SF Pro Display", "SF Pro Text", "Segoe UI Variable Display",
+    "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --display-clock: 600 216px / 1 var(--font-system);
+  --display-value: 600 152px / 1 var(--font-system);
+  --title-1: 500 76px / 96px var(--font-system);
+  --title-2: 500 57px / 66px var(--font-system);
+  --title-3: 500 48px / 56px var(--font-system);
+  --headline: 600 38px / 46px var(--font-system);
+  --subtitle: 400 38px / 46px var(--font-system);
+  --callout: 500 31px / 38px var(--font-system);
+  --body: 500 29px / 36px var(--font-system);
+  --caption-1: 500 25px / 32px var(--font-system);
+  --caption-2: 500 23px / 30px var(--font-system);
+
+  /* Text on dark, cinematic backgrounds. */
+  --label-primary: rgba(255, 255, 255, 1);
+  --label-secondary: rgba(235, 240, 255, 0.74);
+  --label-tertiary: rgba(235, 240, 255, 0.52);
+  --label-on-focus: #10131a;
+
+  /* Semantic colors (Apple dark-appearance system palette). */
+  --color-blue: #0a84ff;
+  --color-cyan: #64d2ff;
+  --color-teal: #40c8e0;
+  --color-green: #30d158;
+  --color-yellow: #ffd60a;
+  --color-orange: #ff9f0a;
+  --color-red: #ff453a;
+  --color-indigo: #5e5cE6;
+  --color-purple: #bf5af2;
+  --color-frost: #a8e6ff;
+
+  /* Advice severity. */
+  --tone-info: var(--color-cyan);
+  --tone-good: var(--color-green);
+  --tone-caution: var(--color-orange);
+  --tone-alert: var(--color-red);
+
+  /* Data provenance. */
+  --prov-real: var(--color-green);
+  --prov-stale: var(--color-orange);
+  --prov-unavailable: rgba(235, 240, 255, 0.45);
+  --prov-simulated: #b4a7ff;
+
+  /* Materials. Glass is reserved for navigation and controls. */
+  --glass-fill: rgba(255, 255, 255, 0.13);
+  --glass-stroke: rgba(255, 255, 255, 0.26);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  --glass-blur: blur(36px) saturate(170%);
+  /* Content uses a standard, quieter material (no specular highlight). */
+  --content-fill: rgba(12, 16, 26, 0.46);
+  --content-stroke: rgba(255, 255, 255, 0.08);
+  --content-blur: blur(28px) saturate(120%);
+  --sheet-fill: rgba(16, 20, 30, 0.72);
+
+  /* Shape. */
+  --radius-card: 36px;
+  --radius-control: 999px;
+  --radius-small: 18px;
+
+  /* Focus. */
+  --focus-scale: 1.06;
+  --focus-shadow: 0 30px 60px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.4);
+
+  /* Motion. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-focus: 180ms;
+  --dur-scene: 700ms;
+  --scene-seconds: 18;
+}

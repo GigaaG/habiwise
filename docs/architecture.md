@@ -291,6 +291,15 @@ Provider acquisition adds one more boundary: `process-knmi --expect-group`
 confirms the previewed work group inside the reservation transaction, so a
 request is made only for the group the operator reviewed.
 
+### Morning briefing prototype
+
+The [Morning Studio](morning-studio.md) is a static browser prototype with its
+own unstable briefing contract. Scenario inputs, a DOM-free briefing model and
+the presentation stay separate, so the model can later move into the Python
+application layer and serve native clients. Its only Habiwise input is an
+optional local snapshot of solar times written by `habiwise.morning_studio`
+from the Home Profile, without coordinates or provider requests.
+
 ## Runtime and data
 
 Target a locally hosted Linux/Raspberry Pi deployment initially. A single process or modest container composition is preferred until measured needs justify alternatives. Home Assistant may provide device connectivity; Habiwise owns its own application decisions, not a duplicate device ecosystem. Choose storage, transport, API framework and scheduling mechanisms in the first relevant use case rather than now.
