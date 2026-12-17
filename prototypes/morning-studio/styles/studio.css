@@ -233,6 +233,7 @@ button:focus { outline: none; }
 .hour .sym { font-size: 42px; }
 .hour .temp { font: var(--callout); }
 .hour .pp { font: var(--caption-2); color: var(--color-cyan); white-space: nowrap; }
+.w-hourly .w-empty { grid-column: 1 / -1; margin: 0; text-align: center; font: var(--body); color: var(--label-secondary); }
 .w-bottom { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 700px 380px; gap: 40px; min-height: 0; }
 .w-panel { padding: 22px 30px; display: flex; flex-direction: column; min-height: 0; }
 .w-panel header { display: flex; justify-content: space-between; align-items: center; gap: 20px; }

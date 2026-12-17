@@ -226,7 +226,7 @@
       return '<div class="w-now"><span class="w-icon">' + icon("info") + "</span>" +
         '<div class="w-text"><div class="w-cond">Geen actuele weersverwachting</div>' +
         '<div class="w-meta">' + provChip(w.provenance) + "</div></div></div>" +
-        '<div class="w-side"></div><div class="card w-hourly"><p class="w-cond">' +
+        '<div class="w-side"></div><div class="card w-hourly"><p class="w-empty">' +
         esc(nl.unavailableReason[w.provenance.reason] || "Weergegevens zijn niet beschikbaar.") + "</p></div>" +
         '<div class="w-bottom">' + nowcastPanel(w.nowcast) + dayTimeline(w) + radarPanel(w) + "</div>";
     }
