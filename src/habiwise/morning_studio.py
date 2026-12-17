@@ -385,7 +385,11 @@ def main(
         news_missing = "not-refreshed"
         if args.refresh_news:
             refreshed = news_briefing.refresh(
-                news_sources, news_records, started, opener=news_opener
+                news_sources,
+                news_records,
+                started,
+                opener=news_opener,
+                snapshot_dir=args.output_dir,
             )
             news_records = refreshed.records
             for problem in refreshed.problems:
@@ -395,10 +399,14 @@ def main(
                     f"News: {refreshed.skipped} source(s) were requested less than "
                     "30 minutes ago; using the stored result."
                 )
+            if refreshed.photos:
+                print(f"News: {refreshed.photos} photograph request(s) made.")
             if refreshed.problems:
                 status = 1
         else:
-            news_records = news_briefing.reconcile(news_sources, news_records)
+            news_records = news_briefing.reconcile(
+                news_sources, news_records, args.output_dir
+            )
     elif news_records:
         news_missing = "not-refreshed"
 

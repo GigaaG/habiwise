@@ -21,9 +21,10 @@ region or country only needs different `[[sources]]` entries.
 | `id`, `name`, `url` | Required. `url` must be `https`. The name is shown when there is no logo. |
 | `language`, `region`, `scope` | Descriptive; `scope` (`national`, `regional`, `local`) is the label on screen. |
 | `priority` | Lower first. Sources take turns in this order and win duplicates. |
-| `max_articles`, `max_age_hours` | At most this many articles per source (default 4) and none older than this (default 72). Quiet regional feeds need a larger `max_age_hours`. |
+| `max_articles`, `max_age_hours` | At most this many articles per source (default 4) and none older than this. The default is **24 hours for `national`** and **48 hours for any other scope**; set `max_age_hours` for a quiet feed. Older articles are never used to keep a source represented. |
 | `enabled` | `false` keeps the entry without ever requesting it. |
 | `introductions` | `true` shows the first paragraph of the feed description, shortened to 240 characters. Default `false`. |
+| `photos`, `photo_credit` | `photos = true` fetches and shows the photograph the feed references for each shown article, [see below](#photographs). Default `false`. `photo_credit` is an optional caption on the photograph (for example the credit the publisher requires). |
 | `logo` | Optional local image file (png, svg, jpg, webp, up to 100 KB) that you are allowed to use. It is read from disk, never downloaded. |
 
 ```powershell
@@ -60,14 +61,45 @@ freshness label; an article is never called outdated because of its own
 publication date, only its feed can be stale. A time in the future is not trusted and shown as
 undated. Nothing is categorised, summarised, ranked by a model or invented.
 
-**Images are not stored or shown.** The feeds carry an image URL per article
-(parsed into the model as a reference, never emitted), but no permission to
-reproduce the photographs was found (see below), the studio renders offline and
-unrelated pictures are not used. The lead is a typography-led card instead.
+**Photographs are off unless a source sets `photos = true`**, see
+[below](#photographs). Without one the lead is a typography-led card, which is an
+intentional layout of its own, not an error state.
 
 Selecting an article opens its sheet with a real link to the publisher's page
 (`target="_blank"`, `rel="noopener noreferrer"`), the place to read the full
 article. There is no QR code or other decoration.
+
+## Photographs
+
+Both feeds reference one photograph per article (`enclosure`). Reusing a photograph
+is not covered by the terms found for headlines (see [Usage
+conditions](#usage-conditions)), so every source starts with `photos = false` and
+you enable it per source only where you are allowed to. Personal,
+non-commercial use is the intended deployment, which by itself is not blanket
+permission to reproduce photographs.
+
+With `photos = true`:
+
+- A refresh downloads the photograph of each article **about to be shown** that has
+  none yet: at most ten photograph requests per refresh, each photograph once
+  (cached by article id, never requested again, a failed one is not retried), https
+  only, no redirects, 1 MiB cap, and the file type is checked from its content, not
+  its label. Nothing is requested while the studio renders, rotates or changes scene.
+- Files live in `news/` next to the snapshot (by default
+  `prototypes/morning-studio/data/news/`, git-ignored with the snapshot) and the
+  studio loads them as local files. Files no stored article refers to are deleted
+  at the next refresh; setting `photos = false` removes them and the photograph
+  references.
+- The featured article becomes **photo-led**: the photograph fills the card and a dark
+  translucent panel over its lower part holds the headline, the publisher (logo or
+  name) and the age. An article without a photograph, or whose download failed,
+  gets the typography-led card. No page is scraped and no substitute picture is
+  generated.
+- There is no publisher-specific frontend code; the neutral article carries a local
+  `photo` path and an optional `photoCredit`.
+
+Remaining permissions per publisher are tracked in
+[issue #87](https://github.com/GigaaG/habiwise/issues/87).
 
 ## Selection
 
@@ -96,8 +128,9 @@ structure only, nothing was saved or committed.
 
 Consequences: conditional requests rarely help with these feeds, so the 30 minute
 interval is the real limit. Descriptions are never stored in full; the optional
-introduction reads only the first paragraph. Regional feeds are quiet, hence the
-longer `max_age_hours` in the example. The NOS feed also lists podcast episodes;
+introduction reads only the first paragraph. Regional feeds are quiet (the Noordkop
+newest item was two days old), so with the 48 hour default such a feed can show
+nothing for a while; raise `max_age_hours` for it if you prefer older items. The NOS feed also lists podcast episodes;
 no filtering is applied.
 
 ## Usage conditions
@@ -139,8 +172,9 @@ One bounded look and one refresh: at most one request per feed each.
 # 1. Config: copy the example and use the three initial feeds.
 Copy-Item news.example.toml news.local.toml
 # Edit news.local.toml: NOS https://feeds.nos.nl/nosnieuwsalgemeen (scope national),
-# NH Nieuws https://rss.nhnieuws.nl/rss/noordkop and .../alkmaar (scope regional,
-# max_age_hours = 168). Remove or disable the example entries you do not use.
+# NH Nieuws https://rss.nhnieuws.nl/rss/noordkop and .../alkmaar (scope regional).
+# National articles up to 24 hours old and regional up to 48 hours are used; set
+# max_age_hours on a quiet regional feed if it shows nothing.
 
 # 2. Optional: one bounded look at the feeds, nothing is saved.
 uv run --locked python scripts/news_discovery.py news.local.toml

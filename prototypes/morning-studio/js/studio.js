@@ -553,14 +553,20 @@
     for (var i = 1; i <= Math.min(4, l.stories.length - 1); i++) next.push(l.stories[(l.index + i) % l.stories.length]);
     var dots = l.stories.map(function (_, i) { return "<i" + (i === l.index ? ' class="on"' : "") + "></i>"; }).join("");
     var time = agoText(lead.minutesAgo);
-    return newsHead(n) + '<div class="news-grid">' +
-      '<button type="button" tabindex="-1" class="card lead lead-text-only' + (arriving ? " is-arriving" : "") + '" data-focus data-focus-id="news-lead" data-action="news:' + esc(lead.id) + '"' +
-      ' aria-label="' + esc(lead.source.name + ": " + lead.title) + '">' +
-      '<span class="lead-text"><span class="kicker">' + esc(SCOPE[lead.scope] || lead.scope) + "</span><h3" + (lead.title.length > 80 ? ' class="is-long"' : "") + ">" + esc(lead.title) + "</h3>" +
-      (lead.introduction ? "<p>" + esc(lead.introduction) + "</p>" : "") +
-      '<span class="source">' + sourceMark(lead.source) + (time ? "<span>" + esc(time) + "</span>" : "") +
-"</span></span>" +
-      '<span class="pager lead-dots"><span class="dots">' + dots + "</span></span></button>" +
+    var long = lead.title.length > 80 ? ' class="is-long"' : "";
+    var attribution = '<span class="source">' + sourceMark(lead.source) + (time ? "<span>" + esc(time) + "</span>" : "") + "</span>";
+    var dots2 = '<span class="pager lead-dots"><span class="dots">' + dots + "</span></span>";
+    var open = '<button type="button" tabindex="-1" class="card lead ' + (lead.photo ? "lead-photo" : "lead-text-only") + (arriving ? " is-arriving" : "") +
+      '" data-focus data-focus-id="news-lead" data-action="news:' + esc(lead.id) + '" aria-label="' + esc(lead.source.name + ": " + lead.title) + '">';
+    // With a photograph the headline sits in a dark translucent panel over its lower part;
+    // without one the typography-led card is an intentional layout of its own.
+    var body = lead.photo
+      ? '<img class="lead-img" src="' + esc(lead.photo) + '" alt="">' +
+        '<span class="lead-panel"><h3' + long + ">" + esc(lead.title) + "</h3>" + attribution + "</span>" +
+        (lead.photoCredit ? '<span class="photo-credit">' + esc(lead.photoCredit) + "</span>" : "")
+      : '<span class="lead-text"><span class="kicker">' + esc(SCOPE[lead.scope] || lead.scope) + "</span><h3" + long + ">" + esc(lead.title) + "</h3>" +
+        (lead.introduction ? "<p>" + esc(lead.introduction) + "</p>" : "") + attribution + "</span>";
+    return newsHead(n) + '<div class="news-grid">' + open + body + dots2 + "</button>" +
       '<div class="news-list' + (arriving ? " is-arriving" : "") + '"><h3>Daarna</h3>' + next.map(function (s) {
         return '<button type="button" tabindex="-1" class="card story" data-focus data-focus-id="news-' + esc(s.item.id) + '" data-action="news:' + esc(s.item.id) + '">' +
           '<span class="meta">' + liveStoryMeta(s) + "</span><h4>" + esc(s.item.title) + "</h4></button>";

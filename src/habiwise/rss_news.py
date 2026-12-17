@@ -139,6 +139,44 @@ def parse_feed(data: bytes, source: Source) -> list[Article]:
     return articles
 
 
+_MAX_PHOTO_BYTES = 1024 * 1024
+_MAGIC = (
+    (b"\xff\xd8\xff", ".jpg"),
+    (b"\x89PNG\r\n\x1a\n", ".png"),
+)
+
+
+def _photo_extension(data: bytes) -> str | None:
+    """The file extension for a real JPEG, PNG or WebP; the declared type is not trusted."""
+    for magic, extension in _MAGIC:
+        if data.startswith(magic):
+            return extension
+    return ".webp" if data[:4] == b"RIFF" and data[8:12] == b"WEBP" else None
+
+
+def fetch_photo(
+    url: str, *, opener: Callable[..., Any] | None = None
+) -> tuple[bytes, str]:
+    """Download one photograph the feed referenced: https only, no redirects, capped."""
+    if not url.startswith("https://"):
+        raise FeedUnavailable("not-https")
+    headers = {"Accept": "image/jpeg, image/png, image/webp", "User-Agent": USER_AGENT}
+    open_url = opener or build_opener(NoRedirects()).open
+    try:
+        with open_url(Request(url, headers=headers), timeout=_TIMEOUT) as response:
+            status = response.status
+            data = response.read(_MAX_PHOTO_BYTES + 1)
+    except HTTPError as error:
+        error.close()
+        raise FeedUnavailable(f"http-{error.code}") from None
+    except (OSError, HTTPException):
+        raise FeedUnavailable("network") from None
+    extension = _photo_extension(data)
+    if status != 200 or len(data) > _MAX_PHOTO_BYTES or extension is None:
+        raise FeedUnavailable("unusable")
+    return data, extension
+
+
 def fetch_feed(
     source: Source,
     *,

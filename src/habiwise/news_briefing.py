@@ -16,10 +16,11 @@ import mimetypes
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from habiwise.news import Article, Source, select
-from habiwise.rss_news import FeedUnavailable, fetch_feed
+from habiwise.rss_news import FeedUnavailable, fetch_feed, fetch_photo
 
 MIN_REFRESH_INTERVAL = timedelta(minutes=30)
 """Per source, counted from the last attempt including failed ones."""
@@ -54,7 +55,7 @@ def _logo(source: Source) -> str | None:
     return f"data:{kind};base64,{base64.b64encode(content).decode()}"
 
 
-def _article_record(article: Article) -> Block:
+def _article_record(article: Article, photos: bool = False) -> Block:
     record: Block = {
         "id": article.id,
         "headline": article.headline,
@@ -65,6 +66,8 @@ def _article_record(article: Article) -> Block:
     }
     if article.introduction:
         record["introduction"] = article.introduction
+    if photos and article.image:
+        record["imageUrl"] = article.image.url
     return record
 
 
@@ -91,15 +94,46 @@ def _metadata(source: Source) -> Block:
         "maxArticles": source.per_source,
         "maxAgeHours": int(source.max_age.total_seconds() // 3600),
         "feedKey": feed_key(source),
+        "photos": source.photos,
     }
+    if source.photo_credit:
+        meta["photoCredit"] = source.photo_credit
     logo = _logo(source)
     if logo:
         meta["logo"] = logo
     return meta
 
 
+PHOTO_DIR = "news"
+"""Where downloaded photographs live, next to the snapshot."""
+MAX_PHOTO_REQUESTS = 10
+"""At most this many photograph requests per refresh; each photograph is fetched once."""
+
+
+def _photo_state(
+    articles: Sequence[Mapping[str, Any]], source: Source, snapshot_dir: Path | None
+) -> list[Block]:
+    """Keep photograph fields only for sources that allow photographs and files that exist."""
+    kept: list[Block] = []
+    for article in articles:
+        item = dict(article)
+        if not source.photos:
+            for key in ("imageUrl", "imageFile", "imageFailed"):
+                item.pop(key, None)
+        elif (
+            snapshot_dir is not None
+            and "imageFile" in item
+            and not (snapshot_dir / item["imageFile"]).is_file()
+        ):
+            del item["imageFile"]
+        kept.append(item)
+    return kept
+
+
 def reconcile(
-    sources: Sequence[Source], stored: Sequence[Mapping[str, Any]]
+    sources: Sequence[Source],
+    stored: Sequence[Mapping[str, Any]],
+    snapshot_dir: Path | None = None,
 ) -> list[Block]:
     """Records for the enabled sources, keeping stored articles of the same feed only."""
     previous = {record["id"]: record for record in stored}
@@ -118,6 +152,7 @@ def reconcile(
                 }
             )
         record.update(_metadata(source))
+        record["articles"] = _photo_state(record["articles"], source, snapshot_dir)
         records.append(record)
     return records
 
@@ -136,6 +171,7 @@ class Refreshed:
     requested: int
     skipped: int
     problems: list[str]
+    photos: int = 0
 
 
 def refresh(
@@ -144,9 +180,15 @@ def refresh(
     now: datetime,
     *,
     opener: Callable[..., Any] | None = None,
+    snapshot_dir: Path | None = None,
 ) -> Refreshed:
-    """At most one request per due source; each source succeeds or fails alone."""
-    records = reconcile(sources, stored)
+    """At most one request per due source; each source succeeds or fails alone.
+
+    For sources that allow photographs, each article that is about to be shown and has
+    none yet gets one photograph request (at most ten per refresh), stored next to the
+    snapshot and never requested again.
+    """
+    records = reconcile(sources, stored, snapshot_dir)
     by_id = {source.id: source for source in sources}
     requested = 0
     skipped = 0
@@ -172,9 +214,8 @@ def refresh(
                 attempt["etag"] = last["etag"]
             if last.get("lastModified"):
                 attempt["lastModified"] = last["lastModified"]
-            problems.append(
-                f"{record['name']}: unavailable ({error.reason}); kept the stored result"
-            )
+            kept = "; kept the stored result" if record["articles"] else ""
+            problems.append(f"{record['name']}: unavailable ({error.reason}){kept}")
         else:
             attempt["result"] = (
                 "stored" if feed.articles is not None else "not-modified"
@@ -184,11 +225,70 @@ def refresh(
             if feed.last_modified:
                 attempt["lastModified"] = feed.last_modified
             if feed.articles is not None:
-                record["articles"] = [_article_record(a) for a in feed.articles]
+                keep = by_id[record["id"]].photos
+                old = {a["id"]: a for a in record["articles"]}
+                record["articles"] = [
+                    {**_article_record(a, keep), **_kept_photo(old.get(a.id))}
+                    for a in feed.articles
+                ]
             if feed.articles is not None or record.get("retrievedAt"):
                 record["retrievedAt"] = now.astimezone(UTC).isoformat()
         record["lastRefresh"] = attempt
-    return Refreshed(records, requested, skipped, problems)
+    photos = _fetch_photos(records, now, snapshot_dir, opener) if requested else 0
+    return Refreshed(records, requested, skipped, problems, photos)
+
+
+def _kept_photo(old: Mapping[str, Any] | None) -> Block:
+    """Photograph state of an article that is still in the feed."""
+    if not old:
+        return {}
+    return {k: old[k] for k in ("imageFile", "imageFailed") if k in old}
+
+
+def _fetch_photos(
+    records: Sequence[Block],
+    now: datetime,
+    snapshot_dir: Path | None,
+    opener: Callable[..., Any] | None,
+) -> int:
+    """Download the missing photographs of the articles that will be shown, then prune."""
+    if snapshot_dir is None:
+        return 0
+    directory = snapshot_dir / PHOTO_DIR
+    chosen, _ = _selection(records, now)
+    wanted = {(a.source, a.id) for a in chosen}
+    requests = 0
+    for record in records:
+        for article in record["articles"]:
+            if (
+                (record["id"], article["id"]) not in wanted
+                or "imageUrl" not in article
+                or "imageFile" in article
+                or article.get("imageFailed")
+                or requests >= MAX_PHOTO_REQUESTS
+            ):
+                continue
+            requests += 1
+            try:
+                data, extension = fetch_photo(article["imageUrl"], opener=opener)
+                directory.mkdir(parents=True, exist_ok=True)
+                name = f"{article['id']}{extension}"
+                (directory / name).write_bytes(data)
+                article["imageFile"] = f"{PHOTO_DIR}/{name}"
+            except (FeedUnavailable, OSError):
+                article["imageFailed"] = True  # a typography-led card instead, no retry
+    keep = {a["imageFile"] for r in records for a in r["articles"] if "imageFile" in a}
+    if directory.is_dir():
+        for path in directory.iterdir():
+            if (
+                f"{PHOTO_DIR}/{path.name}" not in keep
+                and path.suffix in _PHOTO_SUFFIXES
+            ):
+                path.unlink(missing_ok=True)
+    return requests
+
+
+_PHOTO_SUFFIXES = {".jpg", ".png", ".webp"}
 
 
 def _source_status(record: Mapping[str, Any], now: datetime) -> Block:
@@ -221,12 +321,10 @@ def _source_status(record: Mapping[str, Any], now: datetime) -> Block:
     return {**status, "provenance": "real" if age <= FRESH else "stale"}
 
 
-def build(
-    records: Sequence[Mapping[str, Any]], now: datetime, *, missing: str
-) -> Block:
-    """Label each source real, stale or unavailable at `now` and select articles."""
-    if not records:
-        return unavailable(missing)
+def _selection(
+    records: Sequence[Mapping[str, Any]], now: datetime
+) -> tuple[list[Article], dict[str, str]]:
+    """The articles to show at `now` and the freshness of each usable source."""
     statuses = [_source_status(record, now) for record in records]
     config = [
         Source(
@@ -248,7 +346,17 @@ def build(
         if r["id"] in usable
         for a in r["articles"]
     ]
-    chosen = select(articles, config, now)
+    return select(articles, config, now), usable
+
+
+def build(
+    records: Sequence[Mapping[str, Any]], now: datetime, *, missing: str
+) -> Block:
+    """Label each source real, stale or unavailable at `now` and select articles."""
+    if not records:
+        return unavailable(missing)
+    statuses = [_source_status(record, now) for record in records]
+    chosen, usable = _selection(records, now)
     block: Block = {
         "freshMinutes": int(FRESH.total_seconds() // 60),
         "staleMinutes": int(STALE_LIMIT.total_seconds() // 60),
@@ -260,10 +368,21 @@ def build(
         return {**block, "provenance": "unavailable", "reason": "no-recent-articles"}
     block["provenance"] = "real" if "real" in usable.values() else "stale"
     block["partial"] = len(usable) < len(statuses)
-    block["articles"] = [
-        {**_article_record(a), "source": a.source, "provenance": usable[a.source]}
-        for a in chosen
-    ]
+    stored = {(r["id"], a["id"]): (r, a) for r in records for a in r["articles"]}
+    articles: list[Block] = []
+    for article in chosen:
+        record, original = stored[(article.source, article.id)]
+        item = {
+            **_article_record(article),
+            "source": article.source,
+            "provenance": usable[article.source],
+        }
+        if record.get("photos") and original.get("imageFile"):
+            item["photo"] = original["imageFile"]
+            if record.get("photoCredit"):
+                item["photoCredit"] = record["photoCredit"]
+        articles.append(item)
+    block["articles"] = articles
     return block
 
 

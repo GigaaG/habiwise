@@ -368,3 +368,146 @@ def test_stored_records_validate_before_use() -> None:
     )
     with pytest.raises(ValueError):
         news_briefing.stored_records({"stored": [{"id": "a"}]})
+
+
+# -- age limits and photographs --
+
+
+def test_default_age_limits_follow_the_scope_and_can_be_overridden(
+    tmp_path: Path,
+) -> None:
+    entry = '[[sources]]\nid = "{}"\nname = "N"\nurl = "https://f.example/{}"\n{}\n'
+    path = write_sources(
+        tmp_path / "age.toml",
+        entry.format("a", "a", "")
+        + entry.format("b", "b", 'scope = "regional"')
+        + entry.format("c", "c", 'scope = "local"')
+        + entry.format("d", "d", 'scope = "regional"\nmax_age_hours = 168'),
+    )
+    ages = [source.max_age for source in load_sources(path)]
+    assert ages == [timedelta(hours=h) for h in (24, 48, 48, 168)]
+
+
+def test_old_articles_are_left_out_rather_than_padding_the_carousel() -> None:
+    sources = [
+        source("nat", max_age=timedelta(hours=24), priority=1),
+        source("reg", max_age=timedelta(hours=48), priority=2),
+    ]
+    chosen = select(
+        [
+            article("fresh", "nat", 60),
+            article("old-national", "nat", 25 * 60),
+            article("regional", "reg", 47 * 60),
+            article("old-regional", "reg", 49 * 60),
+        ],
+        sources,
+        NOW,
+    )
+    assert [a.id for a in chosen] == ["fresh", "regional"]
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+def _photo_item(title: str, minutes: int, photo: str) -> str:
+    return item(
+        title,
+        minutes,
+        extra=f'<enclosure url="{photo}" type="image/png" length="0"/>',
+    )
+
+
+def test_photographs_are_requested_only_when_allowed_once_and_for_shown_articles(
+    tmp_path: Path,
+) -> None:
+    one, two = "https://img.example/1.png", "https://img.example/2.png"
+    body = feed(_photo_item("Eerste", 10, one), _photo_item("Tweede", 20, two))
+    opener = Opener()
+    opener.reply(NATIONAL, body)
+    opener.reply(one, PNG)
+    opener.reply(two, b"not an image")
+    # Not allowed: no photograph request, nothing about images is stored.
+    plain = news_briefing.refresh(
+        [source("national", NATIONAL)], [], NOW, opener=opener, snapshot_dir=tmp_path
+    )
+    assert plain.photos == 0 and len(opener.requests) == 1
+    assert "imageUrl" not in plain.records[0]["articles"][0]
+    # Allowed: one request per shown article; an unusable image falls back, once.
+    allowed = [
+        source("national", NATIONAL, photos=True, photo_credit="Foto: Voorbeeld")
+    ]
+    later = NOW + timedelta(minutes=31)
+    first = news_briefing.refresh(
+        allowed, [], later, opener=opener, snapshot_dir=tmp_path
+    )
+    assert first.photos == 2
+    shown = {a["headline"]: a for a in first.records[0]["articles"]}
+    assert (
+        shown["Eerste"]["imageFile"].startswith("news/")
+        and (tmp_path / shown["Eerste"]["imageFile"]).read_bytes() == PNG
+    )
+    assert shown["Tweede"]["imageFailed"] and "imageFile" not in shown["Tweede"]
+    block = news_briefing.build(first.records, later, missing="x")
+    by_headline = {a["headline"]: a for a in block["articles"]}
+    assert by_headline["Eerste"]["photo"] == shown["Eerste"]["imageFile"]
+    assert (
+        by_headline["Eerste"]["photoCredit"] == "Foto: Voorbeeld"
+        and "photo" not in by_headline["Tweede"]
+    )
+    sent = len(opener.requests)
+    again = news_briefing.refresh(
+        allowed,
+        first.records,
+        later + timedelta(minutes=31),
+        opener=opener,
+        snapshot_dir=tmp_path,
+    )
+    assert again.photos == 0 and len(opener.requests) == sent + 1  # the feed only
+
+
+def test_disabling_photographs_removes_them_and_missing_files_are_not_shown(
+    tmp_path: Path,
+) -> None:
+    url = "https://img.example/1.png"
+    opener = Opener()
+    opener.reply(NATIONAL, feed(_photo_item("Eerste", 10, url)))
+    opener.reply(url, PNG)
+    allowed = [source("national", NATIONAL, photos=True)]
+    stored = news_briefing.refresh(
+        allowed, [], NOW, opener=opener, snapshot_dir=tmp_path
+    ).records
+    (file,) = (tmp_path / "news").iterdir()
+    file.unlink()
+    assert (
+        "imageFile"
+        not in news_briefing.reconcile(allowed, stored, tmp_path)[0]["articles"][0]
+    )
+    stored = news_briefing.refresh(
+        allowed, [], NOW, opener=opener, snapshot_dir=tmp_path
+    ).records
+    off = news_briefing.reconcile([source("national", NATIONAL)], stored, tmp_path)
+    assert {"imageUrl", "imageFile"}.isdisjoint(off[0]["articles"][0])
+    news_briefing.refresh(
+        [source("national", NATIONAL)],
+        off,
+        NOW + timedelta(minutes=31),
+        opener=opener,
+        snapshot_dir=tmp_path,
+    )
+    assert list((tmp_path / "news").iterdir()) == []  # unreferenced files are pruned
+
+
+def test_photograph_requests_are_capped_per_refresh(tmp_path: Path) -> None:
+    urls = [f"https://img.example/{i}.png" for i in range(12)]
+    opener = Opener()
+    opener.reply(
+        NATIONAL,
+        feed(*[_photo_item(f"Bericht {i}", i + 1, u) for i, u in enumerate(urls)]),
+    )
+    for u in urls:
+        opener.reply(u, PNG)
+    allowed = [source("national", NATIONAL, photos=True, per_source=10)]
+    result = news_briefing.refresh(
+        allowed, [], NOW, opener=opener, snapshot_dir=tmp_path
+    )
+    assert result.photos == 10 and len(opener.requests) == 11

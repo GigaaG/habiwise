@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Refine news relevance and presentation (Task 029): articles older than 24 hours
+  (`national` scope) or 48 hours (other scopes) are left out by default, overridable
+  per source with `max_age_hours`, and a source is never padded with old articles.
+  Sources can opt in to photographs with `photos = true` (and an optional
+  `photo_credit`): at most ten photograph requests per refresh, each photograph
+  fetched once and kept as a local file next to the snapshot, so the studio still
+  renders offline. The featured article is then photo-led with a dark translucent
+  panel for headline, publisher and age; without a photograph the typography-led
+  card remains. Photographs stay off by default pending publisher permission
+  (issue #87).
 - Bring real news into Morning Studio (Task 029): a provider-neutral news model
   (`habiwise.news`), an RSS 2.0 adapter (`habiwise.rss_news`), local source
   configuration (`news.local.toml`, see `news.example.toml`) and a `news` block in

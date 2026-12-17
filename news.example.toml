@@ -12,8 +12,11 @@ region = "NL"
 scope = "national"               # label on screen: national, regional or local
 priority = 1                     # lower first; sources take turns in this order
 max_articles = 4                 # per source in the carousel (default 4)
-max_age_hours = 72               # older articles are left out (default 72)
+# max_age_hours = 24             # older articles are left out; default 24 for national,
+#                                # 48 for regional and local sources
 # introductions = true           # show the first paragraph; only if the terms allow it
+# photos = true                  # fetch and show the feed's photographs; only if you may
+# photo_credit = "Foto: Example" # optional caption on the photograph
 # logo = "logos/national.svg"    # a logo file you may use; png, svg, jpg or webp, up to 100 KB
 
 [[sources]]
@@ -23,8 +26,7 @@ url = "https://feeds.example.org/regional.xml"
 language = "nl"
 region = "NL-NH"
 scope = "regional"
-priority = 2
-max_age_hours = 168              # regional feeds can be quiet
+priority = 2                     # regional: articles up to 48 hours old by default
 
 [[sources]]
 id = "alkmaar"

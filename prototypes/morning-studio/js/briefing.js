@@ -829,6 +829,8 @@
       var published = a.publishedAt ? Date.parse(a.publishedAt) : NaN;
       return {
         id: a.id, title: a.headline, url: a.url, introduction: a.introduction || null,
+        // Photographs are local files next to the snapshot (the page renders offline).
+        photo: a.photo ? "data/" + a.photo : null, photoCredit: a.photo ? a.photoCredit || null : null,
         source: { id: src.id, name: src.name, logo: src.logo || null }, scope: src.scope,
         minutesAgo: isNaN(published) ? null : Math.max(0, Math.round((now.getTime() - published) / 60000)),
         provenance: src.provenance,

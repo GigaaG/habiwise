@@ -20,7 +20,9 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 MAX_SELECTED: Final = 10
 """Articles in the carousel."""
 DEFAULT_PER_SOURCE: Final = 4
-DEFAULT_MAX_AGE_HOURS: Final = 72
+NATIONAL_MAX_AGE_HOURS: Final = 24
+REGIONAL_MAX_AGE_HOURS: Final = 48
+"""Age limits by scope: national 24 hours, regional and local 48 hours."""
 MAX_SOURCES: Final = 8
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 _TRACKING = re.compile(r"(utm_.*|fbclid|gclid|ref|cmp)", re.IGNORECASE)
@@ -60,8 +62,10 @@ class Source:
     priority: int = 1
     enabled: bool = True
     per_source: int = DEFAULT_PER_SOURCE
-    max_age: timedelta = timedelta(hours=DEFAULT_MAX_AGE_HOURS)
+    max_age: timedelta = timedelta(hours=REGIONAL_MAX_AGE_HOURS)
     introductions: bool = False
+    photos: bool = False
+    photo_credit: str | None = None
     logo: Path | None = field(default=None, compare=False)
 
 
@@ -124,6 +128,7 @@ def load_sources(path: Path) -> tuple[Source, ...]:
         logo = entry.get("logo")
         if logo is not None and not isinstance(logo, str):
             raise ValueError("News source: logo must be a file path.")
+        scope = _text(entry, "scope", "national")
         sources.append(
             Source(
                 id=identifier,
@@ -131,7 +136,7 @@ def load_sources(path: Path) -> tuple[Source, ...]:
                 url=url,
                 language=_text(entry, "language", "nl"),
                 region=_text(entry, "region", "NL"),
-                scope=_text(entry, "scope", "national"),
+                scope=scope,
                 priority=_number(entry, "priority", 1, 1, 99),
                 enabled=_flag(entry, "enabled", True),
                 per_source=_number(
@@ -139,10 +144,20 @@ def load_sources(path: Path) -> tuple[Source, ...]:
                 ),
                 max_age=timedelta(
                     hours=_number(
-                        entry, "max_age_hours", DEFAULT_MAX_AGE_HOURS, 1, 24 * 30
+                        entry,
+                        "max_age_hours",
+                        NATIONAL_MAX_AGE_HOURS
+                        if scope == "national"
+                        else REGIONAL_MAX_AGE_HOURS,
+                        1,
+                        24 * 30,
                     )
                 ),
                 introductions=_flag(entry, "introductions", False),
+                photos=_flag(entry, "photos", False),
+                photo_credit=_text(entry, "photo_credit")
+                if "photo_credit" in entry
+                else None,
                 logo=(path.parent / logo) if logo else None,
             )
         )

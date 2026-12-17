@@ -174,3 +174,52 @@ def test_a_damaged_stored_news_block_is_never_overwritten(
     before = (tmp_path / "live.local.json").read_text(encoding="utf-8")
     assert run(tmp_path, files[0]) == 2
     assert (tmp_path / "live.local.json").read_text(encoding="utf-8") == before
+
+
+def test_photographs_reach_the_snapshot_only_for_sources_that_allow_them(
+    tmp_path: Path, files: tuple[Path, Path]
+) -> None:
+    photo = "https://img.example/1.png"
+    served = Opener()
+    served.reply(
+        NATIONAL,
+        feed(
+            item(
+                "Met foto",
+                5,
+                extra=f'<enclosure url="{photo}" type="image/png" length="0"/>',
+            )
+        ),
+    )
+    served.reply(photo, b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+    served.reply(
+        REGIONAL,
+        feed(
+            item(
+                "Zonder toestemming",
+                6,
+                extra=f'<enclosure url="{photo}" type="image/png" length="0"/>',
+            )
+        ),
+    )
+    config = (
+        files[1]
+        .read_text(encoding="utf-8")
+        .replace(
+            "priority = 1\n",
+            'priority = 1\nphotos = true\nphoto_credit = "Foto: Voorbeeld"\n',
+            1,
+        )
+    )
+    files[1].write_text(config, encoding="utf-8")
+    assert (
+        run(
+            tmp_path, files[0], "--news", str(files[1]), "--refresh-news", opener=served
+        )
+        == 0
+    )
+    articles = {a["headline"]: a for a in snapshot(tmp_path)["news"]["articles"]}
+    assert articles["Met foto"]["photo"].startswith("news/")
+    assert (tmp_path / articles["Met foto"]["photo"]).is_file()
+    assert "photo" not in articles["Zonder toestemming"]
+    assert [r.full_url for r in served.requests].count(photo) == 1
