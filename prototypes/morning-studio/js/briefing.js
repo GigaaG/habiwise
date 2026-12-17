@@ -269,7 +269,11 @@
       var at = toMin(d.at);
       return at >= nowMin + 30 && d.minutes <= normal + 10 && (arriveBy === null || at + d.minutes <= arriveBy);
     })[0];
-    var altGain = minutes - t.alternative.minutes;
+    var alternatives = t.alternatives.map(function (a) {
+      return { id: a.id, name: a.name, minutes: a.minutes, deltaMinutes: a.minutes - minutes, segments: a.segments };
+    }).sort(function (a, b) { return a.minutes - b.minutes; });
+    var fastest = alternatives[0];
+    var altGain = minutes - fastest.minutes;
     if (delay <= 8) {
       advice = { kind: "leave-relaxed", tone: "good", params: { minutes: minutes, latestDeparture: latest, scrapeMinutes: scrape || null } };
     } else if (delay < 20) {
@@ -277,7 +281,7 @@
     } else if (later) {
       advice = { kind: "work-home-first", tone: "alert", params: { departAt: later.at, minutes: later.minutes, savedMinutes: minutes - later.minutes } };
     } else if (altGain >= 8) {
-      advice = { kind: "take-alternative", tone: "caution", params: { route: t.alternative.name, minutes: t.alternative.minutes, savedMinutes: altGain } };
+      advice = { kind: "take-alternative", tone: "caution", params: { route: fastest.name, minutes: fastest.minutes, savedMinutes: altGain } };
     } else {
       advice = { kind: "leave-now", tone: "alert", params: { minutes: minutes, arriveAt: fromMin(nowMin + minutes) } };
     }
@@ -295,12 +299,19 @@
       provenance: simulated("Gesimuleerde verkeersgegevens", asOf),
       journey: { minutes: minutes, normalMinutes: normal, delayMinutes: delay, arriveIfLeavingNow: fromMin(nowMin + minutes) },
       route: t.route.map(function (r) { return Object.assign({}, r, { delayMinutes: r.minutes - r.normalMinutes }); }),
-      alternative: Object.assign({}, t.alternative, { deltaMinutes: t.alternative.minutes - minutes }),
+      alternatives: alternatives,
       advice: advice,
       events: t.events.slice().sort(function (a, b) { return order[a.kind] - order[b.kind]; })
         .map(function (e) { return Object.assign({ certainty: certainty[e.kind] }, e); }),
       road: s.road ? Object.assign({ provenance: simulated("Gesimuleerde wegdekgegevens", asOf) }, s.road) : null,
     };
+  }
+
+  // Order household actions by when they ask for action, not by appliance:
+  // waste first, then the earliest start; postponed tasks last.
+  function householdOrder(waste, appliances) {
+    var due = function (a) { return a.kind === "washer-postpone" ? Infinity : toMin(a.params.startAt); };
+    return waste.concat(appliances.slice().sort(function (a, b) { return due(a) - due(b); }));
   }
 
   // ---- headline ---------------------------------------------------------------
@@ -363,17 +374,16 @@
     var washer = washerAdvice(s, nowMin, dish.window);
     var parts = { mobility: mob, frost: frost, outdoor: outdoor, waste: waste };
 
-    // Morning advice: the three most actionable items, alerts first.
+    // Morning advice: every relevant item, most actionable first. Urgent or
+    // time-critical items are pinned; a client may rotate the others.
     var rank = { alert: 0, caution: 1, info: 2, good: 3 };
-    var candidates = [frost].concat(waste, [rain, mob && mob.advice.tone !== "good" ? mob.advice : null, clothing])
-      .filter(Boolean);
-    candidates.sort(function (a, b) { return rank[a.tone] - rank[b.tone]; });
-    var morningAdvice = candidates.slice(0, 3);
-    if (mob && morningAdvice.length < 3 && morningAdvice.indexOf(mob.advice) < 0) morningAdvice.push(mob.advice);
-    // Fill quiet mornings with the household advice that asks for action.
-    [dish, washer].forEach(function (a) {
-      if (a && morningAdvice.length < 3 && (a.kind === "dishwasher-delay" || a.kind === "washer-postpone")) morningAdvice.push(a);
-    });
+    var morningAdvice = [frost].concat(waste, [mob ? mob.advice : null, rain, clothing], outdoor, [dish, washer])
+      .filter(Boolean)
+      .map(function (a, i) { return { advice: a, i: i }; })
+      .sort(function (a, b) { return rank[a.advice.tone] - rank[b.advice.tone] || a.i - b.i; })
+      .map(function (x) {
+        return Object.assign({}, x.advice, { pinned: x.advice.tone === "alert" || x.advice.kind === "waste-out" });
+      });
 
     var hourly = upcoming(s.weather.hourly, nowMin, 12);
     var rainy = s.weather.nowcast.some(function (x) { return x > 0; });
@@ -402,7 +412,6 @@
         headline: headline(s, parts),
         atmosphere: atmosphere(s, nowMin),
         advice: morningAdvice,
-        solar: solarBlock(s, options.live, options.today),
       },
       weather: {
         provenance: simulated("Gesimuleerde weersverwachting", asOf),
@@ -420,6 +429,7 @@
         hourly: hourly,
         nowcast: { provenance: simulated("Gesimuleerde neerslagverwachting", asOf), intervalMinutes: 5, startsAt: s.time, intensityMmPerHour: s.weather.nowcast, anyPrecipitation: rainy },
         advice: outdoor.concat(rain ? [rain] : []),
+        solar: solarBlock(s, options.live, options.today),
         radar: { provenance: { status: "unavailable", source: "KNMI-radar", asOf: null, reason: "planned" } },
       },
       mobility: mob,
@@ -431,7 +441,7 @@
           today: { status: "published", hourly: s.energy.today },
           tomorrow: { status: s.energy.tomorrow.status, publishedAround: "13:00", driver: s.energy.tomorrow.driver },
         },
-        advice: waste.concat([dish, washer].filter(Boolean)),
+        advice: householdOrder(waste, [dish, washer].filter(Boolean)),
         nowHour: Math.floor(nowMin / 60),
       },
       news: sections.length ? {

@@ -12,8 +12,12 @@ for tvOS. The browser prototype implements it in
   space and a cinematic background that reflects the weather.
 - **Advice before data.** Each scene leads with what to do. Numbers support the
   advice and the reasoning is one click away.
-- **Honest data.** Every block shows its provenance. Uncertain information looks
-  uncertain: dashed outlines, italics and an explicit *Vermoeden* label.
+- **Honest data.** Every block shows its provenance. Uncertainty is said in
+  words (*verwacht*, *mogelijk*), not repeated as a badge on every card; the
+  explanation sheet names the certainty.
+- **One rotation rule.** Urgent advice stays visible. Other relevant advice and
+  the news lead rotate slowly, one item at a time, and wait while the viewer
+  looks around.
 - **Calm by default.** Subtle motion, no flashing, no countdown pressure.
   Irrelevant information disappears instead of leaving empty cards.
 
@@ -77,15 +81,16 @@ Dark appearance only: the studio is a living-room screen in the morning.
 | Caution (delay, rain, waste) | `#FF9F0A` (system orange) |
 | Info (clothing, weather) | `#64D2FF` (system cyan) |
 | Good (relaxed departure, cheap window) | `#30D158` (system green) |
-| Suspected | `#BF5AF2` (system purple), dashed |
 | Provenance: real / stale / unavailable / simulated | green / orange / dashed grey / lavender `#B4A7FF` |
 
 Semantic colors come from the dark-appearance system palette. Color never
 carries meaning alone: every tone also has an icon and a text label.
 
 Road shields follow Dutch signage: red with white text for A roads, yellow with
-black text for N roads. Traffic lines use green, orange and red for free, busy
-and jammed.
+black text for N roads, drawn as rounded rectangles on the route itself.
+Traffic lines use green, orange and red for free, busy and jammed; alternative
+routes are dotted, with their travel time in a pill. A suspected cause and the
+normal rush hour use a neutral tone.
 
 ### Atmospheres
 
@@ -142,6 +147,7 @@ app icons or logos).
 | `roadworks` | `cone.fill` |
 | `congestion` | `car.2.fill` |
 | `suspected` | `questionmark.circle` |
+| `traffic-light` | `light.beacon.max` |
 | `road` | `road.lanes` |
 | `home-office` | `house.fill` |
 | `clock` | `clock.fill` |
@@ -150,6 +156,9 @@ app icons or logos).
 | `waste` | `trash.fill` |
 | `bolt` | `bolt.fill` |
 | `newspaper` | `newspaper.fill` |
+| `skate` | `figure.skating` |
+| `star` | `star.fill` |
+| `plug` | `powerplug.fill` |
 | `music` | `music.note` |
 | `play` | `play.fill` |
 | `pause` | `pause.fill` |
@@ -198,7 +207,9 @@ parameter. Nothing flashes, and no animation carries information.
 
 - Dutch, informal *je*, short sentences. Lead with the action: "Vertrek uiterlijk
   08:28", "Zet de groene container buiten".
-- State certainty in words: *Zeker*, *Verwachting*, *Vermoeden*.
+- State certainty in the sentence itself: *verwacht*, *mogelijk*. The
+  explanation sheet labels it *Zeker*, *Verwachting* or *Vermoeden*.
+- Name traffic events plainly: *Ongeval op de A9*, *Werk aan de weg op de N242*.
 - Never present tomorrow's unpublished tariffs as known; say they are expected
   and when they will be published.
 - Keep calendar details private. Advice may mention the time of the first

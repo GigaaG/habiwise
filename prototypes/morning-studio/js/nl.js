@@ -45,7 +45,7 @@
     "showers-return": "Weer buien",
     "above-freezing": "Boven nul",
     "freezing-again": "Weer vorst",
-    "sunset-clear": "Heldere zonsondergang",
+    "sunset-clear": "Heldere avond",
   };
 
   function greeting(hour) {
@@ -194,12 +194,24 @@
     suspected: "Vermoeden",
   };
 
+  // Traffic events share one sentence pattern. A suspected explanation says
+  // "mogelijk" in its own words instead of carrying a separate badge.
   var EVENT = {
-    incident: { label: "Ongeval", badge: "Bevestigd" },
-    roadworks: { label: "Werk aan de weg", badge: "Gepland" },
-    congestion: { label: "Normale spits", badge: "Dagelijks" },
-    suspected: { label: "Mogelijke oorzaak", badge: "Vermoeden" },
+    incident: "Ongeval",
+    roadworks: "Werk aan de weg",
+    congestion: "Spits",
+    suspected: "Mogelijke verklaring",
   };
+
+  function eventCopy(e) {
+    var delay = e.delayMinutes ? "+" + e.delayMinutes + " min · " : "";
+    switch (e.kind) {
+      case "incident": return { title: "Ongeval op de " + e.road, detail: delay + e.location };
+      case "roadworks": return { title: "Werk aan de weg op de " + e.road, detail: delay + e.location };
+      case "congestion": return { title: "Normale spits op de " + e.road, detail: delay + e.location };
+      default: return { title: e.detail || "Mogelijk drukker dan normaal", detail: delay + e.road + " · " + e.location };
+    }
+  }
 
   var PROVENANCE = {
     real: "Lokaal berekend",
@@ -244,6 +256,7 @@
     development: function (d) { return DEVELOPMENT[d] || d; },
     certainty: CERTAINTY,
     event: EVENT,
+    eventCopy: eventCopy,
     provenance: PROVENANCE,
     unavailableReason: UNAVAILABLE_REASON,
     scenes: SCENES,

@@ -21,6 +21,8 @@
   var stage = document.getElementById("stage");
   var reducedQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   var SCENE_MS = (Number(params.get("seconds")) || 18) * 1000;
+  // Advice cards and the news lead rotate within a scene at this pace.
+  var CARD_MS = (Number(params.get("cards")) || 6) * 1000;
   var TZ = "Europe/Amsterdam";
 
   var state = {
@@ -35,6 +37,8 @@
     clockBase: null,
     loadedAt: Date.now(),
     audio: null,
+    cards: null,
+    lead: null,
   };
 
   // ---- utilities ------------------------------------------------------------
@@ -79,6 +83,7 @@
     state.clockBase = isLive ? null : new Date(state.briefing.context.now).getTime();
     state.loadedAt = Date.now();
     state.audio = JSON.parse(JSON.stringify(state.briefing.audio));
+    initRotation();
     window.__briefing = state.briefing; // exposed for inspection and checks
   }
 
@@ -86,49 +91,129 @@
     return state.clockBase === null ? new Date() : new Date(state.clockBase + (Date.now() - state.loadedAt));
   }
 
-  // ---- advice card ---------------------------------------------------------
-  function adviceCard(a, extraClass) {
+  // ---- cards ---------------------------------------------------------------
+  // Certainty is not shown as a badge: the copy says "naar verwachting" or
+  // "mogelijk" where it matters, and the "Waarom" sheet gives the details.
+  function adviceCard(a, extraClass, attrs) {
     var copy = nl.advice(a);
     return '<button type="button" tabindex="-1" class="card advice tone-' + esc(a.tone) + " " + (extraClass || "") +
-      '" data-focus data-focus-id="advice-' + esc(a.id) + '" data-action="why:' + esc(a.id) + '">' +
+      '" data-focus data-focus-id="advice-' + esc(a.id) + '" data-action="why:' + esc(a.id) + '"' + (attrs || "") + ">" +
       '<span class="badge-icon">' + icon(a.symbol) + "</span>" +
-      '<span><span class="head"><h3>' + esc(copy.title) + '</h3><span class="tag">' + esc(nl.certainty[a.certainty] || "") + "</span></span>" +
-      "<p>" + esc(copy.detail) + "</p></span></button>";
+      '<span class="copy"><h3>' + esc(copy.title) + "</h3><p>" + esc(copy.detail) + "</p></span></button>";
   }
 
   function findAdvice(id) {
     var b = state.briefing;
-    var all = b.morning.advice.concat(b.weather.advice, b.household.advice, b.mobility ? [b.mobility.advice] : []);
+    var all = b.weather.advice.concat(b.household.advice, b.mobility ? [b.mobility.advice] : [], b.morning.advice);
     return all.filter(function (a) { return a.id === id; })[0];
+  }
+
+  function adviceProvenance(a) {
+    var b = state.briefing;
+    var has = function (list) { return list.some(function (x) { return x.id === a.id; }); };
+    if (has(b.household.advice)) return b.household.provenance;
+    if (b.mobility && b.mobility.advice.id === a.id) return b.mobility.provenance;
+    return b.weather.provenance;
+  }
+
+  // ---- rotation of advice cards and news stories ---------------------------
+  // Three advice slots. Pinned (urgent or time-critical) advice keeps its slot;
+  // the other slots take turns showing the remaining advice, one slot at a time.
+  var SLOTS = 3;
+
+  function initRotation() {
+    var all = state.briefing.morning.advice;
+    var pinned = all.filter(function (a) { return a.pinned; }).slice(0, SLOTS);
+    var pool = all.filter(function (a) { return pinned.indexOf(a) < 0; });
+    var free = SLOTS - pinned.length;
+    state.cards = { pinned: pinned, pool: pool, shown: pool.slice(0, free), next: free, turn: 0, at: Date.now() };
+    var stories = [];
+    var sections = state.briefing.news ? state.briefing.news.sections : [];
+    for (var i = 0; i < 3; i++) {
+      sections.forEach(function (sec) { if (sec.items[i]) stories.push({ item: sec.items[i], section: sec }); });
+    }
+    state.lead = { stories: stories, index: 0, at: Date.now() };
+  }
+
+  function rotationHeld() {
+    return state.paused || state.sheet || inContent();
+  }
+
+  function rotateContent() {
+    var scene = state.briefing.scenes[state.scene];
+    var now = Date.now();
+    if (rotationHeld()) { state.cards.at = now; state.lead.at = now; return; }
+    var c = state.cards;
+    if (scene === "morning" && c.shown.length && c.pool.length > c.shown.length && now - c.at >= CARD_MS) {
+      // Replace the slot that has been visible longest with the next unseen advice.
+      var slot = c.turn % c.shown.length;
+      var candidate = c.pool[c.next % c.pool.length];
+      while (c.shown.indexOf(candidate) >= 0) { c.next++; candidate = c.pool[c.next % c.pool.length]; }
+      c.shown[slot] = candidate;
+      c.next++;
+      c.turn++;
+      c.at = now;
+      var el = document.querySelector('[data-slot="' + slot + '"]');
+      if (el) el.outerHTML = adviceCard(candidate, "is-entering", ' data-slot="' + slot + '"');
+      renderPager();
+    }
+    var l = state.lead;
+    if (scene === "news" && l.stories.length > 1 && now - l.at >= CARD_MS + 1000) {
+      l.index = (l.index + 1) % l.stories.length;
+      l.at = now;
+      var news = document.querySelector(".scene-news");
+      if (news) news.innerHTML = renderNews(state.briefing);
+    }
+  }
+
+  function renderPager() {
+    var el = document.getElementById("advice-pager");
+    if (!el) return;
+    var c = state.cards;
+    if (c.pool.length <= c.shown.length) { el.innerHTML = ""; return; }
+    el.innerHTML = '<span>Meer adviezen</span><span class="dots">' + c.pool.map(function (a) {
+      return "<i" + (c.shown.indexOf(a) >= 0 ? ' class="on"' : "") + "></i>";
+    }).join("") + "</span>";
   }
 
   // ---- scenes --------------------------------------------------------------
   function renderMorning(b) {
-    var m = b.morning;
-    var s = m.solar;
-    var solar;
-    if (s.provenance.status === "unavailable") {
-      solar = '<div class="unavailable">' + icon("daylight") + esc(nl.unavailableReason[s.provenance.reason] || "Zonnetijden niet beschikbaar.") + " " + provChip(s.provenance) + "</div>";
-    } else {
-      solar = '<div class="item">' + icon("sunrise") + "<span>" + esc(s.sunrise) + '<br><span class="muted">Zonsopkomst</span></span></div>' +
-        '<div class="item">' + icon("sunset") + "<span>" + esc(s.sunset) + '<br><span class="muted">Zonsondergang</span></span></div>' +
-        '<div class="item">' + icon("daylight") + "<span>" + esc(nl.duration(s.daylightSeconds)) + '<br><span class="muted">Daglicht, ' + esc(nl.signedMinutes(s.daylightChangeSeconds)) + "</span></span></div>" +
-        provChip(s.provenance);
-    }
+    var c = state.cards;
+    var cards = c.pinned.map(function (a) { return adviceCard(a, "is-pinned"); }).join("") +
+      c.shown.map(function (a, i) { return adviceCard(a, "", ' data-slot="' + i + '"'); }).join("");
     return '<div class="m-left">' +
       '<div class="m-date" data-clock="date"></div>' +
       '<div class="m-clock" data-clock="time"></div>' +
       '<h1 class="m-greeting" data-clock="greeting"></h1>' +
-      '<p class="m-headline">' + esc(nl.headline(m.headline)) + "</p>" +
-      '<div class="m-solar">' + solar + "</div></div>" +
-      '<div class="m-right">' + m.advice.map(function (a) { return adviceCard(a); }).join("") + "</div>";
+      '<p class="m-headline">' + esc(nl.headline(b.morning.headline)) + "</p></div>" +
+      '<div class="m-right"><div class="m-cards">' + cards + '</div><div id="advice-pager" class="pager"></div></div>';
   }
 
   function radarArt() {
-    return '<svg class="radar-art" viewBox="0 0 150 150" fill="none" stroke="currentColor" stroke-width="2">' +
+    return '<svg class="radar-art" viewBox="0 0 150 150" fill="none" stroke="currentColor" stroke-width="3">' +
       '<circle cx="75" cy="75" r="70" stroke-dasharray="6 8"/><circle cx="75" cy="75" r="46" stroke-dasharray="4 8"/>' +
-      '<circle cx="75" cy="75" r="22" stroke-dasharray="3 6"/><path d="M75 75 L128 40" stroke-width="3" stroke-linecap="round"/>' +
-      '<circle cx="75" cy="75" r="5" fill="currentColor"/></svg>';
+      '<circle cx="75" cy="75" r="22" stroke-dasharray="3 6"/><path d="M75 75 L128 40" stroke-width="4" stroke-linecap="round"/>' +
+      '<circle cx="75" cy="75" r="6" fill="currentColor"/></svg>';
+  }
+
+  // Sun times and expected developments as one chronological list.
+  function dayTimeline(w) {
+    var s = w.solar;
+    var rows = w.developments.map(function (d) { return { at: d.at, sym: "clock", text: nl.development(d.kind) }; });
+    if (s.provenance.status !== "unavailable") {
+      rows.push({ at: s.sunrise, sym: "sunrise", text: "Zon op", sun: true });
+      rows.push({ at: s.sunset, sym: "sunset", text: "Zon onder", sun: true });
+    }
+    rows.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
+    // Sun times can be real while developments are simulated: each keeps its own label.
+    var change = Math.round(s.daylightChangeSeconds / 60);
+    var foot = s.provenance.status === "unavailable"
+      ? '<p class="sun-note">' + provChip(s.provenance) + " " + esc(nl.unavailableReason[s.provenance.reason] || "Zonnetijden niet beschikbaar.") + "</p>"
+      : '<p class="sun-note">Daglicht ' + esc(nl.duration(s.daylightSeconds)) + " (" + (change === 0 ? "gelijk" : (change > 0 ? "+" : "−") + Math.abs(change) + " min") + ") " + (s.provenance.status === w.provenance.status ? "" : provChip(s.provenance)) + "</p>";
+    return '<div class="card w-panel w-day"><header><h3>Verloop van de dag</h3>' + provChip(w.provenance) + "</header>" +
+      '<ul class="timeline">' + rows.map(function (r) {
+        return '<li class="' + (r.sun ? "sun" : "") + '"><b>' + esc(r.at) + "</b>" + icon(r.sym) + "<span>" + esc(r.text) + "</span></li>";
+      }).join("") + "</ul>" + foot + "</div>";
   }
 
   function renderWeather(b) {
@@ -139,7 +224,7 @@
       var label = i === 0 ? "Nu" : String(h.hour).padStart(2, "0") + ":00";
       var pp = h.precipitationMm > 0 ? nl.decimal(h.precipitationMm) + " mm" : h.precipitationProbability >= 20 ? h.precipitationProbability + "%" : "";
       return '<div class="hour' + (i === 0 ? " is-now" : "") + '"><span class="t">' + label + "</span>" +
-        icon(weatherSymbol(h.condition, h.hour, b.morning.solar)) + '<span class="temp">' + nl.deg(h.temperatureC) + '</span><span class="pp">' + esc(pp) + "</span></div>";
+        icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.deg(h.temperatureC) + '</span><span class="pp">' + esc(pp) + "</span></div>";
     }).join("");
     var nc = w.nowcast;
     var max = 6;
@@ -148,56 +233,37 @@
     }).join("");
     var start = H.briefing.toMin(nc.startsAt);
     var axis = [0, 30, 60, 90, 120].map(function (m) { return "<span>" + (m === 0 ? "Nu" : H.briefing.fromMin(start + m)) + "</span>"; }).join("");
-    var dev = w.developments.map(function (d) { return '<span class="chip"><b>' + esc(d.at) + "</b>" + esc(nl.development(d.kind)) + "</span>"; }).join("");
-    return '<div class="w-now">' + '<span class="w-icon">' + icon(weatherSymbol(c.condition, Math.floor(nowHour), b.morning.solar)) + "</span>" +
-      '<div><div class="w-temp">' + nl.deg(c.temperatureC) + '</div><div class="w-cond">' + esc(nl.condition(c.condition)) + "</div>" +
+    return '<div class="w-now"><span class="w-icon">' + icon(weatherSymbol(c.condition, Math.floor(nowHour), w.solar)) + "</span>" +
+      '<div class="w-temp">' + nl.deg(c.temperatureC) + "</div>" +
+      '<div class="w-text"><div class="w-cond">' + esc(nl.condition(c.condition)) + "</div>" +
       '<div class="w-meta"><span>Voelt als ' + nl.deg(c.feelsLikeC) + "</span><span>" + icon("wind") + esc(c.windDirection) + " " + c.windBft + " Bft</span>" +
-      "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + '</span></div><div class="w-dev">' + dev + "</div></div></div>" +
+      "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span></div></div></div>" +
       '<div class="w-side">' + w.advice.slice(0, 2).map(function (a) { return adviceCard(a); }).join("") + "</div>" +
       '<div class="card w-hourly">' + hours + "</div>" +
-      '<div class="card w-panel"><header><h3>Neerslag komende 2 uur</h3>' + provChip(nc.provenance) + "</header>" +
+      '<div class="w-bottom"><div class="card w-panel"><header><h3>Neerslag komende 2 uur</h3>' + provChip(nc.provenance) + "</header>" +
       '<div class="nowcast">' + bars + (nc.anyPrecipitation ? "" : '<div class="dry-note">Droog, de komende twee uur</div>') + "</div>" +
-      '<div class="nowcast-axis">' + axis + "</div></div>" +
-      '<div class="card w-panel radar">' + radarArt() + "<div><h3>KNMI-neerslagradar</h3><p>Hier komt later de live radar voor jouw omgeving.</p>" +
-      provChip(w.radar.provenance) + "</div></div>";
+      '<div class="nowcast-axis">' + axis + "</div></div>" + dayTimeline(w) +
+      '<div class="card w-panel radar">' + radarArt() + "<div><h3>KNMI-radar</h3><p>Volgt later voor jouw omgeving.</p>" +
+      provChip(w.radar.provenance) + "</div></div></div>";
   }
 
-  function routeSvg(m) {
-    var width = 1720;
-    var total = m.route.reduce(function (a, r) { return a + r.normalMinutes; }, 0);
-    var x = 20;
-    var color = { free: "#30d158", busy: "#ff9f0a", jam: "#ff453a" };
-    var out = "";
-    var nodes = [{ x: x, label: m.route[0].from }];
-    var positions = {};
-    m.route.forEach(function (r) {
-      var w = (r.normalMinutes / total) * (width - 40);
-      var mid = x + w / 2;
-      positions[r.road] = { x: x, w: w };
-      out += '<line x1="' + (x + 14) + '" y1="80" x2="' + (x + w - 14) + '" y2="80" stroke="' + color[r.status] + '" stroke-width="14" stroke-linecap="round"/>';
-      var shield = r.road.charAt(0) === "A" ? { fill: "#e3262d", text: "#fff" } : { fill: "#ffd200", text: "#111" };
-      out += '<rect x="' + (mid - 52) + '" y="12" width="104" height="44" rx="8" fill="' + shield.fill + '"/>' +
-        '<text x="' + mid + '" y="45" text-anchor="middle" font-size="29" font-weight="700" fill="' + shield.text + '">' + esc(r.road) + "</text>";
-      var delay = r.delayMinutes > 0 ? " (+" + r.delayMinutes + ")" : "";
-      out += '<text x="' + mid + '" y="128" text-anchor="middle" font-size="27" font-weight="600" fill="' + (r.delayMinutes >= 10 ? color.jam : r.delayMinutes > 0 ? color.busy : "rgba(235,240,255,.74)") + '">' + r.minutes + " min" + delay + "</text>";
-      x += w;
-      nodes.push({ x: x, label: r.to });
-    });
-    nodes.forEach(function (n, i) {
-      out += '<circle cx="' + n.x + '" cy="80" r="' + (i === 0 || i === nodes.length - 1 ? 14 : 10) + '" fill="#fff"/>';
-      var anchor = i === 0 ? "start" : i === nodes.length - 1 ? "end" : "middle";
-      out += '<text x="' + n.x + '" y="160" text-anchor="' + anchor + '" font-size="25" fill="rgba(235,240,255,.52)">' + esc(n.label) + "</text>";
-    });
-    // Mark confirmed incidents and roadworks on their road segment.
-    m.events.filter(function (e) { return e.kind === "incident" || e.kind === "roadworks"; }).forEach(function (e, i) {
-      var p = positions[e.road];
-      if (!p) return;
-      var cx = p.x + p.w * (e.kind === "incident" ? 0.72 : 0.3) + i * 4;
-      var fill = e.kind === "incident" ? "#ff453a" : "#ff9f0a";
-      out += '<circle cx="' + cx + '" cy="80" r="22" fill="' + fill + '" stroke="#0b0f18" stroke-width="4"/>' +
-        '<text x="' + cx + '" y="90" text-anchor="middle" font-size="28" font-weight="800" fill="#fff">!</text>';
-    });
-    return '<svg viewBox="0 0 ' + width + ' 170" preserveAspectRatio="none">' + out + "</svg>";
+  function routeLegend(m) {
+    var j = m.journey;
+    var rows = [{ name: "Gebruikelijke route", minutes: j.minutes, usual: true }]
+      .concat(m.alternatives.map(function (a) { return { name: a.name, minutes: a.minutes, delta: a.deltaMinutes }; }));
+    return '<div class="map-panel routes">' + rows.map(function (r) {
+      var note = r.usual ? (j.delayMinutes > 0 ? "+" + j.delayMinutes + " min" : "normaal")
+        : r.delta < 0 ? (-r.delta) + " min sneller" : r.delta === 0 ? "Even snel" : r.delta + " min langzamer";
+      var tone = r.usual ? (j.delayMinutes >= 20 ? "bad" : j.delayMinutes > 8 ? "warn" : "") : r.delta <= -8 ? "good" : "";
+      return '<div class="route-row' + (r.usual ? " usual" : "") + '"><span class="swatch-line"></span><span class="rname">' + esc(r.name) +
+        '</span><span class="rtime"><b>' + r.minutes + ' min</b> <span class="rnote ' + tone + '">' + esc(note) + "</span></span></div>";
+    }).join("") + "</div>";
+  }
+
+  function eventCard(e, index) {
+    var copy = nl.eventCopy(e);
+    return '<button type="button" tabindex="-1" class="card event event-' + esc(e.kind) + '" data-focus data-focus-id="event-' + index + '" data-action="event:' + index + '">' +
+      '<span class="ei">' + icon(e.kind) + '</span><span class="copy"><h4>' + esc(copy.title) + "</h4><p>" + esc(copy.detail) + "</p></span></button>";
   }
 
   function renderMobility(b) {
@@ -205,47 +271,60 @@
     var j = m.journey;
     var tone = j.delayMinutes >= 20 ? "tone-alert" : j.delayMinutes > 8 ? "tone-caution" : "tone-good";
     var delayText = j.delayMinutes > 0 ? "+" + j.delayMinutes + " min t.o.v. normaal" : "Normale reistijd";
-    var events = m.events.length ? m.events.map(function (e) {
-      var label = nl.event[e.kind];
-      var delay = e.delayMinutes ? '<span class="delay">+' + e.delayMinutes + " min</span> · " : "";
-      var detail = e.road + " · " + e.location;
-      return '<button type="button" tabindex="-1" class="card event event-' + esc(e.kind) + '" data-focus data-focus-id="event-' + esc(e.kind + e.road) + '" data-action="event:' + m.events.indexOf(e) + '">' +
-        '<span class="ei">' + icon(e.kind) + '</span><span><span class="head"><h4>' + esc(label.label) + '</h4><span class="badge">' + esc(label.badge) + "</span></span>" +
-        "<p>" + delay + esc(detail) + "</p></span></button>";
-    }).join("") : '<div class="card no-events">' + icon("check") + "Geen meldingen op je route.</div>";
-    var alt = m.alternative;
-    var altText = alt.deltaMinutes < 0 ? (-alt.deltaMinutes) + " min sneller" : alt.deltaMinutes === 0 ? "Even snel" : alt.deltaMinutes + " min langzamer";
-    var right = '<div class="card mini ' + (alt.deltaMinutes < -7 ? "tone-good" : "") + '"><span class="mi">' + icon("alternative") + "</span><span><h4>" + esc(alt.name) + ": " + alt.minutes + " min</h4><p>" + esc(altText) + " dan je gebruikelijke route</p></span></div>";
+    var events = m.events.map(function (e, i) { return eventCard(e, i); });
     if (m.road) {
       var r = m.road;
-      events = '<div class="card event event-road tone-' + (r.slipperyRisk === "high" ? "alert" : "caution") + '"><span class="ei">' + icon("road") + '</span><span><span class="head"><h4>Wegdek ' +
-        nl.deg(r.surfaceTemperatureC) + '</h4><span class="badge">Gladheid ' + (r.slipperyRisk === "high" ? "waarschijnlijk" : "mogelijk") + "</span></span><p>Gestrooid: " +
-        esc(r.gritting.map(function (g) { return g.roads + " " + g.at; }).join(", ")) + ". " + esc(r.ungritted) + " niet.</p></span></div>" + events;
+      events.unshift('<div class="card event tone-' + (r.slipperyRisk === "high" ? "alert" : "caution") + '"><span class="ei">' + icon("road") + '</span><span class="copy"><h4>Wegdek ' +
+        nl.deg(r.surfaceTemperatureC) + ", gladheid " + (r.slipperyRisk === "high" ? "waarschijnlijk" : "mogelijk") + "</h4><p>Gestrooid: " +
+        esc(r.gritting.map(function (g) { return g.roads + " " + g.at; }).join(", ")) + ". " + esc(r.ungritted) + " niet.</p></span></div>");
     }
-    return '<div class="mob-summary"><div class="eyebrow">' + icon("car") + "Naar je werk · N242, A9, A5</div>" +
+    if (!events.length) events.push('<div class="card event no-events"><span class="ei">' + icon("check") + '</span><span class="copy"><h4>Geen meldingen op je route</h4><p>Rustig voor dit tijdstip.</p></span></div>');
+    return '<div class="card map-card">' + H.map.render(m) +
+      '<div class="map-panel mob-summary"><div class="eyebrow">' + icon("car") + "Naar je werk</div>" +
       '<div class="mob-big"><span class="v">' + j.minutes + '</span><span class="u">min</span></div>' +
-      '<div><span class="delta ' + tone + '">' + esc(delayText) + "</span></div>" +
-      '<div class="mob-sub">Aankomst ' + esc(j.arriveIfLeavingNow) + " als je nu vertrekt " + provChip(m.provenance) + "</div></div>" +
-      adviceCard(m.advice, "mob-advice") +
-      '<div class="route">' + routeSvg(m) + "</div>" +
-      '<div class="mob-events">' + events + "</div>" +
-      '<div class="mob-right">' + right + "</div>";
+      '<span class="delta ' + tone + '">' + esc(delayText) + "</span>" +
+      '<div class="mob-sub">Aankomst ' + esc(j.arriveIfLeavingNow) + " bij vertrek nu</div>" + provChip(m.provenance) + "</div>" +
+      routeLegend(m) + '<span class="map-note">' + icon("info") + "Gesimuleerde kaart, geen echte routering</span></div>" +
+      '<div class="mob-side">' + adviceCard(m.advice, "mob-advice") +
+      '<div class="mob-events">' + events.slice(0, 5).join("") + "</div></div>";
+  }
+
+  // Household actions share one card: what, by when, and why it matters.
+  function actionCard(a) {
+    var copy = nl.advice(a);
+    var p = a.params;
+    var context = {
+      "dishwasher-delay": "Vaatwasser · klaar vóór " + p.readyBefore,
+      "dishwasher-anytime": "Vaatwasser · klaar vóór " + p.readyBefore,
+      "washer-today": "Wasmachine · vandaag",
+      "washer-postpone": "Wasmachine · kan wachten",
+      "waste-out": "Afval · vóór " + p.outBy,
+    }[a.kind] || "";
+    return '<button type="button" tabindex="-1" class="card action tone-' + esc(a.tone) + '" data-focus data-focus-id="advice-' + esc(a.id) + '" data-action="why:' + esc(a.id) + '">' +
+      '<span class="action-head"><span class="badge-icon">' + icon(a.symbol) + '</span><span class="eyebrow">' + esc(context) + "</span></span>" +
+      "<h3>" + esc(copy.title) + "</h3><p>" + esc(copy.detail) + "</p></button>";
   }
 
   function renderHousehold(b) {
     var h = b.household;
     var prices = h.tariffs.today.hourly;
     var dish = h.advice.filter(function (a) { return a.id === "dishwasher"; })[0];
-    var others = h.advice.filter(function (a) { return a.id !== "dishwasher"; });
+    var washer = h.advice.filter(function (a) { return a.id === "washer"; })[0];
     var lo = Math.min.apply(null, prices);
     var hi = Math.max.apply(null, prices);
-    var win = dish.window;
     var dinner = H.briefing.toMin(dish.params.readyBefore) / 60;
+    function inWindow(a, i) {
+      if (!a || a.kind === "washer-postpone") return false;
+      var s = H.briefing.toMin(a.params.startAt);
+      var e = H.briefing.toMin(a.params.finishAt);
+      return i * 60 + 60 > s && i * 60 < e;
+    }
     var bars = prices.map(function (p, i) {
       var cls = ["bar"];
       if (i < h.nowHour) cls.push("past");
       if (i === h.nowHour) cls.push("now");
-      if (dish.kind === "dishwasher-delay" && i * 60 + 60 > win.start && i * 60 < win.end) cls.push("window");
+      if (inWindow(dish, i)) cls.push("window-dish");
+      else if (inWindow(washer, i)) cls.push("window-washer");
       if (i === dinner) cls.push("dinner");
       var height = 18 + ((p - lo) / (hi - lo || 1)) * 82;
       return '<div class="' + cls.join(" ") + '">' + (i === h.nowHour ? '<span class="now-label">nu</span>' : "") +
@@ -253,37 +332,43 @@
     }).join("");
     var axis = prices.map(function (_, i) { return "<span>" + (i % 3 === 0 ? String(i).padStart(2, "0") : "") + "</span>"; }).join("");
     var tomorrowPublished = h.tariffs.tomorrow.status === "published";
-    return '<div class="h-main">' + adviceCard(dish) +
+    var legend = '<span class="swatch" style="--sw:var(--color-green)">Vaatwasser</span>' +
+      (washer && washer.kind === "washer-today" ? '<span class="swatch" style="--sw:var(--color-cyan)">Wasmachine</span>' : "");
+    return '<div class="h-actions" style="--n:' + h.advice.length + '">' + h.advice.map(actionCard).join("") + "</div>" +
       '<div class="card chart"><header><h3>Stroomprijs vandaag · ' + esc(nl.money(lo)) + " tot " + esc(nl.money(hi)) + " per kWh</h3>" +
-      '<div class="chart-legend"><span class="swatch" style="--sw:var(--color-green)">Advies</span>' + provChip(h.provenance) + "</div></header>" +
+      '<div class="chart-legend">' + legend + provChip(h.provenance) + "</div></header>" +
       '<div class="bars">' + bars + '</div><div class="axis">' + axis + "</div>" +
       '<div class="tariff-status"><span class="known">' + icon("check") + "Vandaag gepubliceerd</span>" +
       '<span class="estimated">' + icon(tomorrowPublished ? "check" : "clock") +
       (tomorrowPublished ? "Morgen gepubliceerd" : "Morgen nog niet bekend, verwacht rond " + esc(h.tariffs.tomorrow.publishedAround) + ". Adviezen voor morgen zijn verwachtingen.") +
-      "</span></div></div></div>" +
-      '<div class="h-side">' + others.map(function (a) { return adviceCard(a); }).join("") +
-      "</div>";
+      "</span></div></div>";
+  }
+
+  var SECTION = { national: "Landelijk", regional: "Regio Schagen", local: "Dichtbij" };
+  var FUTURE_SOURCE = { national: "later NOS", regional: "later Noordhollands Dagblad", local: "later lokale bronnen" };
+
+  function storyMeta(s) {
+    return esc(SECTION[s.section.id]) + " · " + esc(ago(s.item.minutesAgo));
   }
 
   function renderNews(b) {
-    var n = b.news;
-    var titles = { national: "Landelijk", regional: "Regio Schagen", local: "Dichtbij" };
-    var subtitles = {
-      national: "Later via NOS",
-      regional: "Later via Noordhollands Dagblad",
-      local: "Lokale ontwikkelingen",
-    };
-    var cols = n.sections.map(function (section) {
-      return '<div class="news-col"><header><h3>' + titles[section.id] + "</h3><p>" + esc(subtitles[section.id]) + "</p></header>" +
-        section.items.slice(0, 3).map(function (item) {
-          return '<button type="button" tabindex="-1" class="card story" data-focus data-focus-id="news-' + esc(item.id) + '" data-action="news:' + esc(item.id) + '">' +
-            '<span class="cat">' + esc(item.category) + "<em>Fictief</em></span><h4>" + esc(item.title) + "</h4>" +
-            '<span class="ago">' + esc(ago(item.minutesAgo)) + "</span></button>";
-        }).join("") + "</div>";
-    }).join("");
+    var l = state.lead;
+    var lead = l.stories[l.index];
+    var next = [];
+    for (var i = 1; i <= Math.min(4, l.stories.length - 1); i++) next.push(l.stories[(l.index + i) % l.stories.length]);
+    var dots = l.stories.map(function (_, i) { return "<i" + (i === l.index ? ' class="on"' : "") + "></i>"; }).join("");
     return '<div class="news-head"><div class="eyebrow">' + icon("newspaper") + "Nieuws van vanochtend</div>" +
       '<span class="fiction-banner">' + icon("info") + "Fictieve voorbeelden, geen echt nieuws</span></div>" +
-      '<div class="news-cols">' + cols + "</div>";
+      '<div class="news-grid">' +
+      '<button type="button" tabindex="-1" class="card lead is-entering" data-focus data-focus-id="news-lead" data-action="news:' + esc(lead.item.id) + '">' +
+      H.artwork.news(lead.item.art) + '<span class="art-label">Illustratie</span>' +
+      '<span class="lead-text"><span class="kicker">' + esc(lead.item.category) + "</span><h3>" + esc(lead.item.title) + "</h3>" +
+      "<p>" + esc(lead.item.summary) + '</p><span class="source">Fictief · ' + esc(SECTION[lead.section.id]) + ", " + esc(FUTURE_SOURCE[lead.section.id]) +
+      " · " + esc(ago(lead.item.minutesAgo)) + '</span></span><span class="pager lead-dots"><span class="dots">' + dots + "</span></span></button>" +
+      '<div class="news-list"><h3>Daarna</h3>' + next.map(function (s) {
+        return '<button type="button" tabindex="-1" class="card story" data-focus data-focus-id="news-' + esc(s.item.id) + '" data-action="news:' + esc(s.item.id) + '">' +
+          '<span class="meta">' + storyMeta(s) + "</span><h4>" + esc(s.item.title) + "</h4></button>";
+      }).join("") + "</div></div>";
   }
 
   function ago(minutes) {
@@ -317,7 +402,7 @@
 
   function renderFooter() {
     var b = state.briefing;
-    var label = state.scenarioId === "today" ? "Vandaag · lokale klok en zonnetijden, overige gegevens gesimuleerd" : "Demo: " + scenario(state.scenarioId).label + " · gesimuleerde gegevens";
+    var label = state.scenarioId === "today" ? "Vandaag · lokale klok en zon, verder gesimuleerd" : "Demo: " + scenario(state.scenarioId).label + " · gesimuleerde gegevens";
     var status = state.paused ? "Rotatie gepauzeerd" : inContent() ? "Rotatie wacht terwijl je rondkijkt" : "";
     document.getElementById("footer").innerHTML =
       '<span class="scenario">' + icon("sliders") + esc(label) + "</span>" +
@@ -382,6 +467,7 @@
     renderFooter();
     applyAtmosphere();
     tickClock();
+    renderPager();
     drift();
   }
 
@@ -423,6 +509,7 @@
 
   function tick() {
     tickClock();
+    rotateContent();
     var bar = document.querySelector(".tab.is-current .progress i");
     var holding = state.paused || state.sheet || inContent();
     if (holding) {
@@ -626,26 +713,25 @@
     if (parts[0] === "why") {
       var a = findAdvice(parts[1]);
       var copy = nl.advice(a);
-      var section = b.household.advice.indexOf(a) >= 0 ? b.household : b.mobility && b.mobility.advice === a ? b.mobility : b.weather;
       return '<div class="sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon("info") + "Waarom dit advies?</div>" +
         "<h2>" + esc(copy.title) + '</h2><p class="lead">' + esc(copy.detail) + "</p>" +
         '<dl class="why-grid"><dt>Uitleg</dt><dd>' + esc(copy.why) + "</dd>" +
         "<dt>Zekerheid</dt><dd>" + esc(nl.certainty[a.certainty]) + "</dd>" +
-        "<dt>Gegevens</dt><dd>" + provChip(section.provenance) + "</dd></dl>" +
+        "<dt>Gegevens</dt><dd>" + provChip(adviceProvenance(a)) + "</dd></dl>" +
         '<div class="actions">' + closeButton() + "</div></div>";
     }
     if (parts[0] === "event") {
       var e = b.mobility.events[Number(parts[1])];
-      var label = nl.event[e.kind];
+      var ev = nl.eventCopy(e);
       var meaning = {
-        incident: "Bevestigd door de wegbeheerder. De vertraging is gemeten.",
+        incident: "Gemeld door de wegbeheerder. De vertraging is gemeten.",
         roadworks: "Gepland werk met een bekende planning.",
         congestion: "Dagelijkse drukte op dit tijdstip. Geen bijzondere oorzaak.",
-        suspected: "Een vermoedelijke oorzaak, afgeleid uit het patroon. Niet bevestigd.",
+        suspected: "Een mogelijke verklaring, afgeleid uit het patroon. Niet bevestigd.",
       }[e.kind];
-      return '<div class="sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon(e.kind) + esc(label.badge) + "</div>" +
-        "<h2>" + esc(label.label) + " · " + esc(e.road) + '</h2><p class="lead">' + esc(e.location) + (e.delayMinutes ? " · +" + e.delayMinutes + " min" : "") + "</p>" +
-        '<dl class="why-grid"><dt>Situatie</dt><dd>' + esc(e.detail || label.label) + "</dd><dt>Betekenis</dt><dd>" + esc(meaning) + "</dd>" +
+      return '<div class="sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon(e.kind) + esc(nl.event[e.kind]) + "</div>" +
+        "<h2>" + esc(ev.title) + '</h2><p class="lead">' + esc(ev.detail) + "</p>" +
+        '<dl class="why-grid"><dt>Situatie</dt><dd>' + esc(e.detail || ev.title) + "</dd><dt>Betekenis</dt><dd>" + esc(meaning) + "</dd>" +
         "<dt>Gegevens</dt><dd>" + provChip(b.mobility.provenance) + "</dd></dl>" +
         '<div class="actions">' + closeButton() + "</div></div>";
     }

@@ -46,11 +46,11 @@ uv run --locked python -m habiwise.morning_studio household.local.toml
 ```
 
 Reload the studio: it opens in the **Vandaag (lokaal)** mode with the real
-clock and your solar times, labelled *Lokaal berekend*. Everything else stays
-simulated. A snapshot from an earlier day is labelled *Verouderd*. Without
-coordinates the solar block reads *Niet beschikbaar* and explains what to
-configure. Without a snapshot, Edge logs one harmless "file not found" message
-for `live.local.js` and the studio runs on demo data.
+clock and your solar times in the weather scene, labelled *Lokaal berekend*.
+Everything else stays simulated. A snapshot from an earlier day is labelled
+*Verouderd*. Without coordinates the solar block reads *Niet beschikbaar* and
+explains what to configure. Without a snapshot, Edge logs one harmless "file
+not found" message for `live.local.js` and the studio runs on demo data.
 
 See [Local data snapshot](#local-data-snapshot) for the weather options.
 
@@ -68,30 +68,39 @@ moving focus never activates anything.
 | S | (demo only) | Choose a demonstration scenario. |
 | F | (not needed on tvOS) | Toggle fullscreen. |
 
-Scenes rotate every 18 seconds. Rotation waits while focus is inside a scene,
-so content never disappears under the viewer, and resumes when focus returns
-to the tab bar. A mouse click focuses and activates in one step.
+Scenes rotate every 18 seconds. Inside a scene, two things rotate more
+slowly: the morning advice cards and the news lead story. Rotation waits while
+focus is inside a scene or a sheet is open, so content never disappears under
+the viewer, and resumes when focus returns to the tab bar. A mouse click
+focuses and activates in one step.
 
 Select an advice card to see **Waarom dit advies?**: the reasoning, its
-certainty and where the data came from.
+certainty and where the data came from. Cards do not repeat the certainty;
+their wording does (*verwacht*, *mogelijk*).
 
 ## Scenes
 
 | Scene | Shows | Appears |
 | --- | --- | --- |
-| Ochtend | Clock, date, greeting, a one-line summary, up to three actionable advice cards, sunrise, sunset and daylight. | Always |
-| Weer | Current conditions, feels-like temperature, expected developments, a 12-hour strip, a two-hour precipitation timeline, outdoor advice and a placeholder for the future KNMI radar. | Always |
-| Onderweg | Journey time on the usual route (N242, A9, A5) against normal, a route diagram, departure advice, the alternative route, events by certainty and road surface conditions when relevant. | Office days only |
-| Thuis | Dishwasher and washing machine timing from today's tariffs, waste reminders when action is needed and tariff publication status. | Always |
-| Nieuws | National, regional (Schagen area) and local stories, each with a QR concept for reading on a phone. | When stories exist |
+| Ochtend | Clock, date, greeting, a one-line summary and three advice cards. Urgent advice stays; the other cards rotate through the remaining relevant advice, one at a time. | Always |
+| Weer | Current conditions, feels-like temperature, two advice cards, a 12-hour strip, a two-hour precipitation timeline, the day's developments with sunrise and sunset, daylight and a placeholder for the future KNMI radar. | Always |
+| Onderweg | A simplified map with the usual route (N242, A9, A5) coloured by traffic, Dutch road shields, two dotted alternative routes with travel times, the journey time against normal, departure advice, events and road surface conditions when relevant. | Office days only |
+| Thuis | Waste, washing machine and dishwasher as equal action cards in time order, a tariff chart with each appliance's window and tariff publication status. | Always |
+| Nieuws | One rotating lead story with an illustration, headline, short summary and source, followed by the next stories. Each opens with a QR concept for reading on a phone. | When stories exist |
 
 Morning audio is a concept sheet behind the music control: three playlists,
 play and pause, volume steps and an optional gradual volume increase. It
 plays nothing.
 
-Traffic events keep four kinds apart: **Ongeval** (confirmed), **Werk aan de weg**
-(planned), **Normale spits** (recurring) and **Mogelijke oorzaak** (suspected,
-shown dashed and in italics).
+Traffic events read as one plain sentence each: *Ongeval op de A9*,
+*Werk aan de weg op de N242*, *Normale spits op de A5*. A suspected cause is
+phrased as a possibility (*Mogelijk drukker door omrijdend verkeer*) with a
+neutral icon. Its sheet says it is not confirmed.
+
+The map is a hand-drawn, simplified sketch of North Holland. Its lines are
+approximate, not survey data, and the alternatives are fixed demonstration
+routes, not routing results. It is labelled *Gesimuleerde kaart, geen echte
+routering*. A native client would draw it with MapKit and real routing.
 
 ### Scenarios
 
@@ -111,7 +120,8 @@ leaving an empty card.
 Development URL parameters make a view reproducible:
 `?scenario=rain&scene=weather&paused=1`. `sheet=audio`, `sheet=scenario`
 and `sheet=news:<id>` open a sheet. `motion=reduce` forces reduced motion and
-`seconds=<n>` changes the rotation interval.
+`seconds=<n>` changes the scene rotation interval and `cards=<n>` the
+advice and lead story interval (default 6 seconds).
 
 ## Advice rules
 
@@ -157,19 +167,27 @@ The briefing contract (`habiwise.morning-briefing`, version `0.1.0`) is
 schema, version, generatedAt, locale, timezone
 context   scenarioId, mode (demo|live), date, localTime, now, dayType, workLocation
 scenes    ordered ids of scenes with content
-morning   headline {kind, params}, atmosphere {phase, sky}, advice[], solar
-weather   provenance, current, developments[], hourly[], nowcast, advice[], radar
-mobility  provenance, journey, route[], alternative, advice, events[], road | null
+morning   headline {kind, params}, atmosphere {phase, sky}, advice[]
+weather   provenance, current, developments[], hourly[], nowcast, advice[],
+          radar, solar
+mobility  provenance, journey, route[] {road, ..., path}, alternatives[]
+          {id, name, minutes, deltaMinutes, segments[]}, advice, events[],
+          road | null
 household provenance, tariffs {today, tomorrow}, advice[]
-news      provenance, fictional, sections[] | null
+news      provenance, fictional, sections[] {items[] {..., art}} | null
 audio     provenance, concept, playlists[], selected, playing, volume, ramp
 advice    id, kind, tone (alert|caution|info|good), symbol, certainty
-          (known|expected|suspected), params, reason {kind, params}
+          (known|expected|suspected), params, reason {kind, params},
+          pinned (morning advice only)
 ```
 
 Keys are English, instants are ISO 8601 with an offset, units are explicit
 (`temperatureC`, `precipitationMm`, `EUR` per `kWh`) and enums are strings.
-Absent sections are `null`, never empty placeholders. Calendar information is
+Absent sections are `null`, never empty placeholders. `morning.advice` holds
+all relevant advice, most urgent first; `pinned` marks advice a client must keep
+visible. Household advice is ordered by time of action. A route `path` is a
+list of approximate `[longitude, latitude]` points for drawing, and `art` names
+a fictional illustration. Calendar information is
 context only: the briefing carries the time of the first commitment, never its
 title or attendees.
 
@@ -291,6 +309,8 @@ A native client would map the pieces like this:
 | Reduced motion | `@Environment(\.accessibilityReduceMotion)`. |
 | Typography tokens | `Font.TextStyle` (`.title`, `.headline`, `.body`, `.caption`) so Dynamic Type applies. |
 | Atmosphere backgrounds | Layered gradients and `Canvas` or `TimelineView` particles. |
+| Route map | MapKit `Map` with `MapPolyline` overlays and real routing; road shields as custom annotations. |
+| News lead | The article's own image, with an `AsyncImage` placeholder. |
 | QR concept | `CIQRCodeGenerator` from Core Image with a real article link. |
 
 Design tokens and their tvOS equivalents are in the
@@ -303,8 +323,8 @@ All screenshots use simulated demonstration scenarios.
 | | |
 | --- | --- |
 | ![Morning scene on a grey working day with clothing and departure advice.](assets/morning-studio/morning-workday.jpg) | ![Weather scene in heavy rain with hourly strip, two-hour precipitation timeline and radar placeholder.](assets/morning-studio/weather-rain.jpg) |
-| ![Mobility scene with a confirmed A9 incident, route diagram and advice to work from home first.](assets/morning-studio/mobility-traffic.jpg) | ![Household scene on waste collection day with dishwasher timing on a tariff chart.](assets/morning-studio/household-waste.jpg) |
-| ![News scene with an opened fictional regional story and a QR concept.](assets/morning-studio/news-qr.jpg) | ![Morning audio concept sheet with playlists, volume and gradual volume increase.](assets/morning-studio/audio.jpg) |
+| ![Mobility scene with a confirmed A9 incident on a simplified map with road shields, two alternative routes and advice to work from home first.](assets/morning-studio/mobility-traffic.jpg) | ![Household scene on waste collection day with waste, washing machine and dishwasher actions above a tariff chart.](assets/morning-studio/household-waste.jpg) |
+| ![News scene with a rotating fictional lead story, its illustration, summary and source, and the next stories.](assets/morning-studio/news.jpg) | ![Morning audio concept sheet with playlists, volume and gradual volume increase.](assets/morning-studio/audio.jpg) |
 
 ## Limitations
 
@@ -316,7 +336,10 @@ All screenshots use simulated demonstration scenarios.
   the simulated workday morning, so in the evening the greeting and the advice
   do not match.
 - The KNMI radar, real QR links, audio playback and device control are not
-  implemented.
+  implemented. News illustrations are drawn placeholders, not article images.
+- The route map is a sketch with approximate geometry, not a map service.
+- Background animation is unchanged; improvements are tracked in
+  [issue #80](https://github.com/GigaaG/habiwise/issues/80).
 - Fonts fall back to Segoe UI Variable on Windows; SF Pro is used only where the
   system provides it. No Apple fonts or symbols are bundled.
 - Checked in Microsoft Edge on Windows at 1920 × 1080. Other browsers and TV
