@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- Complete the Zonneplan fair-use handling (Task 024A, additional work on #76).
+  A persisted HTTP 429 pause now stops `login`, `select` and `refresh` before any
+  prompt or request, while the cache-only `show` stays available. A 429 met by
+  `login` or `select` is persisted like one met by `refresh`. A valid
+  `Retry-After` is honored in full instead of being capped at 24 hours; a missing
+  or invalid value keeps the 15-minute fallback. A window with zero totals and an
+  explicit null `energy_delivered_sum` is reported unavailable rather than as a
+  measured zero. Offline tests only. See the
+  [Zonneplan guide](docs/integrations/zonneplan.md#fair-use-and-caching).
+- Add the Zonneplan energy integration and portable local credentials (Task 024,
+  #75, #76; part of #6). `python -m habiwise.zonneplan` logs in with the App
+  API's OAuth authorization-code flow with PKCE and an emailed one-time code,
+  keeps the rotating tokens in the credential file and selects one household
+  without querying other addresses. It reads net power, P1 electricity and gas
+  totals, quarter-hour electricity prices, the daily gas price and the provider's
+  sustainability score into one shared local cache. `show` is cache-only and makes
+  no request; `refresh` fetches only the requested sections and only when their
+  conservative minimum interval has passed (5, 15 and 60 minutes for the meter
+  sections, tariffs until their intervals expire), stops on failure and honors
+  HTTP 429 `Retry-After`. Interval-based readings use new provider-independent
+  records in `habiwise.energy` rather than the weather observation models. The
+  optional `.local.env` (path in `HABIWISE_CREDENTIALS_FILE`, example in
+  `.local.env.example`) can also supply the KNMI keys without changing their
+  names or precedence; updates preserve other lines and replace the file
+  atomically with owner-only permissions. Automated tests and guarded children
+  never read it. Loaded Zonneplan tokens are redacted from protected output like
+  the KNMI keys. No dependency, schema or database change. Offline tests only: no
+  live request, real credential or OTP challenge was used, and Zonneplan's usage
+  conditions for recurring use are unverified. README, [configuration](docs/configuration.md#local-credentials)
+  and the [Zonneplan guide](docs/integrations/zonneplan.md) describe usage and
+  limits.
+
 - Close the isolation log reporting gap (Task 023D.7, #68). A permitted Python
   child started with a reduced environment, one without the violation-log variable
   or with it empty or pointing elsewhere, could catch a blocked network attempt and

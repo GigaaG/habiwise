@@ -18,7 +18,8 @@ explicitly import historical measurements for selected stations.
 ## Configuration and CLI
 
 Set `HABIWISE_KNMI_EDR_API_KEY` in the local environment used to launch
-Habiwise. Use an EDR API key from the KNMI Data Platform. The HTTPS request
+Habiwise, or in the optional [credential file](../configuration.md#local-credentials)
+(an environment variable that is already set wins). Use an EDR API key from the KNMI Data Platform. The HTTPS request
 uses the key directly in the Authorization header. Keep the key out of TOML
 files and shell transcripts. Habiwise rejects a station option that contains a
 configured KNMI key and redacts both keys in output, but it cannot hide a key

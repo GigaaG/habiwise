@@ -78,3 +78,73 @@ For other countries, an optional `[home.address]` can contain any of
 `address_line`, `postal_code`, `locality`, and `region`. Supply at
 least one nonempty string and use the local address format. Other country
 resolvers are deferred.
+
+## Local credentials
+
+Provider credentials can live in an optional private file instead of the shell
+environment. This keeps one installation portable between Windows, Linux, an
+Azure VM and a Raspberry Pi without a desktop keyring or a cloud secret service.
+
+```sh
+cp .local.env.example .local.env
+```
+
+Fill in only the values you use. [`.local.env.example`](../.local.env.example)
+lists them: the two KNMI API keys (`HABIWISE_KNMI_EDR_API_KEY`,
+`HABIWISE_KNMI_NOTIFICATION_API_KEY`) and the Zonneplan session
+(`HABIWISE_ZONNEPLAN_ACCESS_TOKEN`, `HABIWISE_ZONNEPLAN_REFRESH_TOKEN`,
+`HABIWISE_ZONNEPLAN_TOKEN_EXPIRES_AT`). The Zonneplan tokens are written by
+`python -m habiwise.zonneplan login`; do not type them.
+
+| Setting | Meaning |
+| --- | --- |
+| `HABIWISE_CREDENTIALS_FILE` | Path of the credential file. Defaults to `.local.env` in the working directory. It may be outside the repository. Set it to an empty value to disable the file. |
+| `HABIWISE_ZONNEPLAN_STATE` | Path of the Zonneplan cache and household selection. Defaults to `zonneplan.local.json` in the working directory. |
+
+Git ignores `.local.env`, `*.local.env` and `*.local.json`.
+
+- **Precedence.** An environment variable that is already set always wins, so
+  the existing KNMI variable names and behavior are unchanged. The file fills
+  only variables that are unset or empty. For the rotating Zonneplan tokens the
+  file wins, because it is where refreshed tokens are written; an environment
+  variable only seeds a fresh installation.
+- **Updates.** Zonneplan updates preserve every other line, comment and
+  credential. The file is replaced atomically, so a reader sees the old or the
+  new file, never a partial one. The path must be writable.
+- **Tests.** Automated tests never read it: the test harness disables the file
+  and removes the credential variables, including in child processes.
+- **Output.** Values are never printed or logged. Configured KNMI keys and
+  loaded Zonneplan tokens are redacted from command output; this covers only
+  those values, see [validation status](validation-status.md).
+
+### Protect the file
+
+The file is **unencrypted** plain text, intended for private local storage on a
+machine you control. Anyone who can read it can use your accounts.
+
+- **Linux and Raspberry Pi.** Habiwise creates the file readable by its owner
+  only (mode `0600`). Check it with `ls -l`, tighten an existing file with
+  `chmod 600 .local.env` and keep a directory outside the repository private
+  with `chmod 700`.
+- **Windows.** Keep the file in your user profile, for example
+  `%USERPROFILE%\.habiwise\credentials.env`, and point
+  `HABIWISE_CREDENTIALS_FILE` there. Do not place it in a shared, synced or
+  public folder. Windows ignores POSIX modes; rely on the profile's default
+  access control.
+
+### Move an installation to another machine
+
+Zonneplan refresh tokens rotate: every refresh invalidates the previous one, so
+two runtimes cannot share one session.
+
+1. Stop the old runtime, or finish its last command.
+2. Copy the credential file and, if you want the household selection and
+   cached snapshot, the Zonneplan cache file over a private channel. Remove the
+   copies you no longer need.
+3. Point `HABIWISE_CREDENTIALS_FILE` and `HABIWISE_ZONNEPLAN_STATE` at them on
+   the new machine and run `python -m habiwise.zonneplan show` or `refresh`.
+
+To run a second installation while the first stays active, do not copy the
+tokens. Run `login` on the new machine with its own `--installation-name`; it
+establishes an independent session. If a copied session is rejected, run
+`login` again.

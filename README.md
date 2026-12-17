@@ -17,6 +17,12 @@ privacy-focused home intelligence.
   documented PDOK endpoint. [Address setup](docs/integrations/pdok.md)
 - **Weather Intelligence:** Live station measurements, a 48-hour forecast and a
   local archive you can query offline. [See below](#weather-intelligence)
+- **Energy Intelligence (early):** Read your Zonneplan P1 meter totals,
+  quarter-hour electricity prices, the daily gas price and the provider's
+  sustainability score on demand, and review them offline from a local cache.
+  Verified against simulated responses only: no live validation yet and the
+  provider's API is unofficial. No background collection or control.
+  [Zonneplan guide](docs/integrations/zonneplan.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)
@@ -61,7 +67,8 @@ its reasoning and uncertainty, and energy and comfort timing. Your home's
 location already shapes today's calculations. [Product vision](docs/vision.md)
 
 Your data stays on your computer, and providers are contacted only when you
-ask. Habiwise refuses to store time-dependent data under a clock it cannot trust.
+ask. Provider credentials can live in one private, Git-ignored file that moves
+with your installation: see [local credentials](docs/configuration.md#local-credentials). Habiwise refuses to store time-dependent data under a clock it cannot trust.
 Newer safeguards are offline-tested only and await independent review: see the
 [validation status](docs/validation-status.md) and
 [time integrity](docs/time-integrity.md).

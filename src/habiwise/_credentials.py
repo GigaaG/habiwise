@@ -6,7 +6,11 @@ whether a value contains one and removes one from a diagnostic. Selections that
 contain a configured key are rejected before the archive is opened or any
 provider is contacted. Whatever still reaches an output path is redacted.
 
-The protection covers only these two configured values and only the output and
+An optional private credential file can supply the same variables (see
+`local_credentials`). Another adapter can add its own session secrets, such as
+rotating tokens, with `register_secret`; they are redacted like the KNMI keys.
+
+The protection covers only these configured values and only the output and
 persistence paths of this application. It does not detect arbitrary secrets and
 cannot hide a value from the operating system, which can expose command-line
 arguments to other local users, or from shell history and external tooling.
@@ -19,6 +23,8 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager, suppress
 from typing import TextIO
 
+from habiwise import local_credentials
+
 EDR_API_KEY_ENV = "HABIWISE_KNMI_EDR_API_KEY"
 NOTIFICATION_API_KEY_ENV = "HABIWISE_KNMI_NOTIFICATION_API_KEY"
 CREDENTIAL_ENVS = (EDR_API_KEY_ENV, NOTIFICATION_API_KEY_ENV)
@@ -29,9 +35,19 @@ EMBEDDED_KEY_DIAGNOSTIC = (
 )
 
 
+_MIN_REGISTERED_LENGTH = 8  # a shorter value would corrupt unrelated output
+_registered: set[str] = set()
+
+
+def register_secret(value: str) -> None:
+    """Redact a session secret, such as a token, from protected output as well."""
+    if len(value) >= _MIN_REGISTERED_LENGTH:
+        _registered.add(value)
+
+
 def configured_secrets() -> tuple[str, ...]:
-    """Return the configured, non-empty KNMI keys, longest first."""
-    values = {os.environ.get(name, "") for name in CREDENTIAL_ENVS}
+    """Return the configured, non-empty keys and registered secrets, longest first."""
+    values = {os.environ.get(name, "") for name in CREDENTIAL_ENVS} | _registered
     return tuple(sorted((value for value in values if value), key=len, reverse=True))
 
 
@@ -137,6 +153,14 @@ def _where_the_held_back_tail_starts(text: str) -> int:
     return cut
 
 
+def _load_credential_file() -> None:
+    """Let the optional credential file supply unset KNMI variables."""
+    try:
+        local_credentials.load_environment(CREDENTIAL_ENVS)
+    except local_credentials.CredentialFileError as error:
+        print(f"Credential file ignored: {error}", file=sys.stderr)
+
+
 class _Protection:
     """The one pair of wrapped streams shared by every active context."""
 
@@ -166,6 +190,7 @@ def protected_output() -> Iterator[None]:
     state = _protection
     with state.lock:
         if state.depth == 0:
+            _load_credential_file()
             state.saved = (sys.stdout, sys.stderr)
             state.wrapped = (
                 _RedactingStream(state.saved[0]),
