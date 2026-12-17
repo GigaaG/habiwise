@@ -4,12 +4,12 @@ Morning Studio is a calm, TV-style Dutch morning briefing. It is a visual
 prototype for a future native Apple TV app. It runs locally in Microsoft Edge
 and needs no network connection.
 
-> **Status: prototype on simulated data.** Weather, traffic, tariffs, waste dates,
-> news and audio in the studio are fictional demonstration data. Only the
-> sunrise, sunset and daylight times can come from your own home. A
-> [local snapshot](#local-data-snapshot) also holds a real forecast with advice,
-> ready for clients, but the studio does not display it yet. The studio itself
-> contacts no provider and controls no device.
+> **Status: prototype.** In **Vandaag (lokaal)** mode the studio shows your
+> home's actual sunrise and sunset, Open-Meteo forecast and Zonneplan
+> electricity prices from a [local snapshot](#local-data-snapshot), each
+> labelled fresh, stale or unavailable. Traffic and news stay simulated, waste
+> reminders are not shown, and the seven demonstration scenarios run entirely on
+> fictional data. The studio itself contacts no provider and controls no device.
 
 <p align="center">
   <img src="assets/morning-studio/morning-cold.jpg" alt="Morning scene on a cold winter morning: large clock, greeting, frost warning, departure advice and clothing advice over a starry blue sky." width="860">
@@ -37,22 +37,53 @@ The 1920 × 1080 canvas scales to any window and keeps a 16:9 frame.
 ### Use your own data (optional)
 
 Write a local snapshot from your [Home Profile](configuration.md#home-profile).
-Without options the command works offline: it calculates today's solar day
-with [solar geometry](solar-geometry.md) and reuses the forecast already stored
-in the snapshot.
+`--refresh` requests one weather forecast; the Zonneplan prices come from the
+cache that [`python -m habiwise.zonneplan`](integrations/zonneplan.md) keeps.
 
 ```powershell
+uv run --locked python -m habiwise.zonneplan refresh --section prices
+uv run --locked python -m habiwise.morning_studio household.local.toml --refresh
+```
+
+Reload the studio: it opens in the **Vandaag (lokaal)** mode. See
+[Actual household mode](#actual-household-mode) for what it shows and
+[Local data snapshot](#local-data-snapshot) for the options. Without a
+snapshot, Edge logs one harmless "file not found" message for `live.local.js`
+and the studio runs on demo data.
+
+### Real-data smoke test on Windows
+
+Run these from the repository root in PowerShell, with your own
+`household.local.toml` and a Zonneplan login. Each provider command respects its
+own minimum interval, so repeating a step soon after makes no new request.
+
+```powershell
+# 1. Prices: at most the requests that are due (see the Zonneplan guide).
+uv run --locked python -m habiwise.zonneplan refresh --section prices
+uv run --locked python -m habiwise.zonneplan show
+
+# 2. Snapshot with one forecast request. Expect "weather: real, prices: real".
+uv run --locked python -m habiwise.morning_studio household.local.toml --refresh
+
+# 3. Again within 15 minutes: no forecast request, the stored forecast is reused.
+uv run --locked python -m habiwise.morning_studio household.local.toml --refresh
+
+# 4. Open the studio and check the Weer and Thuis scenes.
+Start-Process msedge "$PWD\prototypes\morning-studio\index.html"
+
+# 5. Unavailable prices: point at a cache that does not exist, then reload.
+uv run --locked python -m habiwise.morning_studio household.local.toml --zonneplan-cache missing.local.json
+
+# 6. Restore the normal snapshot.
 uv run --locked python -m habiwise.morning_studio household.local.toml
 ```
 
-Reload the studio: it opens in the **Vandaag (lokaal)** mode with the real
-clock and your solar times in the weather scene, labelled *Lokaal berekend*.
-Everything else stays simulated. A snapshot from an earlier day is labelled
-*Verouderd*. Without coordinates the solar block reads *Niet beschikbaar* and
-explains what to configure. Without a snapshot, Edge logs one harmless "file
-not found" message for `live.local.js` and the studio runs on demo data.
-
-See [Local data snapshot](#local-data-snapshot) for the weather options.
+In step 4, check that the temperature, condition, wind and hourly strip match
+the forecast, that the chips read *Open-Meteo* and *Zonneplan*, that the price
+chart shows today's quarter hours with the dishwasher and washing machine
+windows, and that tomorrow is described as published or not yet known. Press
+**S** to confirm the seven demonstration scenarios still work. In step 5 the
+**Thuis** scene must read *Niet beschikbaar* with the reason, never demo prices.
 
 ## Controls
 
@@ -148,6 +179,32 @@ and a certainty. The rules are deliberately simple and explain themselves.
   overlapping the dishwasher.
 - **Waste** reminders appear only on collection day, before the put-out time.
 
+## Actual household mode
+
+**Vandaag (lokaal)** appears when a snapshot exists. `js/briefing.js`
+(`buildLive`) maps the snapshot into the same briefing shape the scenarios use.
+It adds display symbols and local times but computes no advice of its own: the
+weather and appliance advice come from Habiwise's Python application layer.
+
+| Part | Source | When the source is missing |
+| --- | --- | --- |
+| Clock, date, greeting | This computer | — |
+| Sunrise, sunset, daylight | [Solar geometry](solar-geometry.md) | *Niet beschikbaar* with the reason |
+| Current weather, hourly strip, clothing, umbrella or raincoat, frost | [Open-Meteo](integrations/open-meteo.md) via the snapshot | A *Geen actuele weersverwachting* panel with the reason |
+| Opening line and background | The same forecast | A neutral sky and *Er is nu geen actuele weersverwachting.* |
+| Price chart, dishwasher and washing machine | [Zonneplan](integrations/zonneplan.md) cache via the snapshot | *Niet beschikbaar* with the reason |
+| Two-hour precipitation, KNMI radar | Not built | *Niet beschikbaar* |
+| Waste reminders | No source connected | Not shown |
+| Mobility, news, audio | Demonstration data | Labelled *Gesimuleerd* or *Fictief*; never on the morning cards |
+
+The studio re-checks the snapshot every minute while it is open. Weather older
+than two hours turns *Verouderd* and loses its advice, the opening line says
+the forecast is outdated, passed hours and finished advice disappear, and the
+weather or prices become *Niet beschikbaar* once nothing current is left. It
+never falls back to a scenario. Real data carries its source as the chip label
+(*Open-Meteo*, *Zonneplan*); *Lokaal berekend* marks values calculated on this
+machine.
+
 ## Data and provenance
 
 `js/briefing.js` builds one plain briefing object; the presentation only reads
@@ -156,7 +213,7 @@ it. Every data block says where it came from:
 | Status | Label | Meaning |
 | --- | --- | --- |
 | `real` | Lokaal berekend | Calculated on this machine from your configuration. |
-| `stale` | Verouderd | Real, but for an earlier date. |
+| `stale` | Verouderd | Real, but older than its freshness window or for an earlier date. |
 | `unavailable` | Niet beschikbaar | Not configured or not built yet; the reason is shown. |
 | `simulated` | Gesimuleerd | Demonstration data. |
 
@@ -173,7 +230,8 @@ weather   provenance, current, developments[], hourly[], nowcast, advice[],
 mobility  provenance, journey, route[] {road, ..., path}, alternatives[]
           {id, name, minutes, deltaMinutes, segments[]}, advice, events[],
           road | null
-household provenance, tariffs {today, tomorrow}, advice[]
+household provenance, tariffs {currency, unit, today {status, slots[]
+          {startMin, endMin, price}}, tomorrow {status}} | null, advice[], nowMin
 news      provenance, fictional, sections[] {items[] {..., art}} | null
 audio     provenance, concept, playlists[], selected, playing, volume, ramp
 advice    id, kind, tone (alert|caution|info|good), symbol, certainty
@@ -197,7 +255,8 @@ title or attendees.
 the studio and for future iOS, tvOS and e-ink clients. Its Python application
 layer reuses the existing [Open-Meteo forecast adapter](integrations/open-meteo.md)
 and [solar geometry](solar-geometry.md); `habiwise.weather_briefing` turns the
-forecast into the weather block and its advice without any I/O.
+forecast into the weather block and its advice without any I/O, and
+`habiwise.energy_briefing` adds cached Zonneplan prices and appliance timing.
 
 | Command | Provider requests |
 | --- | --- |
@@ -205,6 +264,7 @@ forecast into the weather block and its advice without any I/O.
 | `… --refresh` | At most one Open-Meteo forecast request, and none when the previous attempt, successful or not, was less than 15 minutes ago. |
 | `… --simulate` | None. Stores a fixed demonstration forecast, labelled `simulated`. The refresh cooldown is kept, so switching between simulated and real weather never adds a request. |
 | `… --output-dir DIR` | Writes to `DIR` instead of `prototypes/morning-studio/data`. |
+| `… --zonneplan-cache PATH` | None. Reads prices from another Zonneplan cache file. |
 
 The command writes two Git-ignored files with the same content:
 `live.local.json`, which is also the store for the next run, and
@@ -266,25 +326,47 @@ It is given for real and simulated weather only.
 | `frost` | The coldest air temperature in the next 12 hours is at or below 0 °C. | No road surface temperature: `surfaceTemperatureC` is `null` and `slipperyRisk` is `possible`. |
 
 `dry-from` needs a precipitation nowcast and `outdoor-window` a probability,
-so neither is produced yet. Departure and household advice need traffic and
-tariff data.
+so neither is produced yet. Departure advice needs traffic data; appliance
+advice comes from the [household block](#household-block).
 
-### Next: Zonneplan tariffs
+### Household block
 
-The snapshot has no tariff block yet. The minimal path reuses the
-[Zonneplan integration](integrations/zonneplan.md) without a second client or
-cache:
+`habiwise.energy_briefing` reads the [Zonneplan](integrations/zonneplan.md)
+cache offline, exactly as `python -m habiwise.zonneplan show` does. The snapshot
+command never calls the Zonneplan API, needs no Zonneplan credentials and never
+writes the cache; all requests stay in `python -m habiwise.zonneplan refresh`
+with its minimum intervals and `Retry-After` pause. `--zonneplan-cache PATH`
+reads another cache file; by default it uses the same path as the Zonneplan CLI.
+Account and connection identifiers stay in the cache.
 
-1. Keep all Zonneplan requests in `python -m habiwise.zonneplan refresh`, with
-   its own minimum intervals, shared cache and `Retry-After` pause. The snapshot
-   command never calls the Zonneplan API and needs no Zonneplan credentials.
-2. Have the snapshot read the cache offline, as `show` does, through
-   `habiwise.zonneplan_cache`, and map today's and any published tomorrow's
-   `TariffInterval` records to a `household.tariffs` block in EUR per kWh with
-   instants in the home timezone.
-3. Label the block `real` while the cache is fresh, `stale` when `show` would,
-   and `unavailable` with a reason when nothing is cached or no household is
-   selected. Account identifiers stay in the cache.
+```text
+household provenance (real|stale|unavailable), reason (when unavailable)
+          source {provider, section}, fetchedAt, currency, unit, taxIncluded,
+          validUntil
+          tariffs {today {date, intervals[] {start, end, price}},
+                   tomorrow {date, status (published|not-published|unknown),
+                             intervals[]}}
+          advice[] id, kind, tone, certainty, params, reason {kind, params}
+```
+
+| Provenance | When |
+| --- | --- |
+| `real` | The cache is fresh by the Zonneplan integration's own rules. |
+| `stale` | A refresh is due, but a cached price still covers now. Prices already published stay valid, so the advice remains; tomorrow becomes `unknown`. |
+| `unavailable` | `no-cache`, `not-selected`, `cache-invalid` (the file is left unchanged), `clock-before-cache`, or `no-current-prices`. |
+
+Prices include tax where Zonneplan reports it. `validUntil` is the end of the
+continuous published prices from now. Tomorrow counts as `published` only when
+cached intervals cover the whole day; an unpublished day is never estimated.
+
+| Advice | Rule |
+| --- | --- |
+| `dishwasher-delay`, `dishwasher-anytime` | Daily. The cheapest quarter-hour start from now that finishes by 18:00; after that, the cheapest start that still finishes today. `delay` when it saves at least €0.05 against starting now. |
+| `washer-today`, `washer-postpone` | The cheapest start today that finishes by 22:00 and avoids the dishwasher run. Postpone only when tomorrow's prices are published and save at least €0.20 and 30%; then the advice is `known`, with tomorrow's start. |
+
+Appliance profiles are fixed for now: dishwasher 1.05 kWh over 165 minutes,
+washing machine 1.4 kWh over 120 minutes, energy spread evenly. A run is only
+proposed where every quarter hour has a published price.
 
 ## From prototype to SwiftUI
 
@@ -333,13 +415,18 @@ All screenshots use simulated demonstration scenarios.
 
 ## Limitations
 
-- The studio shows simulated data except solar times. The snapshot's weather
-  block is not yet mapped into the studio's briefing model; no tariff, traffic,
-  waste, calendar or news integration feeds the studio yet.
-- `--refresh` was tested offline with a fake provider only.
-- In **Vandaag (lokaal)** mode the clock is real but the advice is computed for
-  the simulated workday morning, so in the evening the greeting and the advice
-  do not match.
+- Traffic, news, calendar and waste have no real source in the studio yet.
+  Mobility and news stay simulated and labelled; waste reminders are hidden in
+  **Vandaag (lokaal)**.
+- The weather has no precipitation probability, nowcast, road surface
+  temperature or expected developments; the hourly strip shows model
+  precipitation for the hour that ends at the label.
+- Appliance profiles, the 18:00 dinner deadline and the 22:00 washing deadline
+  are fixed; there is no configuration for them yet.
+- The live mapping and display states were checked offline in headless
+  Chromium with fixture snapshots; `--refresh` and the Zonneplan cache path
+  were tested with fake providers only. The maintainer smoke test above
+  covers the real sources.
 - The KNMI radar, real QR links, audio playback and device control are not
   implemented. News illustrations are drawn placeholders, not article images.
 - The route map is a sketch with approximate geometry, not a map service.

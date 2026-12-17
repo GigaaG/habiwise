@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Connect the Morning Studio to actual household data (Task 027). The
+  **Vandaag (lokaal)** mode now shows the snapshot's Open-Meteo forecast
+  (temperature, feels-like, condition, wind, hourly strip), clothing, umbrella
+  or raincoat and frost advice, a weather-dependent opening line and background,
+  the solar times, and today's Zonneplan quarter-hour prices with dishwasher and
+  washing-machine start times. `habiwise.energy_briefing` reads the Zonneplan
+  cache offline and never requests or writes it; tomorrow's prices are used only
+  once published, never estimated. The snapshot gains a `household` block,
+  `--zonneplan-cache` and a WMO-derived `condition` and `freshUntil` in the
+  weather block. The studio re-checks freshness every minute and shows stale or
+  unavailable data as such, never as demonstration data; mobility and news stay
+  simulated and labelled, waste reminders are hidden. The seven scenarios are
+  unchanged. Breaking changes to the unstable briefing contract:
+  `household.tariffs.today.hourly` became `slots[]` and `household.nowHour`
+  became `nowMin`. No new dependency.
+  [Morning Studio](docs/morning-studio.md#actual-household-mode)
+
 - Add live weather to the Morning Studio snapshot. `python -m habiwise.morning_studio`
   now writes `live.local.json` beside `live.local.js` and re-evaluates the stored
   forecast offline. `--refresh` makes at most one Open-Meteo request, and none

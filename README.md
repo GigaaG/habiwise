@@ -26,11 +26,11 @@ privacy-focused home intelligence.
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)
-- **Morning Studio prototype:** Explore a calm, TV-style Dutch morning briefing
-  in Edge with seven demonstration scenarios. The studio still shows simulated
-  data. A local snapshot for it and future clients now holds your home's sunrise
-  and sunset, plus an explicitly refreshed forecast with clothing, rain and frost
-  advice, each labelled real, stale, unavailable or simulated.
+- **Morning Studio prototype:** A calm, TV-style Dutch morning briefing in
+  Edge. Its **Vandaag** mode shows your actual forecast, sunrise and sunset and
+  Zonneplan electricity prices with clothing, umbrella, frost, dishwasher and
+  washing-machine advice, each marked fresh, stale or unavailable. Traffic and
+  news remain simulated, and seven demonstration scenarios run on fictional data.
   [Morning Studio](docs/morning-studio.md)
 - **Capability Discovery:** Explore temperature, relative humidity and sensor
   availability with a fictional household simulator. No physical devices
@@ -68,11 +68,11 @@ home. **Planned:** solar production forecasts for your roof.
 
 ### What does it mean for your home?
 
-**Planned, not available yet:** a daily Morning Briefing on real data, advice
-that explains its reasoning and uncertainty, and energy and comfort timing.
-Your home's location already shapes today's calculations.
-**Prototype today:** the [Morning Studio](docs/morning-studio.md) shows how that
-briefing could look on a TV, using simulated data. [Product vision](docs/vision.md)
+**Prototype today:** the [Morning Studio](docs/morning-studio.md) briefs you on
+a TV with your actual weather and electricity prices: what to wear, whether to
+take an umbrella, frost, and when to start the dishwasher and washing machine,
+each with its reasoning. **Planned:** traffic, news, comfort timing and a
+native app. [Product vision](docs/vision.md)
 
 <p align="center">
   <img src="docs/assets/morning-studio/mobility-traffic.jpg" alt="Morning Studio prototype with simulated data: a simplified route map with Dutch road shields shows an A9 incident adding 49 minutes and two alternative routes; the advice is to work from home first and leave at 09:15." width="720">
