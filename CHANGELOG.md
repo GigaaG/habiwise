@@ -16,6 +16,16 @@
   [report](docs/integrations/here-routing.md) record the maintainer's live
   smoke test. No scheduler, database, new dependency, EV routing or Morning
   Studio change. [Commute guide](docs/commute.md)
+- Add a departure advisor to the commute command (Task 028D):
+  `habiwise.departure_advisor` recommends leave now, take the alternative,
+  work from home first and leave later, or expect significant delays by
+  comparing estimated arrival times of your route, alternatives and later
+  departures, with documented thresholds and an optional `--arrive-by HH:MM`.
+  Causes are reported, possible or unknown, never invented. Corrects 028C:
+  NDW situations with unknown direction are kept apart from confirmed
+  same-direction ones, and records of one NDW situation are shown once.
+  Breaking change to the unstable commute model: `EventsOnRoute.candidates`
+  became `confirmed` and `unconfirmed` situations. No new dependency.
 - Add an NDW traffic data discovery report (Task 028A):
   [docs/integrations/ndw-traffic.md](docs/integrations/ndw-traffic.md) and the
   offline analysis script `scripts/ndw_discovery.py`. Exploratory only: no

@@ -35,6 +35,8 @@ privacy-focused home intelligence.
 - **Commute Intelligence (early, command line):** How long your drive takes now
   versus typical and free-flow, your preferred route next to the fastest, a
   later departure, and the NDW traffic events on your route in your direction.
+  A deterministic advisor recommends leaving now, another route, leaving later
+  or expecting delays by comparing arrival times, without inventing a cause.
   Read-only, on demand, at most four HERE requests per run. The HERE request
   shape was verified live by the maintainer; the combined command is verified
   against fictional responses only and is not in Morning Studio yet.
