@@ -176,20 +176,71 @@ def test_live_run_stays_private(
     assert "x-unrelated" not in output.read_text(encoding="utf-8")
 
 
-def test_rate_limit_is_not_retried_and_hides_the_key(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("code", [401, 429, 500])
+def test_a_failed_response_stops_the_run_and_hides_the_provider_title(
+    code: int, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     commute = here.load_commute(commute_file(tmp_path, via=False))
-    body = io.BytesIO(json.dumps({"title": f"Too many requests {KEY}"}).encode())
-    error = HTTPError(
-        "https://router.invalid/", 429, "Too Many Requests", Message(), body
-    )
+    title = f"Bad request near {ORIGIN} with {KEY}"
+    body = io.BytesIO(json.dumps({"title": title}).encode())
+    error = HTTPError("https://router.invalid/", code, "Failed", Message(), body)
     opener = Opener(error)
+    output = tmp_path / "d.local.json"
+    status = here.run(here.plan_steps(commute, NOW), KEY, output, None, opener)
+    shown = capsys.readouterr().out + output.read_text(encoding="utf-8")
+    assert status == 1 and len(opener.urls) == 1
+    assert f"HTTP {code}" in shown
+    for private in (KEY, ORIGIN, "Bad request"):
+        assert private not in shown
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"routes": []},
+        {"routes": [{"sections": [{"summary": {"length": 5}}]}]},
+        {"notRoutes": 1},
+    ],
+)
+def test_an_unusable_route_response_stops_the_run(
+    reply: object, tmp_path: Path
+) -> None:
+    commute = here.load_commute(commute_file(tmp_path, via=True))
+    opener = Opener(reply)
     status = here.run(
         here.plan_steps(commute, NOW), KEY, tmp_path / "d.local.json", None, opener
     )
     assert status == 1 and len(opener.urls) == 1
-    assert KEY not in capsys.readouterr().out
+
+
+def test_missing_duration_fields_are_unavailable_not_zero(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    partial = {
+        "summary": {"duration": 600, "length": 9000},
+        "polyline": SECTION["polyline"],
+    }
+    summary = here.summarise_route({"sections": [partial]})
+    assert summary["seconds"] == {
+        "duration": 600,
+        "baseDuration": None,
+        "typicalDuration": None,
+        "length": 9000,
+    }
+    assert summary["trafficDelaySeconds"] is None
+    assert summary["versusTypicalSeconds"] is None
+    commute = here.load_commute(commute_file(tmp_path, via=False))
+    reply = {"routes": [{"sections": [partial]}]}
+    here.run(
+        here.plan_steps(commute, NOW),
+        KEY,
+        tmp_path / "d.local.json",
+        None,
+        Opener(reply),
+    )
+    out = capsys.readouterr().out
+    assert "free-flow unavailable" in out and "delay unavailable" in out
+    assert "free-flow 0" not in out
 
 
 def test_route_summary_reports_delay_roads_and_jams() -> None:

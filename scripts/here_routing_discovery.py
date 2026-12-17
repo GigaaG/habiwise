@@ -9,7 +9,8 @@ prints the plan (no network, no key needed).
     uv run python scripts/here_routing_discovery.py --commute commute.local.toml --live
 
 The key is read like the other providers: `HABIWISE_HERE_API_KEY` from the
-environment or the private credential file (`.local.env`).
+environment or the private credential file (`HABIWISE_CREDENTIALS_FILE`, the
+`--credentials` option, or `.local.env` in the working directory).
 """
 
 from __future__ import annotations
@@ -308,11 +309,8 @@ def send(
         body = json.loads(raw) if size <= _MAX_BYTES else None
     except ValueError:
         body = None
-    error_text = None
-    if status != 200:
-        title = body.get("title") if isinstance(body, dict) else None
-        error_text = f"HTTP {status}" + (f": {str(title)[:80]}" if title else "")
-        error_text = error_text.replace(key, "[redacted]")
+    # Provider error titles and messages are never shown: they may echo request values.
+    error_text = f"HTTP {status}" if status != 200 else None
     return Reply(status, body, kept, size, error_text)
 
 
@@ -329,14 +327,48 @@ def _span_ranges(section: dict[str, Any]) -> Iterator[tuple[int, int, dict[str, 
         yield span.get("offset", 0), end, span
 
 
+def _total(sections: Sequence[dict[str, Any]], field: str) -> int | None:
+    """Sum a section summary field; None (unavailable) when any section lacks it."""
+    total = 0.0
+    for section in sections:
+        value = (section.get("summary") or {}).get(field)
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return None
+        total += value
+    return int(total) if sections else None
+
+
+def _difference(a: int | None, b: int | None) -> int | None:
+    return None if a is None or b is None else a - b
+
+
+def usable_routes(body: Any) -> bool:
+    """A route response is usable when every route has sections with a duration."""
+    routes = body.get("routes") if isinstance(body, dict) else None
+    return (
+        isinstance(routes, list)
+        and bool(routes)
+        and all(
+            isinstance(route, dict)
+            and isinstance(route.get("sections"), list)
+            and all(isinstance(section, dict) for section in route["sections"])
+            and summarise_route(route)["seconds"]["duration"] is not None
+            for route in routes
+        )
+    )
+
+
+def _show(value: int | None, unit: str) -> str:
+    return "unavailable" if value is None else f"{value} {unit}"
+
+
 def summarise_route(route: dict[str, Any]) -> dict[str, Any]:
     """Durations, roads and congestion of one route, without any coordinates."""
     sections = route.get("sections", [])
-    totals = {"duration": 0, "baseDuration": 0, "typicalDuration": 0, "length": 0}
-    for section in sections:
-        summary = section.get("summary", {})
-        for field in totals:
-            totals[field] += int(summary.get(field, 0))
+    totals = {
+        field: _total(sections, field)
+        for field in ("duration", "baseDuration", "typicalDuration", "length")
+    }
     numbers: dict[str, dict[str, int]] = {}
     names: dict[str, int] = {}
     jam_spans = []
@@ -365,8 +397,10 @@ def summarise_route(route: dict[str, Any]) -> dict[str, Any]:
     return {
         "sections": len(sections),
         "seconds": totals,
-        "trafficDelaySeconds": totals["duration"] - totals["baseDuration"],
-        "versusTypicalSeconds": totals["duration"] - totals["typicalDuration"],
+        "trafficDelaySeconds": _difference(totals["duration"], totals["baseDuration"]),
+        "versusTypicalSeconds": _difference(
+            totals["duration"], totals["typicalDuration"]
+        ),
         "polylinePoints": points,
         "labels": [
             label.get("name", {}).get("value") for label in route.get("routeLabels", [])
@@ -558,8 +592,16 @@ def run(
         }
         if reply.error:
             entry["error"] = reply.error
-            shareable.append(f"{step.name}: {reply.error}")
-            stop = reply.status in (0, 401, 403, 429)  # no point continuing
+            shareable.append(f"{step.name}: {reply.error}; stopping")
+            stop = True  # do not spend the rest of the budget after a failure
+        elif step.base == TRAFFIC and not (
+            isinstance(reply.body, dict) and isinstance(reply.body.get("results"), list)
+        ):
+            shareable.append(f"{step.name}: unusable response; stopping")
+            stop = True
+        elif step.base == ROUTER and not usable_routes(reply.body):
+            shareable.append(f"{step.name}: unusable route response; stopping")
+            stop = True
         elif step.base == TRAFFIC:
             entry["traffic"] = summarise_traffic(reply.body)
             shareable.append(
@@ -580,9 +622,12 @@ def run(
             for number, route in enumerate(routes):
                 seconds = route["seconds"]
                 shareable.append(
-                    f"{step.name} route {number}: {seconds['duration']} s now/at departure, "
-                    f"{seconds['baseDuration']} s free-flow, {seconds['typicalDuration']} s typical, "
-                    f"{seconds['length']} m, delay {route['trafficDelaySeconds']} s, "
+                    f"{step.name} route {number}: "
+                    f"duration {_show(seconds['duration'], 's')}, "
+                    f"free-flow {_show(seconds['baseDuration'], 's')}, "
+                    f"typical {_show(seconds['typicalDuration'], 's')}, "
+                    f"length {_show(seconds['length'], 'm')}, "
+                    f"delay {_show(route['trafficDelaySeconds'], 's')}, "
                     f"roads {sorted(route['roadNumbersMetres'])}, incidents {len(route['incidents'])}"
                 )
         detail["requests"].append(entry)

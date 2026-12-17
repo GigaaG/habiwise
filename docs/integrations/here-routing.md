@@ -18,7 +18,8 @@ was made during development, in CI or in this report. Fill in the
 - It reads your origin, destination and optional waypoints from a private
   `commute.local.toml` (Git ignores `*.local.toml`) and the key
   `HABIWISE_HERE_API_KEY` from the environment or the
-  [private credential file](../configuration.md#local-credentials).
+  [private credential file](../configuration.md#local-credentials)
+  (`HABIWISE_CREDENTIALS_FILE`, or `--credentials`).
 - It never prints, logs or stores the key or any coordinate. The console shows a
   **shareable summary** (durations, road numbers, counts). A **private detail
   file** (`here-discovery.local.json`, ignored by Git) adds road names and the
@@ -45,9 +46,11 @@ Run these from the repository root. All values below are fictional.
 # 1. Install the pinned dependencies once.
 uv sync --locked
 
-# 2. Put the key in the private credential file (skip if it is already there).
-if (-not (Test-Path .local.env)) { Copy-Item .local.env.example .local.env }
-notepad .local.env        # set HABIWISE_HERE_API_KEY=<your key>, save, close
+# 2. Use your existing portable credential file and add the HERE key to it.
+#    Do not create another file. (Without this line the script would look for
+#    .local.env in the repository folder.)
+$env:HABIWISE_CREDENTIALS_FILE = "$env:USERPROFILE\.habiwise\.local.env"
+notepad $env:HABIWISE_CREDENTIALS_FILE   # add a line: HABIWISE_HERE_API_KEY=<your key>
 
 # 3. Describe the commute in a private file. Replace the fictional coordinates
 #    with your own; `via` is optional and may hold several points.
@@ -69,9 +72,11 @@ uv run python scripts/here_routing_discovery.py --commute commute.local.toml --l
 ```
 
 Run it once on a weekday morning shortly before you leave, so the three
-departure times fall inside the commute. If the first request fails with `401`
-or `403` the script stops after that request. A `429` stops it too. Do not
-rerun it in a loop. To check the transaction count (see below), note your HERE
+departure times fall inside the commute. The script **stops at the first
+unsuccessful HTTP response or unusable route response** (no routes, or no
+duration) instead of spending the remaining requests, and reports only the
+status code, never the provider's error text. Fields HERE does not return are
+shown as `unavailable`, not as zero. Do not rerun it in a loop. To check the transaction count (see below), note your HERE
 usage in the dashboard before and after the run.
 
 Share the "Shareable summary" block from the console. Keep
