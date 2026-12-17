@@ -238,3 +238,6 @@ __marimo__/
 *-journal
 *-wal
 *-shm
+
+# Downloaded news photographs (Morning Studio, local only)
+prototypes/morning-studio/data/news/
