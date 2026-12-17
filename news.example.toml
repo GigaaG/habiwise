@@ -1,0 +1,34 @@
+# Fictional example. Copy to news.local.toml (ignored by git) and use your own feeds:
+#   python -m habiwise.morning_studio household.local.toml --news news.local.toml --refresh-news
+# Each [[sources]] entry is one RSS 2.0 feed. Check the publisher's terms first; see
+# docs/integrations/news-rss.md. Headlines and links are shown, nothing else by default.
+
+[[sources]]
+id = "national"                  # a-z, 0-9 and "-"
+name = "Example National News"   # shown when no logo is set
+url = "https://feeds.example.org/national.xml"   # https only
+language = "nl"
+region = "NL"
+scope = "national"               # label on screen: national, regional or local
+priority = 1                     # lower first; sources take turns in this order
+max_articles = 4                 # per source in the carousel (default 4)
+max_age_hours = 72               # older articles are left out (default 72)
+# introductions = true           # show the first paragraph; only if the terms allow it
+# logo = "logos/national.svg"    # a logo file you may use; png, svg, jpg or webp, up to 100 KB
+
+[[sources]]
+id = "regional"
+name = "Example Regional News"
+url = "https://feeds.example.org/regional.xml"
+language = "nl"
+region = "NL-NH"
+scope = "regional"
+priority = 2
+max_age_hours = 168              # regional feeds can be quiet
+
+[[sources]]
+id = "alkmaar"
+name = "Example Town News"
+url = "https://feeds.example.org/town.xml"
+scope = "local"
+enabled = false                  # configured but never requested

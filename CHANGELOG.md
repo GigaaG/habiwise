@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Bring real news into Morning Studio (Task 029): a provider-neutral news model
+  (`habiwise.news`), an RSS 2.0 adapter (`habiwise.rss_news`), local source
+  configuration (`news.local.toml`, see `news.example.toml`) and a `news` block in
+  the studio snapshot. `python -m habiwise.morning_studio ... --news FILE
+  --refresh-news` makes at most one request per enabled feed and none for a feed
+  asked less than 30 minutes ago, failed attempts included, with conditional
+  requests, no redirects, no retries and a size cap. The last result is kept when
+  a request fails and labelled real (60 minutes), stale (12 hours) or dropped, per
+  source. Selection is deterministic: recent, duplicate-free, sources take turns
+  in priority order. The **Nieuws** scene keeps the lead-and-list carousel with a
+  typography-led lead, optional local logo, status chip and a real link to the
+  publisher's page; a configured news file never falls back to fictional news.
+  Introductions are opt-in and photographs are not used because reuse rights are
+  not established; the feeds' descriptions often hold the complete article and
+  are never stored in full. `scripts/news_discovery.py` gives a bounded look at
+  feeds. Verified feed findings and usage conditions:
+  [News feeds](docs/integrations/news-rss.md). No database, scheduler or new
+  dependency; no Noordhollands Dagblad.
 - Add a read-only commute estimate (Tasks 028B and 028C, still in review):
   `python -m habiwise.commute_cli` combines HERE Routing API v8 estimates
   (current, typical and free-flow duration, alternatives, your preferred route
