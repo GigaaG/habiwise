@@ -16,6 +16,13 @@
   [report](docs/integrations/here-routing.md) record the maintainer's live
   smoke test. No scheduler, database, new dependency, EV routing or Morning
   Studio change. [Commute guide](docs/commute.md)
+- Refine Morning Studio (Task 028F): the traffic screen shows journey time,
+  arrival and the difference with typical first, with compact alternatives (road
+  shields); later departures moved into the advice explanation; stale commute
+  data is dimmed and never leads the advice; the map overlay text is gone. The
+  household chart is now a rolling 24-hour window from the current quarter hour
+  that includes tomorrow's published prices and leaves unknown intervals empty.
+  Fixed advice sheets being dimmed by the news-card gradient.
 - Show the commute in Morning Studio (Task 028E): `python -m
   habiwise.morning_studio ... --commute FILE --refresh-commute` makes one bounded
   request set (at most every ten minutes) and stores a display-neutral `commute`

@@ -169,6 +169,18 @@ benefit. The advisor recommended *leave now*, and NDW reported one
 same-direction obstruction. That run is the first live validation of the
 combined command and the advisor.
 
+**Task 028E/028F, live Morning Studio (maintainer, 2026-12-17):** the full
+studio smoke test succeeded with weather, Zonneplan prices, HERE routing, NDW
+and departure advice. The briefly missing weather was caused by the test
+worktree lacking the PDOK address-resolution cache; copying that cache fixed
+it, and no weather defect remains.
+
+**Expiry semantics.** The two-hour limit controls what the studio *displays*
+and when the commute block is *removed on the next snapshot rewrite*. It is not
+a guarantee that the file is physically cleaned two hours after the request:
+until the snapshot is rewritten, the stored block remains on disk, though the
+studio shows it as unavailable.
+
 Offline tests with fictional responses cover the model, both adapters, the
 advisor (including the maintainer's verified 028B smoke-test numbers as an
 offline example, which advise *leave now*), the command, the studio block (ageing,

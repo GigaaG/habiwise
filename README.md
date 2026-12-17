@@ -41,7 +41,7 @@ privacy-focused home intelligence.
   Read-only, on demand, at most four HERE requests per run. The command and
   advisor passed the maintainer's live smoke test. Morning Studio shows the
   departure advice and a true-shape route drawing after an explicit
-  `--refresh-commute`; that studio screen is checked against fixtures only.
+  `--refresh-commute`; the studio smoke test passed live; the final screen layout is checked against fixtures. The Thuis scene shows a rolling 24-hour price chart.
   [Commute guide](docs/commute.md)
 - **Capability Discovery:** Explore temperature, relative humidity and sensor
   availability with a fictional household simulator. No physical devices

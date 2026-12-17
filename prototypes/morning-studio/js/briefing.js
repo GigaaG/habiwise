@@ -456,6 +456,31 @@
     };
   }
 
+  // The demonstration household runs on a fixed scenario clock and fictional hourly
+  // prices for the scenario day only; later hours stay unknown.
+  function demoHousehold(s, asOf, nowMin, waste, dish, washer) {
+    var offset = s.utcOffset;
+    var offsetMin = (offset.charAt(0) === "-" ? -1 : 1) * (Number(offset.slice(1, 3)) * 60 + Number(offset.slice(4, 6)));
+    var midnight = Date.parse(s.date + "T00:00:00" + offset);
+    var advice = householdOrder(waste, [dish, washer].filter(Boolean)).map(function (a) {
+      if (!a.params.startAt || !a.params.finishAt || a.kind === "washer-postpone") return a;
+      var start = toMin(a.params.startAt);
+      var end = toMin(a.params.finishAt);
+      if (end <= start) end += DAY;
+      return Object.assign({}, a, { chartWindow: { startMs: midnight + start * 60000, endMs: midnight + end * 60000 } });
+    });
+    var slots = s.energy.today.map(function (price, hour) {
+      return { startMs: midnight + hour * 3600000, endMs: midnight + (hour + 1) * 3600000, price: price };
+    });
+    return {
+      provenance: simulated("Gesimuleerde dynamische tarieven", asOf),
+      tariffs: { currency: "EUR", unit: "kWh", tomorrow: { status: s.energy.tomorrow.status, publishedAround: "13:00", driver: s.energy.tomorrow.driver } },
+      chart: priceChart(slots, midnight + nowMin * 60000, { offsetMin: offsetMin }),
+      advice: advice,
+      nowMin: nowMin,
+    };
+  }
+
   // ---- headline ---------------------------------------------------------------
   function headline(s, parts) {
     var m = parts.mobility;
@@ -575,20 +600,7 @@
         radar: { provenance: { status: "unavailable", source: "KNMI-radar", asOf: null, reason: "planned" } },
       },
       mobility: mob,
-      household: {
-        provenance: simulated("Gesimuleerde dynamische tarieven", asOf),
-        tariffs: {
-          currency: "EUR",
-          unit: "kWh",
-          today: {
-            status: "published",
-            slots: s.energy.today.map(function (price, hour) { return { startMin: hour * 60, endMin: hour * 60 + 60, price: price }; }),
-          },
-          tomorrow: { status: s.energy.tomorrow.status, publishedAround: "13:00", driver: s.energy.tomorrow.driver },
-        },
-        advice: householdOrder(waste, [dish, washer].filter(Boolean)),
-        nowMin: nowMin,
-      },
+      household: demoHousehold(s, asOf, nowMin, waste, dish, washer),
       news: sections.length ? {
         provenance: simulated("Fictieve voorbeeldberichten", asOf),
         fictional: true,
@@ -601,6 +613,39 @@
       return briefing[id] !== null && briefing[id] !== undefined;
     });
     return briefing;
+  }
+
+  // ---- rolling price window ---------------------------------------------------------
+  // The electricity chart shows the next 24 hours from the current quarter-hour,
+  // not midnight to midnight. Slots are absolute instants, so midnight and
+  // daylight-saving changes need no special cases. Intervals without a published
+  // price are simply absent; nothing is estimated.
+  var QUARTER = 15 * 60000;
+  var WINDOW = 24 * 3600000;
+
+  /** Local clock parts of an instant in a zone: {timeZone} or {offsetMin}. */
+  function zoneParts(ms, zone) {
+    if (zone.timeZone) {
+      var f = new Intl.DateTimeFormat("en-CA", { timeZone: zone.timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms));
+      var get = function (t) { return Number(f.filter(function (x) { return x.type === t; })[0].value); };
+      return { date: get("year") * 10000 + get("month") * 100 + get("day"), h: get("hour"), m: get("minute") };
+    }
+    var d = new Date(ms + zone.offsetMin * 60000);
+    return { date: d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(), h: d.getUTCHours(), m: d.getUTCMinutes() };
+  }
+
+  function priceChart(slots, nowMs, zone) {
+    var startMs = Math.floor(nowMs / QUARTER) * QUARTER;
+    var endMs = startMs + WINDOW;
+    var visible = slots.filter(function (x) { return x.endMs > startMs && x.startMs < endMs && isFinite(x.price); })
+      .sort(function (a, b) { return a.startMs - b.startMs; });
+    var prices = visible.map(function (x) { return x.price; });
+    return {
+      startMs: startMs, endMs: endMs, nowMs: nowMs, zone: zone, slots: visible,
+      minPrice: prices.length ? Math.min.apply(null, prices) : null,
+      maxPrice: prices.length ? Math.max.apply(null, prices) : null,
+      knownUntilMs: visible.length ? visible[visible.length - 1].endMs : null,
+    };
   }
 
   // ---- actual household data ---------------------------------------------------
@@ -720,33 +765,37 @@
 
   function minutesOf(instant) { return toMin(hhmm(instant)); }
 
-  function liveHousehold(lh, now, nowMin, today) {
+  function liveHousehold(lh, now, nowMin, today, timeZone) {
     var empty = function (provenance) {
-      return { provenance: provenance, tariffs: null, advice: [], nowMin: nowMin };
+      return { provenance: provenance, tariffs: null, chart: null, advice: [], nowMin: nowMin };
     };
     if (!lh || !lh.tariffs) return empty(unavailable("Zonneplan", lh ? lh.reason : "missing-snapshot", lh && lh.fetchedAt));
-    if (now >= new Date(lh.validUntil) || lh.tariffs.today.date !== today) {
+    // Prices cover the moment they are shown for, not a calendar day: a snapshot
+    // written yesterday evening with tomorrow's prices stays valid after midnight.
+    if (now >= new Date(lh.validUntil)) {
       return empty(unavailable("Zonneplan", "no-current-prices", lh.fetchedAt));
     }
     var tomorrow = tomorrowStatus(lh.tariffs.tomorrow, now);
+    var slots = lh.tariffs.today.intervals.concat(lh.tariffs.tomorrow.intervals || []).map(function (i) {
+      return { startMs: Date.parse(i.start), endMs: Date.parse(i.end), price: i.price };
+    });
     return {
       provenance: { status: lh.provenance, source: "Zonneplan · dynamische stroomtarieven", sourceLabel: "Zonneplan", asOf: lh.fetchedAt },
       tariffs: {
         currency: lh.currency,
         unit: lh.unit,
         taxIncluded: lh.taxIncluded,
-        today: {
-          status: "published",
-          slots: lh.tariffs.today.intervals.map(function (i) {
-            var end = minutesOf(i.end);
-            return { startMin: minutesOf(i.start), endMin: end === 0 ? DAY : end, price: i.price };
-          }),
-        },
         tomorrow: { status: tomorrow, publishedAround: "13:00" },
       },
+      chart: priceChart(slots, now.getTime(), { timeZone: timeZone }),
       advice: lh.advice.filter(function (a) { return stillRelevant(a, now); }).map(function (a) {
         var mapped = liveAdvice(a, null);
         if (a.kind === "washer-today") mapped.params.tomorrowStatus = tomorrow;
+        // Absolute run window, for highlighting on the rolling chart. A postponed
+        // wash starts tomorrow and is not highlighted.
+        if (a.params.startAt && a.params.finishAt && a.kind !== "washer-postpone") {
+          mapped.chartWindow = { startMs: Date.parse(a.params.startAt), endMs: Date.parse(a.params.finishAt) };
+        }
         return mapped;
       }),
       nowMin: nowMin,
@@ -772,7 +821,7 @@
     var demo = build(base, {});
     var solar = liveSolar(live, options.today || local.date);
     var weather = liveWeather(live.weather, now, solar);
-    var household = liveHousehold(live.household, now, nowMin, options.today || local.date);
+    var household = liveHousehold(live.household, now, nowMin, options.today || local.date, live.timezone || "Europe/Amsterdam");
     var frost = weather.advice.filter(function (a) { return a.kind === "frost"; })[0];
     var rain = weather.advice.filter(function (a) { return a.kind === "umbrella" || a.kind === "raincoat"; })[0];
     var c = weather.current;
@@ -799,8 +848,12 @@
     var commute = live.commute || null;
     var demoTraffic = !commute || (commute.provenance === "unavailable" && commute.reason === "not-configured");
     var mobilityValue = demoTraffic ? demo.mobility : liveMobility(commute, now);
-    var commuteAdvice = mobilityValue && mobilityValue.live ? [mobilityValue.advice] : [];
-    var morningAdvice = weather.advice.concat(household.advice)
+    // Stale travel time is not a recommendation: it joins the other cards in
+    // normal order instead of leading the morning screen.
+    var commuteLive = mobilityValue && mobilityValue.live ? mobilityValue : null;
+    var commuteAdvice = commuteLive && commuteLive.provenance.status === "real" ? [commuteLive.advice] : [];
+    var commuteStale = commuteLive && commuteLive.provenance.status === "stale" ? [commuteLive.advice] : [];
+    var morningAdvice = weather.advice.concat(household.advice, commuteStale)
       .map(function (a, i) { return { advice: a, i: i }; })
       .sort(function (a, b) { return rank[a.advice.tone] - rank[b.advice.tone] || a.i - b.i; })
       .map(function (x) { return Object.assign({}, x.advice, { pinned: x.advice.tone === "alert" }); });
@@ -832,5 +885,5 @@
     return briefing;
   }
 
-  H.briefing = { build: build, buildLive: buildLive, toMin: toMin, fromMin: fromMin, SCHEMA: SCHEMA, VERSION: VERSION };
+  H.briefing = { zoneParts: zoneParts, build: build, buildLive: buildLive, toMin: toMin, fromMin: fromMin, SCHEMA: SCHEMA, VERSION: VERSION };
 })((window.Habiwise = window.Habiwise || {}));

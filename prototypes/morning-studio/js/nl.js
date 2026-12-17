@@ -160,7 +160,7 @@
           title: "Werk eerst thuis, vertrek om " + p.departAt,
           detail: p.soonerMinutes >= 5
             ? "Aankomst " + p.arriveAt + ", " + p.soonerMinutes + " min eerder dan nu vertrekken."
-            : p.minutes + " min onderweg (" + p.savedMinutes + " min korter), aankomst " + p.arriveAt + ": niet eerder dan nu vertrekken.",
+            : p.minutes + " min onderweg, aankomst " + p.arriveAt + ": niet eerder.",
           why: "Een bevestigd ongeval zorgt nu voor veel vertraging. De verwachting is dat het rond " + p.departAt + " weer normaal rijdt, op tijd voor je afspraak van " + a.reason.params.commitmentAt + ".",
         };
       case "take-alternative":
@@ -287,7 +287,7 @@
         return { title: "Werk eerst thuis, vertrek om " + p.departAt,
           detail: p.soonerMinutes >= 5
             ? "Aankomst " + p.arriveAt + ", " + p.soonerMinutes + " min eerder dan nu vertrekken."
-            : p.minutes + " min onderweg (" + p.savedMinutes + " min korter), maar aankomst " + p.arriveAt + ": niet eerder dan nu vertrekken.",
+            : p.minutes + " min onderweg, aankomst " + p.arriveAt + ": niet eerder.",
           why: (p.soonerMinutes >= 5 ? "Later vertrekken levert een eerdere aankomst op." : "Een kortere rit is geen eerdere aankomst. Je vermijdt vooral een slechte rit.") +
             (p.sameRoads ? "" : " De route kan afwijken van de route van nu.") + " " + tail };
       case "commute-delays":

@@ -320,43 +320,64 @@
       provChip(w.radar.provenance) + "</div></div>";
   }
 
-  // Arrival, not drive length, decides whether an option is better.
+  // Arrival, not drive length, decides whether an option is better. `sooner` is
+  // how many minutes earlier it arrives than leaving now on your route.
   function arrivalNote(sooner) {
-    if (sooner >= 5) return { text: sooner + " min eerder", tone: "good" };
-    if (sooner <= -5) return { text: (-sooner) + " min later", tone: "warn" };
-    return { text: "niet eerder", tone: "" };
+    if (sooner >= 5) return { text: "−" + sooner + " min", tone: "good", word: sooner + " min eerder" };
+    if (sooner <= -5) return { text: "+" + (-sooner) + " min", tone: "warn", word: (-sooner) + " min later" };
+    return { text: "gelijk", tone: "", word: "niet eerder" };
   }
 
+  // Road shields in the Dutch convention: red A roads, yellow N roads.
+  function shields(roads) {
+    if (!roads || !roads.length) return "";
+    return '<span class="shields">' + roads.slice(0, 3).map(function (r) {
+      return '<span class="shield shield-' + (r.charAt(0) === "A" ? "a" : r.charAt(0) === "N" ? "n" : "x") + '">' + esc(r) + "</span>";
+    }).join("") + "</span>";
+  }
+
+  // Compact: your route and up to two alternatives. Later departures live in the
+  // advice detail panel.
   function routeLegend(m) {
     var j = m.journey;
-    var roads = j.roads && j.roads.length ? " · " + esc(j.roads.join(" ")) : "";
-    var delayTone = j.delayMinutes === null ? "" : j.delayMinutes >= 20 ? "bad" : j.delayMinutes > 8 ? "warn" : "";
-    var mine = '<div class="route-row usual"><span class="swatch-line"></span><span class="rname">' + (m.live ? (m.yourRoute ? "Jouw route" : "Snelste route") : "Gebruikelijke route") + roads +
-      '</span><span class="rtime"><b>' + j.minutes + " min</b> · aankomst " + esc(j.arriveIfLeavingNow) +
-      (j.delayMinutes !== null && j.delayMinutes >= 3 ? ' <span class="rnote ' + delayTone + '">+' + j.delayMinutes + " min</span>" : "") + "</span></div>";
+    var mine = '<div class="route-row usual"><span class="rname">' + (m.live ? (m.yourRoute ? "Jouw route" : "Snelste") : "Gebruikelijk") + "</span>" + shields(j.roads) +
+      '<span class="rtime"><b>' + j.minutes + " min</b></span></div>";
     var alts = m.alternatives.slice(0, 2).map(function (a) {
       var note = arrivalNote(a.sooner);
-      return '<div class="route-row"><span class="swatch-line"></span><span class="rname">' + esc(a.name) + '</span><span class="rtime"><b>' + a.minutes +
-        " min</b> · aankomst " + esc(a.arriveAt) + ' <span class="rnote ' + note.tone + '">' + esc(note.text) + "</span></span></div>";
+      return '<div class="route-row"><span class="rname">Alternatief</span>' + (a.roads ? shields(a.roads) : '<span class="shields"><span class="rtext">' + esc(a.name.replace(/^Via /, "")) + "</span></span>") +
+        '<span class="rtime"><b>' + a.minutes + ' min</b> <span class="rnote ' + note.tone + '">' + esc(note.text) + "</span></span></div>";
     }).join("");
-    var later = m.later.slice(0, 2).map(function (d) {
-      if (!d.available) return '<div class="route-row later"><span class="swatch-line">' + icon("clock") + '</span><span class="rname">Over ' + d.minutesAhead + ' min vertrekken</span><span class="rtime">niet beschikbaar</span></div>';
-      var note = arrivalNote(d.sooner);
-      return '<div class="route-row later"><span class="swatch-line">' + icon("clock") + '</span><span class="rname">Vertrek ' + esc(d.departAt) + " · <b>" + d.minutes + ' min</b></span><span class="rtime">aankomst ' + esc(d.arriveAt) +
-        ' <span class="rnote ' + note.tone + '">' + esc(note.text) + "</span>" +
-        (d.sameRoads === false ? " · route kan afwijken" : "") + "</span></div>";
-    }).join("");
-    return '<div class="routes">' + mine + alts + (later ? '<div class="routes-title">Later vertrekken</div>' + later : "") + "</div>";
+    return '<div class="routes">' + mine + alts + "</div>";
   }
 
-  function eventCard(e, index) {
+  // Detail for the advice sheet: every option by arrival time.
+  function comparisonRows(m) {
+    var j = m.journey;
+    var rows = [["Nu vertrekken", j.minutes + " min", "aankomst " + j.arriveIfLeavingNow, ""]];
+    m.alternatives.forEach(function (a) {
+      var note = arrivalNote(a.sooner);
+      rows.push(["Alternatief " + (a.roads ? a.roads.join(" ") : a.name.replace(/^Via /, "")), a.minutes + " min", "aankomst " + a.arriveAt, note.word]);
+    });
+    m.later.forEach(function (d) {
+      if (!d.available) { rows.push(["Vertrek over " + d.minutesAhead + " min", "niet beschikbaar", "", ""]); return; }
+      var note = arrivalNote(d.sooner);
+      rows.push(["Vertrek " + d.departAt + (d.sameRoads === false ? " (route kan afwijken)" : ""), d.minutes + " min", "aankomst " + d.arriveAt, note.word]);
+    });
+    return '<table class="compare">' + rows.slice(0, 6).map(function (r) {
+      return "<tr><th>" + esc(r[0]) + "</th><td>" + esc(r[1]) + "</td><td>" + esc(r[2]) + "</td><td>" + esc(r[3]) + "</td></tr>";
+    }).join("") + "</table>";
+  }
+
+  function eventCard(e, index, staleAt) {
     var copy = nl.eventCopy(e);
+    if (staleAt) copy = { title: copy.title, detail: "Gemeld bij de laatste berekening, niet actueel" };
     return '<button type="button" tabindex="-1" class="card event event-' + esc(e.kind) + '" data-focus data-focus-id="event-' + index + '" data-action="event:' + index + '">' +
       '<span class="ei">' + icon(e.kind) + '</span><span class="copy"><h4>' + esc(copy.title) + "</h4><p>" + esc(copy.detail) + "</p></span></button>";
   }
 
   function mobilityEvents(m) {
-    var cards = m.events.map(function (e, i) { return eventCard(e, i); });
+    var stale = m.live && m.provenance.status === "stale";
+    var cards = m.events.map(function (e, i) { return eventCard(e, i, stale ? m.journey.departAt : null); });
     if (m.road) {
       var r = m.road;
       cards.unshift('<div class="card event tone-' + (r.slipperyRisk === "high" ? "alert" : "caution") + '"><span class="ei">' + icon("road") + '</span><span class="copy"><h4>Wegdek ' +
@@ -380,21 +401,20 @@
       return '<div class="card mob-empty"><h3>Reistijd niet beschikbaar</h3><p>' + esc(nl.mobilityReason[m.provenance.reason] || "Er is geen actuele reistijd.").replace(/--[a-z-]+/g, '<span class="nowrap">$&</span>') + "</p>" + provChip(m.provenance) + "</div>";
     }
     var j = m.journey;
-    var tone = j.delayMinutes === null ? "" : j.delayMinutes >= 20 ? "tone-alert" : j.delayMinutes > 8 ? "tone-caution" : "tone-good";
-    var delayText = j.delayMinutes === null ? "Geen gebruikelijke reistijd bekend"
-      : j.delayMinutes >= 3 ? "+" + j.delayMinutes + " min t.o.v. gebruikelijk"
-      : j.delayMinutes <= -3 ? (-j.delayMinutes) + " min sneller dan gebruikelijk" : "Normale reistijd";
-    var typical = m.live && !j.typicalKnown ? "Gebruikelijke reistijd: niet beschikbaar" : "Gebruikelijk <b>" + j.normalMinutes + " min</b>";
-    var sub = m.live && m.provenance.status === "stale"
-      ? "Aankomst " + esc(j.arriveIfLeavingNow) + " bij vertrek " + esc(j.departAt)
-      : "Aankomst <b>" + esc(j.arriveIfLeavingNow) + "</b> bij vertrek nu";
-    var note = m.live ? "Op schaal, noord boven, zonder kaartondergrond" : "Fictieve route, geen echte routering";
-    return '<div class="card map-card">' + H.map.render(m) +
+    var stale = m.live && m.provenance.status === "stale";
+    var tone = stale ? "tone-info" : j.delayMinutes === null ? "" : j.delayMinutes >= 20 ? "tone-alert" : j.delayMinutes > 8 ? "tone-caution" : "tone-good";
+    var gap = j.delayMinutes === null ? "Geen gebruikelijke reistijd bekend"
+      : j.delayMinutes >= 3 ? "+" + j.delayMinutes + " min"
+      : j.delayMinutes <= -3 ? "−" + (-j.delayMinutes) + " min" : "Gelijk";
+    var versus = j.delayMinutes === null ? "" : " t.o.v. gebruikelijk " + j.normalMinutes + " min";
+    var arrival = stale ? "Toen aankomst" : "Aankomst";
+    var demoNote = m.live ? "" : '<span class="map-note">' + icon("info") + "Fictieve route</span>";
+    return '<div class="card map-card' + (stale ? " is-stale" : "") + '">' + H.map.render(m) +
       '<div class="map-side"><div class="mob-summary"><div class="eyebrow">' + icon("car") + "Naar je werk</div>" +
       '<div class="mob-big"><span class="v">' + j.minutes + '</span><span class="u">min</span></div>' +
-      '<span class="delta ' + tone + '">' + esc(delayText) + "</span>" +
-      '<div class="mob-sub">' + sub + " · " + typical + "</div>" + provChip(m.provenance) + "</div>" +
-      routeLegend(m) + "</div>" + '<span class="map-note">' + icon("info") + esc(note) + "</span></div>" +
+      '<div class="mob-arrive">' + arrival + " <b>" + esc(j.arriveIfLeavingNow) + "</b></div>" +
+      '<div class="mob-compare"><span class="delta ' + tone + '">' + esc(gap) + "</span><span>" + esc(versus) + "</span></div>" + provChip(m.provenance) + "</div>" +
+      routeLegend(m) + "</div>" + demoNote + "</div>" +
       '<div class="mob-side">' + adviceCard(m.advice, "mob-advice") +
       '<div class="mob-events">' + mobilityEvents(m) + "</div></div>";
   }
@@ -415,69 +435,64 @@
       "<h3>" + esc(copy.title) + "</h3><p>" + esc(copy.detail) + "</p></button>";
   }
 
-  var TOMORROW = {
-    published: "Morgen gepubliceerd",
-    "not-published": "Morgen nog niet bekend, verwacht rond 13:00. Er is geen advies op basis van geschatte tarieven.",
-    unknown: "Of morgen al bekend is, is onzeker: de prijsgegevens zijn verouderd.",
-  };
+  function hm(ms, zone) {
+    var p = H.briefing.zoneParts(ms, zone);
+    return String(p.h).padStart(2, "0") + ":" + String(p.m).padStart(2, "0");
+  }
+
+  // Why prices stop before the end of the window. Nothing is estimated.
+  function gapNote(h, chart) {
+    var status = h.tariffs.tomorrow.status;
+    var until = hm(chart.knownUntilMs, chart.zone);
+    if (h.provenance.status === "stale" || status === "unknown") return "Vanaf " + until + " onbekend: de prijsgegevens zijn verouderd";
+    return "Vanaf " + until + " nog niet bekend, verwacht rond " + h.tariffs.tomorrow.publishedAround;
+  }
 
   function renderHousehold(b) {
     var h = b.household;
-    if (!h.tariffs) {
-      return '<div class="card chart"><header><h3>Stroomprijs vandaag</h3><div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
+    if (!h.chart) {
+      return '<div class="card chart"><header><h3>Stroomprijs komende 24 uur</h3><div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
         '<div class="tariff-status"><span class="estimated">' + icon("info") +
         esc(nl.unavailableReason[h.provenance.reason] || "Er zijn geen actuele stroomprijzen.") + "</span></div></div>";
     }
-    var slots = h.tariffs.today.slots;
-    var prices = slots.map(function (x) { return x.price; });
+    var c = h.chart;
     var dish = h.advice.filter(function (a) { return a.id === "dishwasher"; })[0];
     var washer = h.advice.filter(function (a) { return a.id === "washer"; })[0];
-    var lo = Math.min.apply(null, prices);
-    var hi = Math.max.apply(null, prices);
+    var lo = c.minPrice;
+    var hi = c.maxPrice;
+    function pos(ms) { return ((ms - c.startMs) / (c.endMs - c.startMs)) * 100; }
     function inWindow(a, x) {
-      if (!a || !a.params.startAt || a.kind === "washer-postpone") return false;
-      var s = H.briefing.toMin(a.params.startAt);
-      var e = H.briefing.toMin(a.params.finishAt);
-      if (e <= s) e += 24 * 60;
-      return x.endMin > s && x.startMin < e;
+      return !!(a && a.chartWindow && x.endMs > a.chartWindow.startMs && x.startMs < a.chartWindow.endMs);
     }
-    // One time axis for bars, labels and the "nu" marker: every element is
-    // placed by its local start and end minute on the same 0-24 h domain, so
-    // missing intervals stay visible as gaps and labels cannot drift.
-    var d0 = Math.min(0, slots[0].startMin);
-    var d1 = Math.max(24 * 60, slots[slots.length - 1].endMin);
-    function pos(min) { return ((min - d0) / (d1 - d0)) * 100; }
-    var current = slots.filter(function (x) { return x.startMin <= h.nowMin && h.nowMin < x.endMin; })[0] || null;
-    var bars = slots.map(function (x) {
+    var bars = c.slots.map(function (x) {
       var cls = ["bar"];
-      if (x.endMin <= h.nowMin) cls.push("past");
-      if (x === current) cls.push("now");
+      if (x.startMs <= c.nowMs && c.nowMs < x.endMs) cls.push("now");
       if (inWindow(dish, x)) cls.push("window-dish");
       else if (inWindow(washer, x)) cls.push("window-washer");
+      var left = Math.max(0, pos(x.startMs));
+      var right = Math.min(100, pos(x.endMs));
       var height = 18 + ((x.price - lo) / (hi - lo || 1)) * 82;
-      return '<div class="' + cls.join(" ") + '" data-start="' + x.startMin + '" style="left:' + pos(x.startMin) + "%;width:" + (pos(x.endMin) - pos(x.startMin)) + '%">' +
-        '<i style="height:' + height + '%"></i></div>';
+      return '<div class="' + cls.join(" ") + '" data-start="' + x.startMs + '" style="left:' + left + "%;width:" + (right - left) + '%"><i style="height:' + height + '%"></i></div>';
     }).join("");
-    var marker = current
-      ? '<span class="now-marker" data-start="' + current.startMin + '" style="left:' + pos((current.startMin + current.endMin) / 2) + '%"><span class="now-label">nu</span></span>'
-      : "";
+    var marker = '<span class="now-marker" style="left:' + pos(c.nowMs) + '%"><span class="now-label">nu</span></span>';
+    // Axis labels at every third local hour; midnight is drawn as a divider.
     var axis = "";
-    for (var m = Math.ceil(d0 / 180) * 180; m <= d1; m += 180) {
-      if (m >= 24 * 60) continue;
-      axis += '<span style="left:' + pos(m) + '%">' + String(m / 60).padStart(2, "0") + "</span>";
+    var dividers = "";
+    for (var t = Math.ceil(c.startMs / 3600000) * 3600000; t < c.endMs; t += 3600000) {
+      var parts = H.briefing.zoneParts(t, c.zone);
+      if (parts.m !== 0) continue;
+      if (parts.h === 0) dividers += '<span class="midnight" style="left:' + pos(t) + '%"></span>';
+      if (parts.h % 3 === 0 && pos(t) > 3) axis += '<span style="left:' + pos(t) + '%">' + String(parts.h).padStart(2, "0") + "</span>";
     }
-    var tomorrowStatus = h.tariffs.tomorrow.status;
-    var tomorrowPublished = tomorrowStatus === "published";
-    var legend = '<span class="swatch" style="--sw:var(--color-green)">Vaatwasser</span>' +
+    var range = lo === null ? "" : " · " + esc(nl.money(lo)) + " tot " + esc(nl.money(hi)) + " per kWh";
+    var legend = (dish ? '<span class="swatch" style="--sw:var(--color-green)">Vaatwasser</span>' : "") +
       (washer && washer.kind === "washer-today" ? '<span class="swatch" style="--sw:var(--color-cyan)">Wasmachine</span>' : "");
+    var gap = c.knownUntilMs !== null && c.knownUntilMs < c.endMs;
     return '<div class="h-actions" style="--n:' + h.advice.length + '">' + h.advice.map(actionCard).join("") + "</div>" +
-      '<div class="card chart"><header><h3>Stroomprijs vandaag · ' + esc(nl.money(lo)) + " tot " + esc(nl.money(hi)) + " per kWh</h3>" +
+      '<div class="card chart"><header><h3>Stroomprijs komende 24 uur' + range + "</h3>" +
       '<div class="chart-legend">' + legend + provChip(h.provenance) + "</div></header>" +
-      '<div class="bars">' + bars + marker + '</div><div class="axis">' + axis + "</div>" +
-      '<div class="tariff-status"><span class="known">' + icon("check") + "Vandaag gepubliceerd</span>" +
-      '<span class="estimated">' + icon(tomorrowPublished ? "check" : "clock") +
-      (TOMORROW[tomorrowStatus] ? esc(TOMORROW[tomorrowStatus]) : "Morgen nog niet bekend, verwacht rond " + esc(h.tariffs.tomorrow.publishedAround) + ". Adviezen voor morgen zijn verwachtingen.") +
-      "</span></div></div>";
+      '<div class="bars">' + dividers + bars + marker + '</div><div class="axis">' + axis + "</div>" +
+      (gap ? '<div class="tariff-status"><span class="estimated">' + icon("clock") + esc(gapNote(h, c)) + "</span></div>" : "") + "</div>";
   }
 
   var SECTION = { national: "Landelijk", regional: "Regio Schagen", local: "Dichtbij" };
@@ -853,8 +868,9 @@
       return '<div class="sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon("info") + "Waarom dit advies?</div>" +
         "<h2>" + esc(copy.title) + '</h2><p class="lead">' + esc(copy.detail) + "</p>" +
         '<dl class="why-grid"><dt>Uitleg</dt><dd>' + esc(copy.why) + "</dd>" +
-        "<dt>Zekerheid</dt><dd>" + esc(nl.certainty[a.certainty]) + "</dd>" +
+        (a.id === "departure" && b.mobility && b.mobility.live ? "" : "<dt>Zekerheid</dt><dd>" + esc(nl.certainty[a.certainty]) + "</dd>") +
         "<dt>Gegevens</dt><dd>" + provChip(adviceProvenance(a)) + "</dd></dl>" +
+        (a.id === "departure" && b.mobility && b.mobility.journey && a.kind !== "commute-stale" ? "<h3 class=\"compare-title\">Vergelijking op aankomsttijd</h3>" + comparisonRows(b.mobility) : "") +
         '<div class="actions">' + closeButton() + "</div></div>";
     }
     if (parts[0] === "event") {
@@ -965,15 +981,13 @@
   // The actual-data view is re-evaluated every minute, so data that expires
   // while the studio stays open becomes stale or unavailable on screen.
   function signature(b) {
-    return JSON.stringify([b.weather.provenance.status, b.household.provenance.status,
+    var h = b.household;
+    return JSON.stringify([b.weather.provenance.status, h.provenance.status,
       b.morning.advice.map(function (a) { return a.id + a.kind; }), b.weather.hourly.length && b.weather.hourly[0].hour,
-      b.household.tariffs && b.household.tariffs.tomorrow.status, currentSlot(b.household)]);
-  }
-  // The price chart's "nu" marker moves with the clock.
-  function currentSlot(h) {
-    if (!h.tariffs) return null;
-    var slot = h.tariffs.today.slots.filter(function (x) { return x.startMin <= h.nowMin && h.nowMin < x.endMin; })[0];
-    return slot ? slot.startMin : null;
+      h.tariffs && h.tariffs.tomorrow.status,
+      // The rolling price window and its "nu" marker move every quarter-hour.
+      h.chart && [h.chart.startMs, h.chart.slots.length],
+      b.mobility && b.mobility.provenance ? b.mobility.provenance.status : null]);
   }
   setInterval(function () {
     if (state.scenarioId !== "today" || state.sheet) return;
