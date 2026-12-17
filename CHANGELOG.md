@@ -16,7 +16,9 @@
   simulated and labelled, waste reminders are hidden. The seven scenarios are
   unchanged. Breaking changes to the unstable briefing contract:
   `household.tariffs.today.hourly` became `slots[]` and `household.nowHour`
-  became `nowMin`. No new dependency.
+  became `nowMin`. Zero or negative prices never postpone the washing; appliance
+  advice expires at its recommended start; the price marker follows the clock;
+  after 13:00 a missing tomorrow reads as unknown. No new dependency.
   [Morning Studio](docs/morning-studio.md#actual-household-mode)
 
 - Add live weather to the Morning Studio snapshot. `python -m habiwise.morning_studio`

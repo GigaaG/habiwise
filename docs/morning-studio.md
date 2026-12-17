@@ -198,9 +198,13 @@ weather and appliance advice come from Habiwise's Python application layer.
 | Mobility, news, audio | Demonstration data | Labelled *Gesimuleerd* or *Fictief*; never on the morning cards |
 
 The studio re-checks the snapshot every minute while it is open. Weather older
-than two hours turns *Verouderd* and loses its advice, the opening line says
-the forecast is outdated, passed hours and finished advice disappear, and the
-weather or prices become *Niet beschikbaar* once nothing current is left. It
+than two hours turns *Verouderd* and loses its advice, and the opening line says
+the forecast is outdated. Past hours disappear. Appliance advice disappears
+once its recommended start has passed, because the studio cannot know whether it
+was followed; postponed laundry stays until tomorrow's start. The price
+marker follows the clock. After 13:00 a tomorrow without prices reads as
+unknown rather than unpublished. The weather or prices become *Niet
+beschikbaar* once nothing current is left. It
 never falls back to a scenario. Real data carries its source as the chip label
 (*Open-Meteo*, *Zonneplan*); *Lokaal berekend* marks values calculated on this
 machine.
@@ -345,7 +349,7 @@ household provenance (real|stale|unavailable), reason (when unavailable)
           validUntil
           tariffs {today {date, intervals[] {start, end, price}},
                    tomorrow {date, status (published|not-published|unknown),
-                             intervals[]}}
+                             expectedFrom, intervals[]}}
           advice[] id, kind, tone, certainty, params, reason {kind, params}
 ```
 
@@ -358,11 +362,13 @@ household provenance (real|stale|unavailable), reason (when unavailable)
 Prices include tax where Zonneplan reports it. `validUntil` is the end of the
 continuous published prices from now. Tomorrow counts as `published` only when
 cached intervals cover the whole day; an unpublished day is never estimated.
+`expectedFrom` is 13:00 local, the Zonneplan integration's own publication
+assumption: from then on clients treat a missing tomorrow as `unknown`.
 
 | Advice | Rule |
 | --- | --- |
 | `dishwasher-delay`, `dishwasher-anytime` | Daily. The cheapest quarter-hour start from now that finishes by 18:00; after that, the cheapest start that still finishes today. `delay` when it saves at least €0.05 against starting now. |
-| `washer-today`, `washer-postpone` | The cheapest start today that finishes by 22:00 and avoids the dishwasher run. Postpone only when tomorrow's prices are published and save at least €0.20 and 30%; then the advice is `known`, with tomorrow's start. |
+| `washer-today`, `washer-postpone` | The cheapest start today that finishes by 22:00 and avoids the dishwasher run. Postpone only when tomorrow's prices are published and save at least €0.20 and 30%; then the advice is `known`, with tomorrow's start. A run today that costs nothing or earns money (zero or negative prices) is never postponed. |
 
 Appliance profiles are fixed for now: dishwasher 1.05 kWh over 165 minutes,
 washing machine 1.4 kWh over 120 minutes, energy spread evenly. A run is only
