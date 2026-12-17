@@ -458,9 +458,8 @@ The first row and the demonstration traffic screen use simulated scenarios. The 
 | ![Traffic screen from a commute fixture: 75 minutes against 48 typical, two accidents and a jam reported on the route, the true-shape route drawing, and advice to take an alternative that arrives 18 minutes sooner.](assets/morning-studio/commute-live-alternative.jpg) | ![Traffic screen from a commute fixture where leaving now is advised: 49 minutes against 48 typical, later departures arrive later, one reported obstruction with no noticeable delay.](assets/morning-studio/commute-live-leave-now.jpg) |
 | ![Morning scene with the departure advice first and pinned.](assets/morning-studio/commute-live-morning.jpg) | ![Traffic screen 40 minutes after the request: marked stale, the advice replaced by a note that the travel time is outdated.](assets/morning-studio/commute-live-stale.jpg) |
 | ![Traffic screen when the stored estimate has expired: no numbers, only the reason.](assets/morning-studio/commute-live-unavailable.jpg) | ![News scene with a rotating fictional lead story, its illustration, summary and source, and the next stories.](assets/morning-studio/news.jpg) |
-| ![News scene from fictional feeds: the next stories from a national and a regional source and a status chip.](assets/morning-studio/news-text-only.jpg) | ![News scene with a photo-led lead from fictional feeds and a fictional photograph: a dark translucent panel over the lower part holds the headline, publisher and age.](assets/morning-studio/news-live.jpg) | ![The same scene when an article has no photograph: an intentional typography-led lead.](assets/morning-studio/news-text-only.jpg) |
-| ![News scene when no source is usable: an honest unavailable state with the reason.](assets/morning-studio/news-unavailable.jpg) |
-| ![Morning audio concept sheet with playlists, volume and the gradual volume increase switch with its one-line explanation.](assets/morning-studio/audio.jpg) |
+| ![News scene with a photo-led lead from fictional feeds and an original fixture photograph: a dark translucent panel over the lower part holds the headline, publisher and age.](assets/morning-studio/news-live.jpg) | ![News scene without a photograph: the intentional typography-led lead, the next stories from a national and a regional source and a status chip.](assets/morning-studio/news-text-only.jpg) |
+| ![News scene when no source is usable: an honest unavailable state with the reason.](assets/morning-studio/news-unavailable.jpg) | ![Morning audio concept sheet with playlists, volume and the gradual volume increase switch with its one-line explanation.](assets/morning-studio/audio.jpg) |
 
 ## Limitations
 
@@ -470,8 +469,8 @@ The first row and the demonstration traffic screen use simulated scenarios. The 
   logos unless you supply a logo you may use, because reuse rights beyond
   headlines are not established; see the
   [news guide](integrations/news-rss.md#usage-conditions). The news scene was
-  checked offline with fictional feeds and the structure of the three initial
-  feeds, not yet in a maintainer smoke test.
+  checked offline with fictional feeds and passed the maintainer's live smoke
+  test with NOS and NH Nieuws (headlines and, where enabled, photographs).
 - The commute screens were checked offline with fixture snapshots in headless
   Chromium. The combined command passed a live smoke test, but the studio has
   not yet displayed a live result. The route has no base map or place names.

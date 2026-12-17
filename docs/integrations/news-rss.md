@@ -6,9 +6,10 @@ a balanced selection in the Morning Studio **Nieuws** scene. The news model
 knows the feed format. Nothing is requested while the studio renders, rotates or
 changes scene.
 
-> **Status: early.** Offline tests, a one-time look at the three initial feeds
-> (2026-12-17) and fixture-based screen checks. The maintainer's own smoke test
-> is pending, see [below](#smoke-test-on-windows).
+> **Status: early, smoke-tested.** Offline tests, a one-time look at the three
+> initial feeds and fixture-based screen checks. The maintainer's Windows smoke
+> test (2026-12-17) succeeded with real NOS and NH Nieuws headlines and
+> photographs, see [below](#smoke-test-on-windows).
 
 ## Configure
 
@@ -157,8 +158,8 @@ publisher's name and links to the original articles, for a private household
 display. Nothing is scraped from article pages and no paywall is touched.
 
 **Still subject to permission, so optional and off by default:** short
-introductions (`introductions = true`), editorial photographs (not implemented,
-the studio renders offline) and publisher logos (only a local file you supply).
+introductions (`introductions = true`), editorial photographs (`photos = true` per
+source, see [Photographs](#photographs)) and publisher logos (only a local file you supply).
 The terms found cover headlines, not these. They are tracked in
 [issue #87](https://github.com/GigaaG/habiwise/issues/87). The studio ships no
 publisher logos. Noordhollands Dagblad (subscription) is deliberately not
@@ -166,7 +167,12 @@ integrated.
 
 ## Smoke test on Windows
 
-One bounded look and one refresh: at most one request per feed each.
+One bounded look and one refresh: at most one request per feed each (plus the
+photograph requests of sources with `photos = true`).
+
+**Result, 2026-12-17:** the maintainer ran this with NOS and NH Nieuws Noordkop and
+Alkmaar on Windows: real headlines and photographs appeared, the second run made no
+request, and the visual design was approved.
 
 ```powershell
 # 1. Config: copy the example and use the three initial feeds.

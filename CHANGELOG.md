@@ -26,8 +26,9 @@
   publisher's page; a configured news file never falls back to fictional news.
   Headlines, times, publisher names and links are used under the publishers'
   RSS terms; introductions, photographs and logos stay optional pending
-  permission (issue #87) and photographs are not used; the feeds' descriptions often hold the complete article and
-  are never stored in full. `scripts/news_discovery.py` gives a bounded look at
+  permission (issue #87); the feeds' descriptions often hold the complete article
+  and are never stored in full. The maintainer's live smoke test with NOS and
+  NH Nieuws succeeded. `scripts/news_discovery.py` gives a bounded look at
   feeds. Verified feed findings and usage conditions:
   [News feeds](docs/integrations/news-rss.md). No database, scheduler or new
   dependency; no Noordhollands Dagblad.
