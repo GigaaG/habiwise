@@ -102,7 +102,8 @@ moving focus never activates anything.
 Scenes rotate every 18 seconds. Inside a scene, two things rotate more
 slowly: the morning advice cards and the news lead story. Rotation waits while
 focus is inside a scene or a sheet is open, so content never disappears under
-the viewer, and resumes when focus returns to the tab bar. A mouse click
+the viewer, and resumes when focus returns to the tab bar. With reduced motion
+the cards and stories change without moving. A mouse click
 focuses and activates in one step.
 
 Select an advice card to see **Waarom dit advies?**: the reasoning, its
@@ -113,15 +114,16 @@ their wording does (*verwacht*, *mogelijk*).
 
 | Scene | Shows | Appears |
 | --- | --- | --- |
-| Ochtend | Clock, date, greeting, a one-line summary and three advice cards. Urgent advice stays; the other cards rotate through the remaining relevant advice, one at a time. | Always |
+| Ochtend | Clock, date, greeting, a one-line summary and three advice cards. Urgent advice stays at the top; the other cards move like a notification stack: the oldest leaves at the top, the rest move up and the next advice enters at the bottom. Appliance cards give the start time; savings are on Thuis and in the explanation. | Always |
 | Weer | Current conditions, feels-like temperature, two advice cards, a 12-hour strip, a two-hour precipitation timeline, the day's developments with sunrise and sunset, daylight and a placeholder for the future KNMI radar. | Always |
 | Onderweg | A simplified map with the usual route (N242, A9, A5) coloured by traffic, Dutch road shields, two dotted alternative routes with travel times, the journey time against normal, departure advice, events and road surface conditions when relevant. | Office days only |
-| Thuis | Waste, washing machine and dishwasher as equal action cards in time order, a tariff chart with each appliance's window and tariff publication status. | Always |
-| Nieuws | One rotating lead story with an illustration, headline, short summary and source, followed by the next stories. Each opens with a QR concept for reading on a phone. | When stories exist |
+| Thuis | Waste, washing machine and dishwasher as equal action cards in time order, a tariff chart with each appliance's window and tariff publication status. Bars, hour labels and the *nu* marker share one 0–24 h time axis, so the marker sits on the current local interval and missing intervals show as gaps. | Always |
+| Nieuws | One rotating lead story with an illustration, headline, short summary and source, followed by the next stories. On each turn the list moves up while the lead slides out to the left, and the top story becomes the new lead. Each opens with a QR concept for reading on a phone. | When stories exist |
 
 Morning audio is a concept sheet behind the music control: three playlists,
-play and pause, volume steps and an optional gradual volume increase. It
-plays nothing.
+play and pause, volume steps and a switch for a gradual volume increase next
+to them. When the switch is on, the increase is drawn below across the sheet.
+It plays nothing.
 
 Traffic events read as one plain sentence each: *Ongeval op de A9*,
 *Werk aan de weg op de N242*, *Normale spits op de A5*. A suspected cause is
@@ -435,7 +437,11 @@ All screenshots use simulated demonstration scenarios.
   covers the real sources.
 - The KNMI radar, real QR links, audio playback and device control are not
   implemented. News illustrations are drawn placeholders, not article images.
-- The route map is a sketch with approximate geometry, not a map service.
+- The route map is a sketch with approximate geometry, not a map service. It
+  will be replaced by geographic rendering with the routing and traffic
+  integration, not corrected by hand.
+- Gas prices and a solar generation forecast are not shown. They are planned
+  as separate increments, gas on its own card in EUR/m³.
 - Background animation is unchanged; improvements are tracked in
   [issue #80](https://github.com/GigaaG/habiwise/issues/80).
 - Fonts fall back to Segoe UI Variable on Windows; SF Pro is used only where the

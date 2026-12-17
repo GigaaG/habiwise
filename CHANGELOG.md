@@ -18,7 +18,14 @@
   `household.tariffs.today.hourly` became `slots[]` and `household.nowHour`
   became `nowMin`. Zero or negative prices never postpone the washing; appliance
   advice expires at its recommended start; the price marker follows the clock;
-  after 13:00 a missing tomorrow reads as unknown. No new dependency.
+  after 13:00 a missing tomorrow reads as unknown. After the first real-data
+  smoke test: morning cards move up as a notification stack, morning appliance
+  cards give the start time without savings, the price chart places bars, hour
+  labels and the *nu* marker on one time axis (fixing a misplaced marker and
+  showing missing intervals as gaps) without the *eten* marker, the travel
+  summary wraps inside its panel, the news list moves up as the lead slides
+  out, and the audio ramp switch sits next to the volume with its chart below.
+  No new dependency.
   [Morning Studio](docs/morning-studio.md#actual-household-mode)
 
 - Add live weather to the Morning Studio snapshot. `python -m habiwise.morning_studio`
