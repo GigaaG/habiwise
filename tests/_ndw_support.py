@@ -1,5 +1,7 @@
 """Build small fictional NDW "Actueel beeld" documents for tests."""
 
+import itertools
+
 NAMESPACES = (
     'xmlns:mc="http://datex2.eu/schema/3/messageContainer" '
     'xmlns:sit="http://datex2.eu/schema/3/situation" '
@@ -24,6 +26,9 @@ def line(points: list[tuple[float, float]]) -> str:
     return f"<sit:locationReference><loc:posList>{values}</loc:posList></sit:locationReference>"
 
 
+_counter = itertools.count(1)
+
+
 def record(
     kind: str,
     where: str,
@@ -32,11 +37,13 @@ def record(
     end: str | None = None,
     probability: str = "certain",
     extra: str = "",
+    situation: str | None = None,
 ) -> str:
     begin = f"<com:overallStartTime>{start}</com:overallStartTime>" if start else ""
     finish = f"<com:overallEndTime>{end}</com:overallEndTime>" if end else ""
     return (
-        f'<sit:situation id="s"><sit:situationRecord xsi:type="sit:{kind}" id="r">'
+        f'<sit:situation id="{situation or f"s{next(_counter)}"}">'
+        f'<sit:situationRecord xsi:type="sit:{kind}" id="r">'
         "<sit:situationRecordVersionTime>2026-12-17T06:55:00.5Z</sit:situationRecordVersionTime>"
         f"<sit:probabilityOfOccurrence>{probability}</sit:probabilityOfOccurrence>"
         f"<sit:validity><com:validityTimeSpecification>{begin}{finish}"

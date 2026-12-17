@@ -35,35 +35,90 @@ def event(
     start: datetime | None = None,
     end: datetime | None = None,
     kind: EventKind = "accident",
+    situation: str | None = None,
 ) -> TrafficEvent:
-    return TrafficEvent(kind, vertices, bearing, start, end, None)
+    return TrafficEvent(kind, vertices, bearing, start, end, None, None, situation)
 
 
 @pytest.mark.parametrize(
-    ("bearing", "same", "opposite", "other"),
-    [(FORWARD, 1, 0, 0), (BACKWARD, 0, 1, 0), (SIDEWAYS, 0, 0, 1), (None, 0, 0, 0)],
+    ("bearing", "confirmed", "unconfirmed", "opposite", "other"),
+    [
+        (FORWARD, 1, 0, 0, 0),
+        (BACKWARD, 0, 0, 1, 0),
+        (SIDEWAYS, 0, 0, 0, 1),
+        (None, 0, 1, 0, 0),  # direction unknown: kept apart from confirmed
+    ],
 )
 def test_point_events_are_split_by_direction(
-    bearing: float | None, same: int, opposite: int, other: int
+    bearing: float | None, confirmed: int, unconfirmed: int, opposite: int, other: int
 ) -> None:
     found = events_on_route(route(), [event(bearing=bearing)])
-    assert [c.direction for c in found.candidates] == (
-        ["same"] if same else ["unknown"] if bearing is None else []
-    )
-    assert (found.opposite_direction, found.other_angle) == (opposite, other)
+    assert (
+        len(found.confirmed),
+        len(found.unconfirmed),
+        found.opposite_direction,
+        found.other_angle,
+    ) == (confirmed, unconfirmed, opposite, other)
 
 
 def test_line_events_take_their_direction_from_the_vertex_order() -> None:
     forward = tuple(ROUTE[8:13])
-    found = events_on_route(route(), [event(forward, None), event(forward[::-1], None)])
-    assert len(found.candidates) == 1 and found.opposite_direction == 1
+    found = events_on_route(
+        route(),
+        [
+            event(forward, None, situation="a"),
+            event(forward[::-1], None, situation="b"),
+        ],
+    )
+    assert len(found.confirmed) == 1 and found.opposite_direction == 1
+
+
+def test_records_of_one_situation_count_once_and_the_confirmed_one_wins() -> None:
+    forward = tuple(ROUTE[8:13])
+    found = events_on_route(
+        route(),
+        [
+            # roadworks recorded as lane restriction on both carriageways plus a speed limit
+            event(forward, None, kind="lane_restriction", situation="works"),
+            event(forward[::-1], None, kind="lane_restriction", situation="works"),
+            event((MIDDLE,), FORWARD, kind="speed_limit", situation="works"),
+            event((MIDDLE,), None, kind="accident", situation="unsure"),
+            event((MIDDLE,), BACKWARD, kind="accident", situation="unsure"),
+            event((MIDDLE,), BACKWARD, kind="accident", situation="other-side"),
+            event((MIDDLE,), BACKWARD, kind="accident", situation="other-side"),
+        ],
+    )
+    assert len(found.confirmed) == 1
+    assert found.confirmed[0].kinds == ("lane_restriction", "speed_limit")
+    assert [s.situation for s in found.unconfirmed] == [
+        "unsure"
+    ]  # unknown beats opposite
+    assert found.opposite_direction == 1  # two records, one situation
+
+
+def test_a_merged_situation_reports_its_window_queue_and_nearest_distance() -> None:
+    first = event(
+        (MIDDLE,),
+        FORWARD,
+        kind="jam",
+        situation="x",
+        start=NOW,
+        end=NOW + timedelta(minutes=5),
+    )
+    second = TrafficEvent(
+        "jam", (ROUTE[10],), FORWARD, NOW - timedelta(hours=1), None, NOW, 800, "x"
+    )
+    merged = events_on_route(route(), [first, second]).confirmed[0]
+    assert merged.start == NOW - timedelta(hours=1) and merged.end is None
+    assert merged.queue_m == 800 and merged.updated == NOW and merged.distance_m < 1
 
 
 def test_events_far_from_the_route_are_ignored_not_counted() -> None:
     far = (MIDDLE[0], MIDDLE[1] + 0.001)  # about 70 m sideways: a parallel road
     nowhere = (MIDDLE[0] + 0.1, MIDDLE[1])
     found = events_on_route(route(), [event((far,)), event((nowhere,))])
-    assert found.candidates == () and found.opposite_direction == 0
+    assert found.confirmed == () and found.unconfirmed == ()
+    assert found.opposite_direction == 0
 
 
 @pytest.mark.parametrize(
@@ -84,7 +139,7 @@ def test_events_must_be_valid_during_the_drive(
     start: datetime | None, end: datetime | None, valid: bool
 ) -> None:
     found = events_on_route(route(), [event(start=start, end=end)])
-    assert (len(found.candidates), found.not_valid) == ((1, 0) if valid else (0, 1))
+    assert (len(found.confirmed), found.not_valid) == ((1, 0) if valid else (0, 1))
 
 
 def test_the_grid_index_agrees_with_a_brute_force_search() -> None:
@@ -116,6 +171,7 @@ def test_summary_shows_unavailable_values_and_no_coordinates() -> None:
     found = events_on_route(route(), [event(kind="jam")])
     events = "\n".join(describe_events(found, NOW))
     assert "candidates, proximity only, not proof" in events and "jam" in events
+    assert "unknown direction" in events
     assert not any(str(m) in text + events for m in (MIDDLE[0], MIDDLE[1]))
 
 

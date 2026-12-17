@@ -99,6 +99,11 @@ class Route:
     path: tuple[Point, ...]
 
     @property
+    def arrival(self) -> datetime:
+        """Estimated arrival: departure plus the estimated duration."""
+        return self.departure + timedelta(seconds=self.seconds)
+
+    @property
     def delay_seconds(self) -> int | None:
         """Seconds lost to traffic compared with free flow."""
         return (
@@ -152,23 +157,40 @@ class TrafficEvent:
     end: datetime | None  # None: open-ended
     updated: datetime | None
     queue_m: int | None = None
+    situation: str | None = None  # provider id shared by records of one situation
 
 
 @dataclass(frozen=True)
-class RouteEvent:
-    event: TrafficEvent
+class RouteSituation:
+    """One traffic situation on the route, merged from its records where identifiable."""
+
+    situation: str | None
+    kinds: tuple[EventKind, ...]
     distance_m: float
-    direction: Literal["same", "unknown"]
+    start: datetime | None
+    end: datetime | None  # None: open-ended
+    updated: datetime | None
+    queue_m: int | None
 
 
 @dataclass(frozen=True)
 class EventsOnRoute:
-    """Candidate events on a route and what was left out, so the filter is explicit."""
+    """Situations on a route, split by how sure the direction is, and what was left out.
 
-    candidates: tuple[RouteEvent, ...]
+    `confirmed` travel in your direction. `unconfirmed` lie on the route but their
+    direction is unknown, so they may or may not apply. The counts are situations.
+    """
+
+    confirmed: tuple[RouteSituation, ...]
+    unconfirmed: tuple[RouteSituation, ...]
     opposite_direction: int
     other_angle: int
     not_valid: int
+
+
+Relation = Literal["same", "unknown", "opposite", "other"]
+_Match = tuple[TrafficEvent, float, Relation]
+_PRIORITY = ("same", "unknown", "opposite", "other")
 
 
 def _valid_during(event: TrafficEvent, begin: datetime, finish: datetime) -> bool:
@@ -191,41 +213,87 @@ def _event_heading(event: TrafficEvent, vertex: int) -> float | None:
     return heading(dx, dy) if (dx or dy) else None
 
 
-def events_on_route(route: Route, events: Iterable[TrafficEvent]) -> EventsOnRoute:
-    """Keep events valid while driving, within 40 m of the route and not opposing it.
+def _merge(matches: list[_Match]) -> RouteSituation:
+    events = [event for event, _, _ in matches]
+    starts = [e.start for e in events if e.start is not None]
+    updates = [e.updated for e in events if e.updated is not None]
+    queues = [e.queue_m for e in events if e.queue_m is not None]
+    return RouteSituation(
+        situation=events[0].situation,
+        kinds=tuple(sorted({e.kind for e in events})),
+        distance_m=min(distance for _, distance, _ in matches),
+        start=min(starts) if starts else None,
+        end=None
+        if any(e.end is None for e in events)
+        else max(e.end for e in events if e.end),
+        updated=max(updates) if updates else None,
+        queue_m=max(queues) if queues else None,
+    )
 
-    Validity is checked against the window from departure to estimated arrival. The
-    opposite carriageway and crossing roads are counted, not returned.
+
+def events_on_route(route: Route, events: Iterable[TrafficEvent]) -> EventsOnRoute:
+    """Keep situations valid while driving, within 40 m of the route, by direction.
+
+    Validity is checked against the window from departure to estimated arrival.
+    Records of one provider situation (for example both carriageways of roadworks)
+    count once: the situation is confirmed when any record travels your way,
+    unconfirmed when only unknown-direction records do, and otherwise it is left
+    out as opposite or crossing. Left-out situations are counted, not returned.
     """
-    begin = route.departure
-    finish = begin + timedelta(seconds=route.seconds)
+    begin, finish = route.departure, route.arrival
     index = RouteIndex(route.path)
-    candidates: list[RouteEvent] = []
-    opposite = other = invalid = 0
-    for event in events:
+    groups: dict[object, list[_Match]] = {}
+    expired: set[object] = set()
+    for number, event in enumerate(events):
+        key: object = (
+            event.situation if event.situation is not None else ("event", number)
+        )
         best: tuple[float, int, float] | None = None
-        for number, vertex in enumerate(event.vertices):
+        for position, vertex in enumerate(event.vertices):
             hit = index.nearest(vertex, NEAR_METRES)
             if hit is not None and (best is None or hit[0] < best[0]):
-                best = (hit[0], number, hit[2])
+                best = (hit[0], position, hit[2])
         if best is None:
             continue
         if not _valid_during(event, begin, finish):
-            invalid += 1
+            expired.add(key)
             continue
         distance, vertex_number, route_heading = best
         event_heading = _event_heading(event, vertex_number)
+        relation: Relation
         if event_heading is None:
-            candidates.append(RouteEvent(event, distance, "unknown"))
-            continue
-        difference = angle_between(route_heading, event_heading)
-        if difference < SAME_DIRECTION_DEGREES:
-            candidates.append(RouteEvent(event, distance, "same"))
-        elif difference > OPPOSITE_DIRECTION_DEGREES:
+            relation = "unknown"
+        else:
+            difference = angle_between(route_heading, event_heading)
+            relation = (
+                "same"
+                if difference < SAME_DIRECTION_DEGREES
+                else "opposite"
+                if difference > OPPOSITE_DIRECTION_DEGREES
+                else "other"
+            )
+        groups.setdefault(key, []).append((event, distance, relation))
+    confirmed: list[RouteSituation] = []
+    unconfirmed: list[RouteSituation] = []
+    opposite = other = 0
+    for matches in groups.values():
+        best_relation = min((m[2] for m in matches), key=_PRIORITY.index)
+        chosen = [m for m in matches if m[2] == best_relation]
+        if best_relation == "same":
+            confirmed.append(_merge(chosen))
+        elif best_relation == "unknown":
+            unconfirmed.append(_merge(chosen))
+        elif best_relation == "opposite":
             opposite += 1
         else:
             other += 1
-    return EventsOnRoute(tuple(candidates), opposite, other, invalid)
+    return EventsOnRoute(
+        tuple(confirmed),
+        tuple(unconfirmed),
+        opposite,
+        other,
+        len(expired - set(groups)),
+    )
 
 
 # -- text summary (no coordinates, names or provider text) --
@@ -254,26 +322,38 @@ def describe_route(label: str, route: Route | None) -> str:
     )
 
 
+def _describe_situation(item: RouteSituation, now: datetime) -> str:
+    until = (
+        "open-ended"
+        if item.end is None
+        else f"until {item.end.isoformat(timespec='minutes')}"
+    )
+    age = ""
+    if item.updated is not None:
+        minutes = max(0, round((now - item.updated).total_seconds() / 60))
+        age = f", updated {minutes} min ago"
+    queue = "" if item.queue_m is None else f", queue {item.queue_m} m"
+    return f"  - {' + '.join(item.kinds)} ({until}{age}{queue})"
+
+
 def describe_events(found: EventsOnRoute, now: datetime) -> list[str]:
     lines = [
-        f"{len(found.candidates)} traffic event(s) on the route in your direction "
-        f"(candidates, proximity only, not proof of the cause); left out: "
-        f"{found.opposite_direction} on the opposite carriageway, {found.other_angle} "
-        f"crossing, {found.not_valid} not valid during the drive"
+        f"{len(found.confirmed)} reported situation(s) on the route in your direction "
+        "(candidates, proximity only, not proof of the cause); "
+        f"{len(found.unconfirmed)} more on the route with unknown direction; "
+        f"left out: {found.opposite_direction} on the opposite carriageway, "
+        f"{found.other_angle} crossing, {found.not_valid} not valid during the drive"
     ]
-    for item in sorted(found.candidates, key=lambda c: (c.event.kind, c.distance_m)):
-        event = item.event
-        until = (
-            "open-ended"
-            if event.end is None
-            else f"until {event.end.isoformat(timespec='minutes')}"
+    lines.extend(
+        _describe_situation(item, now)
+        for item in sorted(found.confirmed, key=lambda i: i.distance_m)
+    )
+    if found.unconfirmed:
+        lines.append("  direction unknown (may not apply):")
+        lines.extend(
+            _describe_situation(item, now)
+            for item in sorted(found.unconfirmed, key=lambda i: i.distance_m)
         )
-        age = ""
-        if event.updated is not None:
-            age = f", updated {max(0, round((now - event.updated).total_seconds() / 60))} min ago"
-        queue = "" if event.queue_m is None else f", queue {event.queue_m} m"
-        direction = "" if item.direction == "same" else ", direction unknown"
-        lines.append(f"  - {event.kind} ({until}{age}{queue}){direction}")
     return lines
 
 

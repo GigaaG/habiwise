@@ -107,6 +107,28 @@ def _geometries(record: ET.Element) -> Iterator[tuple[tuple[Point, ...], float |
             yield tuple(zip(values[0::2], values[1::2], strict=False)), None
 
 
+def _situation_events(situation: ET.Element) -> Iterator[TrafficEvent]:
+    for record in situation.findall(_S + "situationRecord"):
+        kind = _kind(record)
+        if kind is None or record.findtext(_S + "probabilityOfOccurrence") != "certain":
+            continue
+        spec = f"{_S}validity/{_C}validityTimeSpecification"
+        queue = record.findtext(_S + "queueLength")
+        for vertices, bearing in _geometries(record):
+            yield TrafficEvent(
+                kind=kind,
+                vertices=vertices,
+                bearing=bearing,
+                start=_time(record.findtext(f"{spec}/{_C}overallStartTime")),
+                end=_time(record.findtext(f"{spec}/{_C}overallEndTime")),
+                updated=_time(record.findtext(_S + "situationRecordVersionTime")),
+                queue_m=int(float(queue))
+                if queue and re.fullmatch(r"\d+(\.\d+)?", queue)
+                else None,
+                situation=situation.get("id"),
+            )
+
+
 def parse_situations(data: bytes) -> list[TrafficEvent]:
     """Parse the feed (gzip or plain XML). Raises `SituationsUnavailable` when unusable."""
     try:
@@ -120,26 +142,8 @@ def parse_situations(data: bytes) -> list[TrafficEvent]:
     if not root.tag.endswith("}messageContainer"):
         raise SituationsUnavailable
     events: list[TrafficEvent] = []
-    for record in root.iter(_S + "situationRecord"):
-        kind = _kind(record)
-        if kind is None or record.findtext(_S + "probabilityOfOccurrence") != "certain":
-            continue
-        spec = f"{_S}validity/{_C}validityTimeSpecification"
-        queue = record.findtext(_S + "queueLength")
-        for vertices, bearing in _geometries(record):
-            events.append(
-                TrafficEvent(
-                    kind=kind,
-                    vertices=vertices,
-                    bearing=bearing,
-                    start=_time(record.findtext(f"{spec}/{_C}overallStartTime")),
-                    end=_time(record.findtext(f"{spec}/{_C}overallEndTime")),
-                    updated=_time(record.findtext(_S + "situationRecordVersionTime")),
-                    queue_m=int(float(queue))
-                    if queue and re.fullmatch(r"\d+(\.\d+)?", queue)
-                    else None,
-                )
-            )
+    for situation in root.iter(_S + "situation"):
+        events.extend(_situation_events(situation))
     return events
 
 

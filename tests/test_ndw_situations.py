@@ -102,8 +102,13 @@ def test_geometry_validity_and_details_are_read() -> None:
     assert jam.start == datetime(2026, 12, 17, 6, 30, 0, 123456, tzinfo=UTC)
     assert jam.end == datetime(2026, 12, 17, 9, 0, tzinfo=UTC)
     assert jam.updated == datetime(2026, 12, 17, 6, 55, 0, 500000, tzinfo=UTC)
-    crash = only(document(record("Accident", point(*HERE, bearing=78), start=None)))
+    crash = only(
+        document(
+            record("Accident", point(*HERE, bearing=78), start=None, situation="x1")
+        )
+    )
     assert (crash.bearing, crash.start, crash.end) == (78.0, None, None)
+    assert crash.situation == "x1"
 
 
 def test_a_record_with_two_geometries_gives_two_events() -> None:
