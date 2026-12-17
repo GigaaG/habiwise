@@ -512,7 +512,7 @@ def main(argv: Sequence[str] | None = None, *, now: datetime | None = None) -> i
     key = os.environ.get(API_KEY_ENV, "")
     if not key:
         print(
-            f"Set {API_KEY_ENV} in the environment or the credential file.",
+            "Set HABIWISE_HERE_API_KEY in the environment or the credential file.",
             file=sys.stderr,
         )
         return 2
