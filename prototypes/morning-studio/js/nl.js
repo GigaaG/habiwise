@@ -10,7 +10,10 @@
 
   function money(x) { return eur.format(x); }
   var one = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 1 });
-  function deg(x) { return (x < 0 ? "−" : "") + one.format(Math.abs(x)) + "°"; }
+  function deg(x) {
+    if (x === null || x === undefined) return "–";
+    return (x < 0 ? "−" : "") + one.format(Math.abs(x)) + "°";
+  }
   function decimal(x) { return String(x).replace(".", ",").replace("-", "−"); }
   function list(items) {
     if (items.length <= 1) return items.join("");
@@ -60,6 +63,8 @@
     switch (h.kind) {
       case "traffic": return "Ongeval op de " + (p.road || "route") + ". Werk eerst even thuis.";
       case "frost": return "Vriezend koud, kans op gladheid. Neem de tijd.";
+      case "weather-unavailable": return "Er is nu geen actuele weersverwachting.";
+      case "weather-stale": return "De weersverwachting is verouderd. Ververs de momentopname.";
       case "rain": return p.dryFrom ? "Natte start, vanaf " + p.dryFrom + " wordt het droog." : "Een natte dag. Houd een jas bij de hand.";
       case "waste": return "Vandaag wordt de " + p.label + " opgehaald.";
       case "weekend": return "Fijn weekend. Helder weer en geen haast.";
@@ -78,6 +83,24 @@
   var EXTRA = { gloves: "handschoenen", hat: "muts", scarf: "sjaal", waterproof: "iets waterdichts" };
 
   // Returns { title, detail, why } for one advice object.
+  // The morning cards give the practical moment to act; savings stay on the
+  // household scene and in the "Waarom" explanation.
+  var MORNING_DETAIL = {
+    "dishwasher-delay": function (p) { return "Dan klaar om " + p.finishAt + (p.beforeDinner ? ", ruim voor het eten." : "."); },
+    "dishwasher-anytime": function (p) {
+      return p.beforeDinner === false ? "Start je om " + p.startAt + ", dan is hij om " + p.finishAt + " klaar." : "Klaar vóór " + p.readyBefore + ".";
+    },
+    "washer-postpone": function (p, a) {
+      return a.certainty === "known" && p.tomorrowStartAt ? "Morgen om " + p.tomorrowStartAt + " starten." : "Morgen starten is naar verwachting voordeliger.";
+    },
+  };
+
+  function morningAdvice(a) {
+    var copy = advice(a);
+    var detail = MORNING_DETAIL[a.kind];
+    return detail ? Object.assign({}, copy, { detail: detail(a.params, a) }) : copy;
+  }
+
   function advice(a) {
     var p = a.params;
     switch (a.kind) {
@@ -94,7 +117,8 @@
         return {
           title: "Neem een paraplu mee",
           detail: "Regen tussen " + p.from + " en " + p.until + ".",
-          why: "Er wordt tot " + decimal(p.maxMm) + " mm per uur verwacht, met een kans van minstens 50%.",
+          why: "Er wordt tot " + decimal(p.maxMm) + " mm per uur verwacht" +
+            (a.reason.params.probability === "unavailable" ? " door het weermodel. Een neerslagkans is niet beschikbaar." : ", met een kans van minstens 50%."),
         };
       case "raincoat":
         return {
@@ -104,10 +128,12 @@
         };
       case "frost":
         return {
-          title: p.slipperyRisk === "high" ? "Kans op gladheid" : "Vorst vannacht",
+          title: p.slipperyRisk === "high" ? "Kans op gladheid" : p.at ? "Vorst rond " + p.at : "Vorst vannacht",
           detail: (p.surfaceTemperatureC !== null ? "Wegdek " + deg(p.surfaceTemperatureC) + ". " : "Minimaal " + deg(p.minC) + ". ") +
             (p.scrapeMinutes ? "Reken " + p.scrapeMinutes + " min extra voor ijskrabben." : "Pas op op de fiets."),
-          why: "Een wegdek onder nul maakt vooral niet-gestrooide wegen en fietspaden glad. De temperatuur komt vandaag nauwelijks boven nul.",
+          why: a.reason.kind === "air-temperature"
+            ? "De luchttemperatuur zakt tot " + deg(p.minC) + ". Wegdektemperaturen zijn niet beschikbaar, dus gladheid is mogelijk maar niet gemeten."
+            : "Een wegdek onder nul maakt vooral niet-gestrooide wegen en fietspaden glad. De temperatuur komt vandaag nauwelijks boven nul.",
         };
       case "waste":
       case "waste-out":
@@ -150,27 +176,45 @@
       case "dishwasher-delay":
         return {
           title: "Vaatwasser om " + p.startAt + " starten",
-          detail: "Klaar om " + p.finishAt + (p.beforeDinner ? ", ruim voor het eten" : "") + ". Bespaart " + money(p.savingsEur) + ".",
-          why: "Dit is het goedkoopste moment van vandaag waarop hij voor " + p.readyBefore + " klaar is. Op basis van de gepubliceerde tarieven van vandaag. Gebruik de uitgestelde start.",
+          detail: "Dan klaar om " + p.finishAt + (p.beforeDinner ? ", ruim voor het eten" : "") + ". Bespaart " + money(p.savingsEur) + ".",
+          why: (p.beforeDinner
+            ? "Dit is het goedkoopste moment van vandaag waarop hij voor " + p.readyBefore + " klaar is."
+            : "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. Dit is het goedkoopste moment waarop hij vandaag nog klaar is.") +
+            " Op basis van de gepubliceerde tarieven van vandaag. Gebruik de uitgestelde start.",
         };
       case "dishwasher-anytime":
         return {
           title: "Vaatwasser: start wanneer het uitkomt",
-          detail: "Klaar vóór " + p.readyBefore + ". Wachten scheelt minder dan " + money(0.05) + ".",
-          why: "De gepubliceerde tarieven van vandaag liggen dicht bij elkaar.",
+          detail: (p.beforeDinner === false ? "Start je om " + p.startAt + ", dan is hij om " + p.finishAt + " klaar." : "Klaar vóór " + p.readyBefore + ".") +
+            " Wachten scheelt minder dan " + money(0.05) + ".",
+          why: (p.beforeDinner === false ? "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. " : "") +
+            "De gepubliceerde tarieven van vandaag liggen dicht bij elkaar.",
         };
       case "washer-postpone":
+        if (a.certainty === "known") {
+          return {
+            title: "Was kan tot morgen wachten",
+            detail: "Morgen om " + p.tomorrowStartAt + " starten" + (p.benefitEur ? " scheelt ongeveer " + money(p.benefitEur) + "." : "."),
+            why: "De tarieven van morgen zijn al gepubliceerd en duidelijk lager. Dit is geen verwachting maar een vaststaand tarief.",
+          };
+        }
         return {
           title: "Was kan tot morgen wachten",
           detail: "Naar verwachting ongeveer " + money(p.benefitEur) + " voordeliger.",
           why: "Morgen wordt " + (DRIVER[p.driver] || "ander weer") + " verwacht, wat stroom meestal goedkoper maakt. De tarieven van morgen zijn nog niet bekend: ze verschijnen rond 13:00. Dit is een verwachting, geen vaststaand tarief.",
         };
-      case "washer-today":
+      case "washer-today": {
+        var whyTomorrow = {
+          published: "Ook met de gepubliceerde tarieven van morgen levert wachten hooguit " + money(p.benefitEur || 0) + " op.",
+          "not-published": "Dit is het goedkoopste moment van vandaag. De tarieven van morgen zijn nog niet gepubliceerd; ze verschijnen rond 13:00.",
+          unknown: "Dit is het goedkoopste moment van vandaag. Of de tarieven van morgen al bekend zijn, is onzeker: de prijsgegevens zijn verouderd.",
+        }[p.tomorrowStatus];
         return {
           title: "Wasmachine vandaag om " + p.startAt,
-          detail: "Klaar om " + p.finishAt + ". Wachten op morgen loont nauwelijks.",
-          why: "Uitstellen tot morgen levert naar verwachting hooguit " + money(p.benefitEur || 0) + " op. Dat is te weinig om de was te laten liggen. De tarieven van morgen zijn nog niet gepubliceerd.",
+          detail: "Dan klaar om " + p.finishAt + "." + (whyTomorrow ? "" : " Wachten op morgen loont nauwelijks."),
+          why: whyTomorrow || "Uitstellen tot morgen levert naar verwachting hooguit " + money(p.benefitEur || 0) + " op. Dat is te weinig om de was te laten liggen. De tarieven van morgen zijn nog niet gepubliceerd.",
         };
+      }
       case "dry-from":
         return {
           title: "Droog vanaf " + p.at,
@@ -225,6 +269,14 @@
     "missing-home": "Er is geen woning geconfigureerd.",
     "missing-snapshot": "Er is nog geen lokale momentopname gemaakt.",
     planned: "Komt in een volgende versie.",
+    "not-refreshed": "Nog geen weersverwachting opgehaald. Maak een momentopname met --refresh.",
+    expired: "De opgeslagen weersverwachting is verlopen. Maak een nieuwe momentopname met --refresh.",
+    "home-changed": "De opgeslagen verwachting hoort bij een andere woning. Haal een nieuwe op met --refresh.",
+    "no-cache": "Nog geen stroomprijzen. Haal ze op met python -m habiwise.zonneplan refresh --section prices.",
+    "not-selected": "Er is nog geen Zonneplan-huishouden gekozen.",
+    "no-current-prices": "De opgeslagen stroomprijzen gelden niet meer. Ververs ze en maak een nieuwe momentopname.",
+    "cache-invalid": "Het Zonneplan-bestand is onleesbaar en is ongewijzigd gelaten.",
+    "clock-before-cache": "De klok staat vóór het tijdstip van de opgeslagen prijzen.",
   };
 
   var SCENES = {
@@ -252,7 +304,8 @@
     greeting: greeting,
     headline: headline,
     advice: advice,
-    condition: function (c) { return CONDITION[c] || c; },
+    morningAdvice: morningAdvice,
+    condition: function (c) { return c ? CONDITION[c] || c : "Onbekend"; },
     development: function (d) { return DEVELOPMENT[d] || d; },
     certainty: CERTAINTY,
     event: EVENT,

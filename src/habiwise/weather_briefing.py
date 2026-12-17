@@ -63,6 +63,27 @@ def beaufort(speed_kmh: float | None) -> int | None:
     )
 
 
+def condition(code: object, precipitation_mm: object = None) -> str | None:
+    """A coarse sky condition from a WMO weather code; unknown codes give None."""
+    if not isinstance(code, int) or isinstance(code, bool):
+        return None
+    rain = precipitation_mm if isinstance(precipitation_mm, (int, float)) else 0.0
+    if code in (0, 1):
+        return "clear"
+    if code == 2:
+        return "partly-cloudy"
+    if code == 3:
+        return "cloudy"
+    if code in (45, 48):
+        return "fog"
+    if 71 <= code <= 77 or code in (85, 86):
+        return "snow"
+    if 51 <= code <= 67 or 80 <= code <= 82 or 95 <= code <= 99:
+        heavy = code in (65, 67, 82) or code >= 95 or rain >= 4.0
+        return "heavy-rain" if heavy else "rain"
+    return None
+
+
 def forecast_record(
     forecast: WeatherForecast, timezone: tzinfo, *, simulated: bool = False
 ) -> Record:
@@ -116,6 +137,7 @@ def weather_block(
             "provenance": provenance,
             "source": record["source"],
             "retrievedAt": record["retrievedAt"],
+            "freshUntil": (_parse(record["retrievedAt"]) + FRESH_FOR).isoformat(),
             "current": current,
             "outlook": _outlook(hourly, now),
             "hourly": hourly,
@@ -331,9 +353,14 @@ def _future(hourly: object, now: datetime) -> list[Record]:
 
 
 def _values(valid_at: datetime, values: WeatherValues, timezone: tzinfo) -> Record:
-    return {"validAt": _instant(valid_at, timezone)} | {
+    record: Record = {"validAt": _instant(valid_at, timezone)} | {
         key: values.get(variable) for key, variable in _FIELDS.items()
     }
+    record["condition"] = condition(
+        values.get(WeatherVariable.WEATHER_CODE),
+        values.get(WeatherVariable.PRECIPITATION),
+    )
+    return record
 
 
 def _instant(value: datetime, timezone: tzinfo) -> str:

@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- Connect the Morning Studio to actual household data (Task 027). The
+  **Vandaag (lokaal)** mode now shows the snapshot's Open-Meteo forecast
+  (temperature, feels-like, condition, wind, hourly strip), clothing, umbrella
+  or raincoat and frost advice, a weather-dependent opening line and background,
+  the solar times, and today's Zonneplan quarter-hour prices with dishwasher and
+  washing-machine start times. `habiwise.energy_briefing` reads the Zonneplan
+  cache offline and never requests or writes it; tomorrow's prices are used only
+  once published, never estimated. The snapshot gains a `household` block,
+  `--zonneplan-cache` and a WMO-derived `condition` and `freshUntil` in the
+  weather block. The studio re-checks freshness every minute and shows stale or
+  unavailable data as such, never as demonstration data; mobility and news stay
+  simulated and labelled, waste reminders are hidden. The seven scenarios are
+  unchanged. Breaking changes to the unstable briefing contract:
+  `household.tariffs.today.hourly` became `slots[]` and `household.nowHour`
+  became `nowMin`. Zero or negative prices never postpone the washing; appliance
+  advice expires at its recommended start; the price marker follows the clock;
+  after 13:00 a missing tomorrow reads as unknown. After the first real-data
+  smoke test: morning cards move up as a notification stack, morning appliance
+  cards give the start time without savings, the price chart places bars, hour
+  labels and the *nu* marker on one time axis (fixing a misplaced marker and
+  showing missing intervals as gaps) without the *eten* marker, the travel
+  summary wraps inside its panel, the news list moves up as the lead slides
+  out, and the audio ramp switch sits next to the volume with a one-line
+  explanation when on. The tab bar's white capsule always marks the scene on
+  screen; keyboard focus is a separate outline.
+  No new dependency.
+  [Morning Studio](docs/morning-studio.md#actual-household-mode)
+
 - Add live weather to the Morning Studio snapshot. `python -m habiwise.morning_studio`
   now writes `live.local.json` beside `live.local.js` and re-evaluates the stored
   forecast offline. `--refresh` makes at most one Open-Meteo request, and none

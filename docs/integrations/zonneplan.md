@@ -117,6 +117,10 @@ incompatible file is refused and left unchanged, so choose another path or remov
 it. Do not run two commands against one cache at the same time.
 Move an installation with the [transfer procedure](../configuration.md#move-an-installation-to-another-machine).
 
+The [Morning Studio snapshot](../morning-studio.md#household-block) reads the
+same cache offline for today's prices and appliance advice. It never requests,
+refreshes or writes the cache.
+
 ## Known limitations
 
 - Offline-tested only; field mapping follows public community fixtures and the

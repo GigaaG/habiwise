@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 
 from habiwise._cli import SafeArgumentParser
+from habiwise.energy_briefing import household_block
 from habiwise.home import Coordinates, HomeProfile
 from habiwise.open_meteo import WeatherProviderError, fetch_forecast
 from habiwise.solar_geometry import SolarGeometry
@@ -28,6 +29,7 @@ from habiwise.weather_briefing import (
     forecast_record,
     weather_block,
 )
+from habiwise.zonneplan_cache import State, StateError, StateFile, state_file_path
 
 SCHEMA = "habiwise.morning-studio.live"
 VERSION = "0.1.0"
@@ -53,8 +55,10 @@ def build_snapshot(
     weather: Mapping[str, object] | None = None,
     last_refresh: Mapping[str, object] | None = None,
     missing: str | None = None,
+    energy: State | None = None,
+    energy_missing: str = "no-cache",
 ) -> dict[str, object]:
-    """Describe today's solar day and the stored weather as they apply at `now`."""
+    """Describe the solar day, stored weather and cached prices at `now`."""
     profile = load_home_profile(config)
     snapshot: dict[str, object] = {
         "schema": SCHEMA,
@@ -71,6 +75,10 @@ def build_snapshot(
         now,
         missing=missing or _missing_weather(profile),
         last_refresh=last_refresh,
+    )
+    timezone = profile.timezone if profile else UTC
+    snapshot["household"] = household_block(
+        energy, now, timezone, missing=energy_missing
     )
     return snapshot
 
@@ -156,6 +164,13 @@ def main(
         default=DEFAULT_OUTPUT_DIR,
         help="Directory for live.local.json and live.local.js (default: %(default)s)",
     )
+    parser.add_argument(
+        "--zonneplan-cache",
+        type=Path,
+        default=None,
+        help="Zonneplan cache to read, never refresh (default: as python -m "
+        "habiwise.zonneplan)",
+    )
     args = parser.parse_args(argv)
     if clock is None:
         clock = (lambda: now) if now else (lambda: datetime.now(UTC))
@@ -219,9 +234,16 @@ def main(
                 last_refresh["result"] = "provider-error"
                 status = 1
 
+    energy, energy_missing = _energy(args.zonneplan_cache or state_file_path())
     # Evaluate after any request: the provider stamps its retrieval afterwards.
     snapshot = build_snapshot(
-        args.config, clock(), weather=record, last_refresh=last_refresh, missing=missing
+        args.config,
+        clock(),
+        weather=record,
+        last_refresh=last_refresh,
+        missing=missing,
+        energy=energy,
+        energy_missing=energy_missing,
     )
     try:
         write_snapshot(args.output_dir, snapshot)
@@ -231,10 +253,24 @@ def main(
         print("Could not write the snapshot to the output directory.", file=sys.stderr)
         return 1
     weather = snapshot["weather"]
-    assert isinstance(weather, dict)
-    print(f"Morning Studio snapshot written (weather: {weather['provenance']}).")
+    household = snapshot["household"]
+    assert isinstance(weather, dict) and isinstance(household, dict)
+    print(
+        "Morning Studio snapshot written "
+        f"(weather: {weather['provenance']}, prices: {household['provenance']})."
+    )
     print("Reload the studio to use it.")
     return status
+
+
+def _energy(path: Path) -> tuple[State | None, str]:
+    """Read the Zonneplan cache offline; problems make prices unavailable."""
+    if not path.is_file():
+        return None, "no-cache"
+    try:
+        return StateFile(path).load(), "no-cache"
+    except StateError:
+        return None, "cache-invalid"
 
 
 def _solar(profile: HomeProfile, now: datetime) -> dict[str, object]:
