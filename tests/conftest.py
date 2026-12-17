@@ -14,7 +14,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from habiwise import _time_cli, knmi_edr, knmi_notifications
+from habiwise import _credentials, _time_cli, knmi_edr, knmi_notifications
 from habiwise.observation_archive import ObservationArchive
 from habiwise.time_integrity import Assessment, Evidence, SyncEvidence, TimeGuard
 
@@ -71,6 +71,11 @@ def _allow_socketpair(
 
 _ISOLATION = Path(__file__).parent / "_isolation"
 _KNMI_KEYS = ("HABIWISE_KNMI_EDR_API_KEY", "HABIWISE_KNMI_NOTIFICATION_API_KEY")
+_ZONNEPLAN_KEYS = (
+    "HABIWISE_ZONNEPLAN_ACCESS_TOKEN",
+    "HABIWISE_ZONNEPLAN_REFRESH_TOKEN",
+    "HABIWISE_ZONNEPLAN_TOKEN_EXPIRES_AT",
+)
 _LOG = "HABIWISE_ISOLATION_LOG"
 _OWN_LOG = pytest.StashKey[Path]()
 
@@ -93,8 +98,11 @@ def pytest_configure(config: pytest.Config) -> None:
     # key set an obviously fake one themselves. Children also start isolated:
     # tests/_isolation/sitecustomize.py runs in every Python child that inherits
     # this environment and blocks DNS, sockets and new processes there.
-    for name in _KNMI_KEYS:
+    for name in _KNMI_KEYS + _ZONNEPLAN_KEYS:
         patch.delenv(name, raising=False)
+    # An empty path disables the optional credential file, so a developer's real
+    # `.local.env` can never be read. Tests that exercise the file pass a path.
+    patch.setenv("HABIWISE_CREDENTIALS_FILE", "")
     patch.setenv("HABIWISE_NETWORK_ISOLATION", "1")
     # A guarded child must be able to report a violation. The isolation wrapper
     # (what CI runs) supplies the log and checks it. A plain `pytest` run creates
@@ -133,6 +141,12 @@ class _EvidenceBlindGuard(TimeGuard):
 
     def assess(self, evidence: Evidence | None = None) -> Assessment:
         return super().assess(Evidence())
+
+
+@pytest.fixture(autouse=True)
+def no_registered_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start each test without session secrets registered for redaction."""
+    monkeypatch.setattr(_credentials, "_registered", set())
 
 
 @pytest.fixture(autouse=True)
