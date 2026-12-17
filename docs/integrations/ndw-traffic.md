@@ -1,7 +1,8 @@
 # NDW traffic situations: discovery report (Task 028A)
 
-Status: **exploratory discovery, not implemented.** Nothing in Habiwise reads
-NDW data yet. This report supports the scoping of Task 028B.
+Status: **discovery report.** The findings below are from Task 028A. Task 028C
+uses them in the on-demand [commute estimate](../commute.md): the adapter
+`habiwise.ndw_situations` filters the national feed locally, as recommended here.
 
 The numbers come from one snapshot taken on 2026-12-17 at about 10:04 UTC
 (a weekday morning, outside the peak), plus a one-time download of the VILD

@@ -2,6 +2,54 @@
 
 ## Unreleased
 
+- Add a read-only commute estimate (Tasks 028B and 028C, still in review):
+  `python -m habiwise.commute_cli` combines HERE Routing API v8 estimates
+  (current, typical and free-flow duration, alternatives, your preferred route
+  through `via` waypoints, optional later departures) with NDW traffic events
+  that are valid, on the route and in your direction. Provider data is
+  translated into a neutral model (`habiwise.commute`) by the adapters
+  `habiwise.here_routing` and `habiwise.ndw_situations`. At most four HERE
+  requests per explicit `--live` run, no retries, a stop at the first failure,
+  missing values shown as unavailable, nothing from HERE stored, no coordinates
+  or provider text in the output. New private setting `HABIWISE_HERE_API_KEY`.
+  The discovery script `scripts/here_routing_discovery.py` and its
+  [report](docs/integrations/here-routing.md) record the maintainer's live
+  smoke test. No scheduler, database, new dependency, EV routing or Morning
+  Studio change. [Commute guide](docs/commute.md)
+- Polish Morning Studio (Task 028G): incident cards are shorter (*Ongeval gemeld op je route*, the uncertainty stays in the explanation), suspected causes use a traffic icon and are omitted when not actionable, *Snelste* only labels a route when no displayed alternative is faster, *Normaal 48 min* replaces the longer comparison, and the price chart drops appliance highlighting for a *morgen* day divider.
+- Refine Morning Studio (Task 028F): the traffic screen shows journey time,
+  arrival and the difference with typical first, with compact alternatives (road
+  shields); later departures moved into the advice explanation; stale commute
+  data is dimmed and never leads the advice; the map overlay text is gone. The
+  household chart is now a rolling 24-hour window from the current quarter hour
+  that includes tomorrow's published prices and leaves unknown intervals empty.
+  Fixed advice sheets being dimmed by the news-card gradient.
+- Show the commute in Morning Studio (Task 028E): `python -m
+  habiwise.morning_studio ... --commute FILE --refresh-commute` makes one bounded
+  request set (at most every ten minutes) and stores a display-neutral `commute`
+  block: travel time, expected arrival, typical duration, your route,
+  alternatives, later departures by arrival time, the advice and its cause as
+  codes, and a route drawing in local metres (no coordinates). The studio shows
+  the departure advice first on the morning screen and a new true-shape route
+  drawing on the traffic screen, replacing the hand-drawn map. Real data is
+  labelled fresh for 15 minutes and stale up to two hours, then dropped; a
+  configured commute never falls back to simulated traffic. Reported situations
+  appear only when relevant and are never presented as proven causes. Later
+  departures are no longer labelled "same route", a latest arrival that has
+  passed is reported as missed instead of moved to tomorrow, and the
+  demonstration's "work from home first" advice compares arrival times. The map
+  investigation (HERE rendering, MapKit, terms) is in the
+  [commute guide](docs/commute.md#map-display). The 028D live smoke test passed.
+- Add a departure advisor to the commute command (Task 028D):
+  `habiwise.departure_advisor` recommends leave now, take the alternative,
+  work from home first and leave later, or expect significant delays by
+  comparing estimated arrival times of your route, alternatives and later
+  departures, with documented thresholds and an optional `--arrive-by HH:MM`.
+  Causes are reported, possible or unknown, never invented. Corrects 028C:
+  NDW situations with unknown direction are kept apart from confirmed
+  same-direction ones, and records of one NDW situation are shown once.
+  Breaking change to the unstable commute model: `EventsOnRoute.candidates`
+  became `confirmed` and `unconfirmed` situations. No new dependency.
 - Add an NDW traffic data discovery report (Task 028A):
   [docs/integrations/ndw-traffic.md](docs/integrations/ndw-traffic.md) and the
   offline analysis script `scripts/ndw_discovery.py`. Exploratory only: no

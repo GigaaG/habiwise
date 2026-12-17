@@ -74,7 +74,7 @@
   --content-fill: rgba(12, 16, 26, 0.46);
   --content-stroke: rgba(255, 255, 255, 0.08);
   --content-blur: blur(28px) saturate(120%);
-  --sheet-fill: rgba(16, 20, 30, 0.72);
+  --sheet-fill: rgba(16, 20, 30, 0.9);
 
   /* Shape. */
   --radius-card: 36px;

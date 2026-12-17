@@ -29,9 +29,20 @@ privacy-focused home intelligence.
 - **Morning Studio prototype:** A calm, TV-style Dutch morning briefing in
   Edge. Its **Vandaag** mode shows your actual forecast, sunrise and sunset and
   Zonneplan electricity prices with clothing, umbrella, frost, dishwasher and
-  washing-machine advice, each marked fresh, stale or unavailable. Traffic and
-  news remain simulated, and seven demonstration scenarios run on fictional data.
+  washing-machine advice, each marked fresh, stale or unavailable. Travel time
+  comes from your commute when configured (otherwise it stays a labelled
+  demonstration) and news remains simulated, and seven demonstration scenarios run on fictional data.
   [Morning Studio](docs/morning-studio.md)
+- **Commute Intelligence (early, command line):** How long your drive takes now
+  versus typical and free-flow, your preferred route next to the fastest, a
+  later departure, and the NDW traffic events on your route in your direction.
+  A deterministic advisor recommends leaving now, another route, leaving later
+  or expecting delays by comparing arrival times, without inventing a cause.
+  Read-only, on demand, at most four HERE requests per run. The command and
+  advisor passed the maintainer's live smoke test. Morning Studio shows the
+  departure advice and a true-shape route drawing after an explicit
+  `--refresh-commute`; the studio smoke test passed live; the final screen layout is checked against fixtures. The Thuis scene shows a rolling 24-hour price chart.
+  [Commute guide](docs/commute.md)
 - **Capability Discovery:** Explore temperature, relative humidity and sensor
   availability with a fictional household simulator. No physical devices
   or accounts required. [Simulator guide](docs/integrations/simulator.md)
@@ -75,7 +86,7 @@ each with its reasoning. **Planned:** traffic, news, comfort timing and a
 native app. [Product vision](docs/vision.md)
 
 <p align="center">
-  <img src="docs/assets/morning-studio/mobility-traffic.jpg" alt="Morning Studio prototype with simulated data: a simplified route map with Dutch road shields shows an A9 incident adding 49 minutes and two alternative routes; the advice is to work from home first and leave at 09:15." width="720">
+  <img src="docs/assets/morning-studio/mobility-traffic.jpg" alt="Morning Studio prototype with simulated data: a fictional route drawn at true shape shows an incident adding 49 minutes and two alternative routes; the advice is to work from home first and leave at 09:15." width="720">
   <br><sub>Morning Studio prototype, simulated scenario</sub>
 </p>
 

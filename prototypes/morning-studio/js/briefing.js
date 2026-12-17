@@ -253,6 +253,63 @@
     return { phase: phase, sky: sky, key: phase + "-" + sky };
   }
 
+  // ---- route drawing ----------------------------------------------------------
+  // Both the fictional demonstration and the real commute are drawn from local
+  // metres (east, north) with north up. The real snapshot already holds metres;
+  // the demonstration converts its fictional longitude/latitude points here.
+  function projector(paths) {
+    var lons = [];
+    var lats = [];
+    paths.forEach(function (path) { path.forEach(function (p) { lons.push(p[0]); lats.push(p[1]); }); });
+    var lon0 = (Math.min.apply(null, lons) + Math.max.apply(null, lons)) / 2;
+    var lat0 = (Math.min.apply(null, lats) + Math.max.apply(null, lats)) / 2;
+    var k = Math.cos((lat0 * Math.PI) / 180) * 111320;
+    return function (p) { return [Math.round((p[0] - lon0) * k), Math.round((p[1] - lat0) * 110540)]; };
+  }
+
+  function joinedPath(segments) {
+    return segments.reduce(function (all, s) { return all.concat(all.length ? s.path.slice(1) : s.path); }, []);
+  }
+
+  // Point at a fraction of a polyline's length.
+  function alongPath(path, fraction) {
+    var lengths = [];
+    var total = 0;
+    for (var i = 1; i < path.length; i++) {
+      var d = Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+      lengths.push(d);
+      total += d;
+    }
+    var target = total * fraction;
+    for (var j = 0; j < lengths.length; j++) {
+      if (target <= lengths[j] || j === lengths.length - 1) {
+        var t = lengths[j] ? Math.min(1, target / lengths[j]) : 0;
+        return [path[j][0] + (path[j + 1][0] - path[j][0]) * t, path[j][1] + (path[j + 1][1] - path[j][1]) * t];
+      }
+      target -= lengths[j];
+    }
+    return path[0];
+  }
+
+  function demoMap(t, alternatives) {
+    var mine = joinedPath(t.route);
+    var paths = [mine].concat(alternatives.map(function (a) { return joinedPath(a.segments); }));
+    var project = projector(paths);
+    var local = function (path) { return path.map(project); };
+    var markers = [];
+    t.events.forEach(function (e) {
+      if (e.kind !== "incident" && e.kind !== "roadworks") return;
+      var seg = t.route.filter(function (r) { return r.road === e.road; })[0];
+      if (!seg) return;
+      markers.push({ kind: e.kind === "incident" ? "incident" : "roadworks", at: alongPath(local(seg.path), e.kind === "incident" ? 0.72 : 0.3) });
+    });
+    return {
+      fictional: true,
+      routes: paths.map(function (path, i) { return { role: i === 0 ? "mine" : "alternative", path: local(path) }; }),
+      markers: markers,
+    };
+  }
+
   // ---- mobility -------------------------------------------------------------
   function mobility(s, nowMin, frost, asOf) {
     var t = s.traffic;
@@ -270,7 +327,7 @@
       return at >= nowMin + 30 && d.minutes <= normal + 10 && (arriveBy === null || at + d.minutes <= arriveBy);
     })[0];
     var alternatives = t.alternatives.map(function (a) {
-      return { id: a.id, name: a.name, minutes: a.minutes, deltaMinutes: a.minutes - minutes, segments: a.segments };
+      return { id: a.id, name: a.name, minutes: a.minutes, deltaMinutes: a.minutes - minutes, segments: a.segments, arriveAt: fromMin(nowMin + a.minutes), sooner: minutes - a.minutes };
     }).sort(function (a, b) { return a.minutes - b.minutes; });
     var fastest = alternatives[0];
     var altGain = minutes - fastest.minutes;
@@ -279,7 +336,7 @@
     } else if (delay < 20) {
       advice = { kind: "allow-extra", tone: "caution", params: { extraMinutes: delay, minutes: minutes, latestDeparture: latest, scrapeMinutes: scrape || null } };
     } else if (later) {
-      advice = { kind: "work-home-first", tone: "alert", params: { departAt: later.at, minutes: later.minutes, savedMinutes: minutes - later.minutes } };
+      advice = { kind: "work-home-first", tone: "alert", params: { departAt: later.at, minutes: later.minutes, savedMinutes: minutes - later.minutes, arriveAt: fromMin(toMin(later.at) + later.minutes), soonerMinutes: nowMin + minutes - (toMin(later.at) + later.minutes) } };
     } else if (altGain >= 8) {
       advice = { kind: "take-alternative", tone: "caution", params: { route: fastest.name, minutes: fastest.minutes, savedMinutes: altGain } };
     } else {
@@ -297,7 +354,12 @@
     var order = { incident: 0, roadworks: 1, congestion: 2, suspected: 3 };
     return {
       provenance: simulated("Gesimuleerde verkeersgegevens", asOf),
-      journey: { minutes: minutes, normalMinutes: normal, delayMinutes: delay, arriveIfLeavingNow: fromMin(nowMin + minutes) },
+      journey: { minutes: minutes, normalMinutes: normal, delayMinutes: delay, arriveIfLeavingNow: fromMin(nowMin + minutes), typicalKnown: true, roads: t.route.map(function (r) { return r.road; }) },
+      yourRoute: true,
+      later: t.departures.map(function (d) {
+        return { minutesAhead: toMin(d.at) - nowMin, departAt: d.at, minutes: d.minutes, arriveAt: fromMin(toMin(d.at) + d.minutes), sooner: (nowMin + minutes) - (toMin(d.at) + d.minutes), sameRoads: null, available: true };
+      }).filter(function (d) { return d.minutesAhead > 0; }),
+      map: demoMap(t, alternatives),
       route: t.route.map(function (r) { return Object.assign({}, r, { delayMinutes: r.minutes - r.normalMinutes }); }),
       alternatives: alternatives,
       advice: advice,
@@ -312,6 +374,111 @@
   function householdOrder(waste, appliances) {
     var due = function (a) { return a.kind === "washer-postpone" ? Infinity : toMin(a.params.startAt); };
     return waste.concat(appliances.slice().sort(function (a, b) { return due(a) - due(b); }));
+  }
+
+  // ---- real commute (habiwise.commute_briefing) ----------------------------------
+  // The snapshot holds estimates, arrival times, the advice as codes and a drawing
+  // in local metres. This layer re-checks the age against the clock, converts the
+  // advice to display parameters and never fills a gap with simulated data.
+  var SOURCE = "Routes en verkeersmeldingen";
+  var hhmm = function (instant) { return instant ? instant.slice(11, 16) : null; };
+
+  function roadsText(roads) { return roads && roads.length ? roads.join(" ") : "wegen onbekend"; }
+
+  function liveMobility(c, now) {
+    if (!c || c.provenance === "unavailable") {
+      return { unavailable: true, provenance: { status: "unavailable", source: SOURCE, asOf: null, reason: c ? c.reason : "not-refreshed" } };
+    }
+    var ageMin = (now.getTime() - Date.parse(c.retrievedAt)) / 60000;
+    if (ageMin < -2 || ageMin > c.staleMinutes) {
+      return { unavailable: true, provenance: { status: "unavailable", source: SOURCE, asOf: c.retrievedAt, reason: ageMin < 0 ? "clock" : "expired" } };
+    }
+    var stale = ageMin > c.freshMinutes;
+    var j = c.journey;
+    var reference = j.typicalMinutes !== null ? j.typicalMinutes : j.freeFlowMinutes;
+    var delay = reference === null ? null : j.minutes - reference;
+    var calculatedAt = hhmm(c.retrievedAt);
+    var a = c.advice;
+    var lateBy = a.lateBySeconds === null ? null : Math.round(a.lateBySeconds / 60);
+    var latestArrival = hhmm(a.latestArrival);
+    var common = { minutes: j.minutes, arriveAt: hhmm(j.arrival), delayMinutes: delay, cause: a.cause, lateByMinutes: lateBy, latestArrival: latestArrival };
+
+    var alternatives = c.alternatives.map(function (alt, i) {
+      return { id: "alt" + i, name: "Alternatief via " + roadsText(alt.roads), minutes: alt.minutes, deltaMinutes: alt.minutes - j.minutes,
+        arriveAt: hhmm(alt.arrival), sooner: alt.sooner, roads: alt.roads, km: alt.km };
+    });
+    var later = c.later.map(function (d) {
+      return d.available
+        ? { minutesAhead: d.minutesAhead, departAt: hhmm(d.departure), minutes: d.minutes, arriveAt: hhmm(d.arrival), sooner: d.sooner, sameRoads: d.sameRoads, available: true }
+        : { minutesAhead: d.minutesAhead, available: false };
+    });
+
+    var advice;
+    var chosen = a.option;
+    if (stale) {
+      advice = { kind: "commute-stale", tone: "info", params: { minutes: j.minutes, departAt: hhmm(j.departure), calculatedAt: calculatedAt } };
+    } else if (a.action === "take_alternative" && chosen && chosen.kind === "alternative") {
+      var alt = alternatives[chosen.index];
+      advice = { kind: "commute-alternative", tone: "caution", params: Object.assign({}, common, { route: roadsText(alt.roads), minutes: alt.minutes, arriveAt: alt.arriveAt, soonerMinutes: alt.sooner, baseArriveAt: hhmm(j.arrival) }) };
+    } else if (a.action === "leave_later" && chosen && chosen.kind === "later") {
+      var d = later.filter(function (x) { return x.minutesAhead === chosen.minutesAhead; })[0];
+      advice = { kind: "commute-later", tone: "caution", params: Object.assign({}, common, { departAt: d.departAt, minutes: d.minutes, arriveAt: d.arriveAt, soonerMinutes: d.sooner, savedMinutes: j.minutes - d.minutes, sameRoads: d.sameRoads }) };
+    } else if (a.action === "expect_delays") {
+      advice = { kind: "commute-delays", tone: "alert", params: common };
+    } else {
+      advice = { kind: "commute-leave-now", tone: "good", params: common };
+    }
+    advice.id = "departure";
+    advice.symbol = advice.kind === "commute-later" ? "home-office" : "car";
+    advice.certainty = "expected";
+
+    // Only situations that can slow traffic are relevant; a speed limit alone is not.
+    var relevant = (c.events.confirmed || []).filter(function (e) {
+      return e.kinds.some(function (k) { return k !== "speed_limit"; });
+    });
+    var reported = relevant.map(function (e) {
+      return { kind: "reported", certainty: "reported", kinds: e.kinds, queueM: e.queueM, delayed: a.cause.status !== "none",
+        road: null, location: "" };
+    });
+    return {
+      provenance: { status: stale ? "stale" : "real", source: "HERE Routing, NDW", sourceLabel: "Berekend om " + calculatedAt, asOf: c.retrievedAt },
+      live: true,
+      yourRoute: c.preferred,
+      journey: { minutes: j.minutes, normalMinutes: reference, typicalKnown: j.typicalMinutes !== null, delayMinutes: delay, arriveIfLeavingNow: hhmm(j.arrival), departAt: hhmm(j.departure), roads: j.roads, km: j.km },
+      alternatives: alternatives,
+      later: later,
+      advice: advice,
+      events: reported,
+      eventsInfo: { state: c.events.state, unconfirmed: c.events.unconfirmed || 0, opposite: c.events.oppositeDirection || 0 },
+      cause: a.cause,
+      road: null,
+      map: c.map ? { fictional: false, routes: c.map.routes, markers: c.map.situations.map(function (x) { return { kind: "reported", at: x.at }; }) } : null,
+    };
+  }
+
+  // The demonstration household runs on a fixed scenario clock and fictional hourly
+  // prices for the scenario day only; later hours stay unknown.
+  function demoHousehold(s, asOf, nowMin, waste, dish, washer) {
+    var offset = s.utcOffset;
+    var offsetMin = (offset.charAt(0) === "-" ? -1 : 1) * (Number(offset.slice(1, 3)) * 60 + Number(offset.slice(4, 6)));
+    var midnight = Date.parse(s.date + "T00:00:00" + offset);
+    var advice = householdOrder(waste, [dish, washer].filter(Boolean)).map(function (a) {
+      if (!a.params.startAt || !a.params.finishAt || a.kind === "washer-postpone") return a;
+      var start = toMin(a.params.startAt);
+      var end = toMin(a.params.finishAt);
+      if (end <= start) end += DAY;
+      return Object.assign({}, a, { chartWindow: { startMs: midnight + start * 60000, endMs: midnight + end * 60000 } });
+    });
+    var slots = s.energy.today.map(function (price, hour) {
+      return { startMs: midnight + hour * 3600000, endMs: midnight + (hour + 1) * 3600000, price: price };
+    });
+    return {
+      provenance: simulated("Gesimuleerde dynamische tarieven", asOf),
+      tariffs: { currency: "EUR", unit: "kWh", tomorrow: { status: s.energy.tomorrow.status, publishedAround: "13:00", driver: s.energy.tomorrow.driver } },
+      chart: priceChart(slots, midnight + nowMin * 60000, { offsetMin: offsetMin }),
+      advice: advice,
+      nowMin: nowMin,
+    };
   }
 
   // ---- headline ---------------------------------------------------------------
@@ -433,20 +600,7 @@
         radar: { provenance: { status: "unavailable", source: "KNMI-radar", asOf: null, reason: "planned" } },
       },
       mobility: mob,
-      household: {
-        provenance: simulated("Gesimuleerde dynamische tarieven", asOf),
-        tariffs: {
-          currency: "EUR",
-          unit: "kWh",
-          today: {
-            status: "published",
-            slots: s.energy.today.map(function (price, hour) { return { startMin: hour * 60, endMin: hour * 60 + 60, price: price }; }),
-          },
-          tomorrow: { status: s.energy.tomorrow.status, publishedAround: "13:00", driver: s.energy.tomorrow.driver },
-        },
-        advice: householdOrder(waste, [dish, washer].filter(Boolean)),
-        nowMin: nowMin,
-      },
+      household: demoHousehold(s, asOf, nowMin, waste, dish, washer),
       news: sections.length ? {
         provenance: simulated("Fictieve voorbeeldberichten", asOf),
         fictional: true,
@@ -459,6 +613,39 @@
       return briefing[id] !== null && briefing[id] !== undefined;
     });
     return briefing;
+  }
+
+  // ---- rolling price window ---------------------------------------------------------
+  // The electricity chart shows the next 24 hours from the current quarter-hour,
+  // not midnight to midnight. Slots are absolute instants, so midnight and
+  // daylight-saving changes need no special cases. Intervals without a published
+  // price are simply absent; nothing is estimated.
+  var QUARTER = 15 * 60000;
+  var WINDOW = 24 * 3600000;
+
+  /** Local clock parts of an instant in a zone: {timeZone} or {offsetMin}. */
+  function zoneParts(ms, zone) {
+    if (zone.timeZone) {
+      var f = new Intl.DateTimeFormat("en-CA", { timeZone: zone.timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms));
+      var get = function (t) { return Number(f.filter(function (x) { return x.type === t; })[0].value); };
+      return { date: get("year") * 10000 + get("month") * 100 + get("day"), h: get("hour"), m: get("minute") };
+    }
+    var d = new Date(ms + zone.offsetMin * 60000);
+    return { date: d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(), h: d.getUTCHours(), m: d.getUTCMinutes() };
+  }
+
+  function priceChart(slots, nowMs, zone) {
+    var startMs = Math.floor(nowMs / QUARTER) * QUARTER;
+    var endMs = startMs + WINDOW;
+    var visible = slots.filter(function (x) { return x.endMs > startMs && x.startMs < endMs && isFinite(x.price); })
+      .sort(function (a, b) { return a.startMs - b.startMs; });
+    var prices = visible.map(function (x) { return x.price; });
+    return {
+      startMs: startMs, endMs: endMs, nowMs: nowMs, zone: zone, slots: visible,
+      minPrice: prices.length ? Math.min.apply(null, prices) : null,
+      maxPrice: prices.length ? Math.max.apply(null, prices) : null,
+      knownUntilMs: visible.length ? visible[visible.length - 1].endMs : null,
+    };
   }
 
   // ---- actual household data ---------------------------------------------------
@@ -578,33 +765,37 @@
 
   function minutesOf(instant) { return toMin(hhmm(instant)); }
 
-  function liveHousehold(lh, now, nowMin, today) {
+  function liveHousehold(lh, now, nowMin, today, timeZone) {
     var empty = function (provenance) {
-      return { provenance: provenance, tariffs: null, advice: [], nowMin: nowMin };
+      return { provenance: provenance, tariffs: null, chart: null, advice: [], nowMin: nowMin };
     };
     if (!lh || !lh.tariffs) return empty(unavailable("Zonneplan", lh ? lh.reason : "missing-snapshot", lh && lh.fetchedAt));
-    if (now >= new Date(lh.validUntil) || lh.tariffs.today.date !== today) {
+    // Prices cover the moment they are shown for, not a calendar day: a snapshot
+    // written yesterday evening with tomorrow's prices stays valid after midnight.
+    if (now >= new Date(lh.validUntil)) {
       return empty(unavailable("Zonneplan", "no-current-prices", lh.fetchedAt));
     }
     var tomorrow = tomorrowStatus(lh.tariffs.tomorrow, now);
+    var slots = lh.tariffs.today.intervals.concat(lh.tariffs.tomorrow.intervals || []).map(function (i) {
+      return { startMs: Date.parse(i.start), endMs: Date.parse(i.end), price: i.price };
+    });
     return {
       provenance: { status: lh.provenance, source: "Zonneplan · dynamische stroomtarieven", sourceLabel: "Zonneplan", asOf: lh.fetchedAt },
       tariffs: {
         currency: lh.currency,
         unit: lh.unit,
         taxIncluded: lh.taxIncluded,
-        today: {
-          status: "published",
-          slots: lh.tariffs.today.intervals.map(function (i) {
-            var end = minutesOf(i.end);
-            return { startMin: minutesOf(i.start), endMin: end === 0 ? DAY : end, price: i.price };
-          }),
-        },
         tomorrow: { status: tomorrow, publishedAround: "13:00" },
       },
+      chart: priceChart(slots, now.getTime(), { timeZone: timeZone }),
       advice: lh.advice.filter(function (a) { return stillRelevant(a, now); }).map(function (a) {
         var mapped = liveAdvice(a, null);
         if (a.kind === "washer-today") mapped.params.tomorrowStatus = tomorrow;
+        // Absolute run window, for highlighting on the rolling chart. A postponed
+        // wash starts tomorrow and is not highlighted.
+        if (a.params.startAt && a.params.finishAt && a.kind !== "washer-postpone") {
+          mapped.chartWindow = { startMs: Date.parse(a.params.startAt), endMs: Date.parse(a.params.finishAt) };
+        }
         return mapped;
       }),
       nowMin: nowMin,
@@ -630,7 +821,7 @@
     var demo = build(base, {});
     var solar = liveSolar(live, options.today || local.date);
     var weather = liveWeather(live.weather, now, solar);
-    var household = liveHousehold(live.household, now, nowMin, options.today || local.date);
+    var household = liveHousehold(live.household, now, nowMin, options.today || local.date, live.timezone || "Europe/Amsterdam");
     var frost = weather.advice.filter(function (a) { return a.kind === "frost"; })[0];
     var rain = weather.advice.filter(function (a) { return a.kind === "umbrella" || a.kind === "raincoat"; })[0];
     var c = weather.current;
@@ -652,10 +843,25 @@
     // Only advice from actual data reaches the morning cards. Simulated
     // mobility keeps its own scene and label.
     var rank = { alert: 0, caution: 1, info: 2, good: 3 };
-    var morningAdvice = weather.advice.concat(household.advice)
+    // A configured commute is real or unavailable, never simulated. Without one
+    // the labelled demonstration traffic stays, as before.
+    var commute = live.commute || null;
+    var demoTraffic = !commute || (commute.provenance === "unavailable" && commute.reason === "not-configured");
+    var mobilityValue = demoTraffic ? demo.mobility : liveMobility(commute, now);
+    // Stale travel time is not a recommendation: it joins the other cards in
+    // normal order instead of leading the morning screen.
+    var commuteLive = mobilityValue && mobilityValue.live ? mobilityValue : null;
+    var commuteAdvice = commuteLive && commuteLive.provenance.status === "real" ? [commuteLive.advice] : [];
+    var commuteStale = commuteLive && commuteLive.provenance.status === "stale" ? [commuteLive.advice] : [];
+    var morningAdvice = weather.advice.concat(household.advice, commuteStale)
       .map(function (a, i) { return { advice: a, i: i }; })
       .sort(function (a, b) { return rank[a.advice.tone] - rank[b.advice.tone] || a.i - b.i; })
       .map(function (x) { return Object.assign({}, x.advice, { pinned: x.advice.tone === "alert" }); });
+    // The departure recommendation comes first on the morning screen. It stays
+    // pinned when it asks for a change of plan or warns of delays.
+    morningAdvice = commuteAdvice.map(function (a) {
+      return Object.assign({}, a, { pinned: a.tone === "alert" || a.tone === "caution" });
+    }).concat(morningAdvice);
 
     var briefing = Object.assign({}, demo, {
       generatedAt: asOf,
@@ -670,6 +876,7 @@
       }),
       morning: { headline: headlineValue, atmosphere: { phase: phase, sky: sky, key: phase + "-" + sky }, advice: morningAdvice },
       weather: weather,
+      mobility: mobilityValue,
       household: household,
     });
     briefing.scenes = ["morning", "weather", "mobility", "household", "news"].filter(function (id) {
@@ -678,5 +885,5 @@
     return briefing;
   }
 
-  H.briefing = { build: build, buildLive: buildLive, toMin: toMin, fromMin: fromMin, SCHEMA: SCHEMA, VERSION: VERSION };
+  H.briefing = { zoneParts: zoneParts, build: build, buildLive: buildLive, toMin: toMin, fromMin: fromMin, SCHEMA: SCHEMA, VERSION: VERSION };
 })((window.Habiwise = window.Habiwise || {}));
