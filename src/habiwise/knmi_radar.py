@@ -43,6 +43,11 @@ from habiwise.precipitation import (
 )
 
 API_KEY_ENV = "HABIWISE_KNMI_OPEN_DATA_API_KEY"
+MISSING_KEY_MESSAGE = (
+    "The rain radar needs a KNMI Open Data API key: set "
+    "HABIWISE_KNMI_OPEN_DATA_API_KEY in the environment or the credential file. "
+    "The KNMI EDR and Notification keys do not work for this API."
+)
 DATASET = "radar_forecast"
 VERSION = "2.0"
 API = "https://api.dataplatform.knmi.nl/open-data/v1"

@@ -9,6 +9,7 @@ import io
 import json
 import os
 import platform
+import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -26,7 +27,7 @@ def _import_h5py() -> Any:
     child process on Linux. The network-isolation harness allows only Python
     children, so the import supplies the five fields from `os.uname()` instead.
     """
-    if not hasattr(os, "uname"):
+    if sys.platform == "win32":
         import h5py
 
         return h5py

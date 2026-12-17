@@ -675,11 +675,7 @@ def _refresh_radar(
         print(error, file=sys.stderr)
         return 2, record, last
     if not key:
-        print(
-            f"Set {knmi_radar.API_KEY_ENV} in the environment or the credential "
-            "file. The KNMI EDR and Notification keys do not work for this API.",
-            file=sys.stderr,
-        )
+        print(knmi_radar.MISSING_KEY_MESSAGE, file=sys.stderr)
         return 2, record, last
     attempt: dict[str, object] = {"attemptedAt": _local(started, timezone)}
     result = precipitation_briefing.refresh(
