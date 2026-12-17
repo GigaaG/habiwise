@@ -86,7 +86,16 @@ uv run --locked python -m habiwise.morning_studio household.local.toml --commute
 # 8. News (optional): one request per feed, at most every 30 minutes each.
 #    Needs news.local.toml, see the news guide.
 uv run --locked python -m habiwise.morning_studio household.local.toml --news news.local.toml --refresh-news
+
+# 9. Rain radar (optional): needs HABIWISE_KNMI_OPEN_DATA_API_KEY and radar.local.toml,
+#    see the radar guide. Three requests, none within 5 minutes of the last attempt.
+uv sync --locked
+uv run --locked python -m habiwise.morning_studio household.local.toml --radar radar.local.toml --refresh-radar
 ```
+
+Step 9 prints `Radar: 25 steps from <file>, 3 request(s).`; run it again at once and
+it makes no request. Open `?scene=weather` and check the statement, the chart and the
+animated map against a weather source of your choice.
 
 In step 4, check that the temperature, condition, wind and hourly strip match
 the forecast, that the chips read *Open-Meteo* and *Zonneplan*, that the price
@@ -137,7 +146,7 @@ their wording does (*verwacht*, *mogelijk*).
 | Scene | Shows | Appears |
 | --- | --- | --- |
 | Ochtend | Clock, date, greeting, a one-line summary and three advice cards. Urgent advice stays at the top; the other cards move like a notification stack: the oldest leaves at the top, the rest move up and the next advice enters at the bottom. Appliance cards give the start time; savings are on Thuis and in the explanation. | Always |
-| Weer | Current conditions, feels-like temperature, two advice cards, a 12-hour strip, a two-hour precipitation timeline, the day's developments with sunrise and sunset, daylight and a placeholder for the future KNMI radar. | Always |
+| Weer | Current conditions, feels-like temperature, two advice cards, a 12-hour strip, a rolling two-hour precipitation chart with a practical statement, the day's developments with sunrise and sunset, and the regional KNMI radar map with calm animation (observed and forecast frames labelled; one still frame with reduced motion). Without radar data the demonstration shows a labelled simulated forecast and the radar says why it is unavailable. | Always |
 | Onderweg | The route drawn at true shape and scale (north up, grid and scale bar, no base map, no overlay text) with dotted alternatives. The left column is kept short: journey time, arrival time and the difference with typical, then your route and up to two alternatives as compact rows with road shields, minutes and the difference. Later departures are compared **by arrival time** in the departure advice's explanation sheet. Reported events and road surface conditions appear only when relevant; older than 15 minutes the column is dimmed and reads *Verouderd · berekend om HH:MM*, never as current advice. In **Vandaag** it comes from your [commute](commute.md#morning-studio); the demonstration scenarios use fictional routes and say so. | Office days only (demonstrations); when a commute is configured (Vandaag) |
 | Thuis | Waste, washing machine and dishwasher as equal action cards in time order, a rolling 24-hour tariff chart (plain bars; the appliance windows live on the cards, which may overlap). The window starts at the current quarter hour and moves with the studio clock without any provider request; it includes tomorrow's published prices, a dashed divider labelled *morgen* marks midnight, and the *nu* marker is always at the left edge. Bars are placed by absolute time, so midnight and daylight-saving changes need no special case. Minimum and maximum cover the visible published intervals; unknown intervals stay empty with a short note (*Vanaf HH:MM nog niet bekend*). Only complete published days are used, and a snapshot stays usable after midnight until its `validUntil`. | Always |
 | Nieuws | One rotating lead story followed by the next stories. On each turn the list moves up while the lead slides out to the left, and the top story becomes the new lead. In **Vandaag** with [news feeds](integrations/news-rss.md) configured the stories are real: a photo-led lead when a source allows photographs (the photograph with a dark translucent panel holding headline, publisher and age) or a typography-led lead otherwise (scope, headline, optional introduction, publisher logo or name and age), a list of upcoming stories with publisher and age, a status chip and a note when a source is unavailable. Enter on a story opens a sheet with a real link to the publisher's page. Without any configured news file, and in the demonstrations, the stories are fictional with illustrations and a QR concept, clearly labelled. | When stories exist |
@@ -219,7 +228,7 @@ weather and appliance advice come from Habiwise's Python application layer.
 | Current weather, hourly strip, clothing, umbrella or raincoat, frost | [Open-Meteo](integrations/open-meteo.md) via the snapshot | A *Geen actuele weersverwachting* panel with the reason |
 | Opening line and background | The same forecast | A neutral sky and *Er is nu geen actuele weersverwachting.* |
 | Price chart, dishwasher and washing machine | [Zonneplan](integrations/zonneplan.md) cache via the snapshot | *Niet beschikbaar* with the reason |
-| Two-hour precipitation, KNMI radar | Not built | *Niet beschikbaar* |
+| Two-hour precipitation, KNMI radar | [KNMI rain radar](integrations/knmi-radar.md) via the snapshot after `--refresh-radar` (own Open Data API key) | *Radar niet beschikbaar* with the reason; missing data never becomes dry weather |
 | Waste reminders | No source connected | Not shown |
 | Departure advice and traffic screen | [Commute](commute.md#morning-studio) via the snapshot (HERE Routing, NDW) after `--refresh-commute` | *Reistijd niet beschikbaar* with the reason. Without any commute configured, the labelled demonstration traffic stays |
 | News | [RSS feeds](integrations/news-rss.md) you configure (`--news`, `--refresh-news`); headlines and links only unless you allow introductions; no images | Per source *Niet beschikbaar*; with no usable source *Geen nieuws beschikbaar* and the reason, never fictional news. Without any news file the labelled fictional examples stay |
@@ -259,6 +268,9 @@ scenes    ordered ids of scenes with content
 morning   headline {kind, params}, atmosphere {phase, sky}, advice[]
 weather   provenance, current, developments[], hourly[], nowcast, advice[],
           radar, solar
+precipitation  provenance, advice {code, ...}, series[] {validAt, kind
+          (observed|forecast), intensityMmPerHour}, radar {frames[], base map
+          in km around the household}, source, coverage (no coordinates)
 mobility  provenance, journey {minutes, normalMinutes, delayMinutes,
           arriveIfLeavingNow, typicalKnown, roads}, alternatives[] {name,
           minutes, arriveAt, sooner}, later[] {departAt, minutes, arriveAt,
@@ -305,6 +317,8 @@ forecast into the weather block and its advice without any I/O, and
 | `… --output-dir DIR` | Writes to `DIR` instead of `prototypes/morning-studio/data`. |
 | `… --zonneplan-cache PATH` | None. Reads prices from another Zonneplan cache file. |
 | `… --news FILE` | None. Uses your [news sources](integrations/news-rss.md) for the stored news. |
+| `… --radar FILE` | None. Uses your [radar configuration](integrations/knmi-radar.md) for the stored radar. |
+| `… --radar FILE --refresh-radar` | At most three KNMI requests (listing, download URL, file); one when the newest file is unchanged; none when the previous attempt was less than 5 minutes ago. |
 | `… --news FILE --refresh-news` | At most one request per enabled feed, none for a feed requested less than 30 minutes ago (failed attempts count). |
 
 The command writes two Git-ignored files with the same content:
@@ -456,6 +470,9 @@ The first row and the demonstration traffic screen use simulated scenarios. The 
 | ![Morning scene on a grey working day with clothing and departure advice.](assets/morning-studio/morning-workday.jpg) | ![Weather scene in heavy rain with hourly strip, two-hour precipitation timeline and radar placeholder.](assets/morning-studio/weather-rain.jpg) |
 | ![Demonstration traffic screen with fictional data: an incident adds 49 minutes on a fictional route drawn at true shape, two dotted alternatives and advice to work from home first.](assets/morning-studio/mobility-traffic.jpg) | ![Household scene on waste collection day with waste, washing machine and dishwasher actions above a tariff chart.](assets/morning-studio/household-waste.jpg) |
 | ![Traffic screen from a commute fixture: 75 minutes against 48 typical, two accidents and a jam reported on the route, the true-shape route drawing, and advice to take an alternative that arrives 18 minutes sooner.](assets/morning-studio/commute-live-alternative.jpg) | ![Traffic screen from a commute fixture where leaving now is advised: 49 minutes against 48 typical, later departures arrive later, one reported obstruction with no noticeable delay.](assets/morning-studio/commute-live-leave-now.jpg) |
+| ![Rain now: observed intensity, chart and radar.](assets/morning-studio/radar-raining.jpg) | ![Rain expected: statement, chart and forecast frame.](assets/morning-studio/radar-rain-expected.jpg) |
+| ![Dry, from a real KNMI file with a fictional household.](assets/morning-studio/radar-dry.jpg) | ![Stale radar: no advice.](assets/morning-studio/radar-stale.jpg) |
+| ![Incomplete data: only what the complete steps support.](assets/morning-studio/radar-missing-data.jpg) | ![Radar unavailable with reason.](assets/morning-studio/radar-unavailable.jpg) |
 | ![Morning scene with the departure advice first and pinned.](assets/morning-studio/commute-live-morning.jpg) | ![Traffic screen 40 minutes after the request: marked stale, the advice replaced by a note that the travel time is outdated.](assets/morning-studio/commute-live-stale.jpg) |
 | ![Traffic screen when the stored estimate has expired: no numbers, only the reason.](assets/morning-studio/commute-live-unavailable.jpg) | ![News scene with a rotating fictional lead story, its illustration, summary and source, and the next stories.](assets/morning-studio/news.jpg) |
 | ![News scene with a photo-led lead from fictional feeds and an original fixture photograph: a dark translucent panel over the lower part holds the headline, publisher and age.](assets/morning-studio/news-live.jpg) | ![News scene without a photograph: the intentional typography-led lead, the next stories from a national and a regional source and a status chip.](assets/morning-studio/news-text-only.jpg) |
@@ -474,8 +491,9 @@ The first row and the demonstration traffic screen use simulated scenarios. The 
 - The commute screens were checked offline with fixture snapshots in headless
   Chromium. The combined command passed a live smoke test, but the studio has
   not yet displayed a live result. The route has no base map or place names.
-- The weather has no precipitation probability, nowcast, road surface
-  temperature or expected developments; the hourly strip shows model
+- The weather has no precipitation probability, road surface
+  temperature or expected developments; the radar rain statement is not yet an
+  advice card; the hourly strip shows model
   precipitation for the hour that ends at the label.
 - Appliance profiles, the 18:00 dinner deadline and the 22:00 washing deadline
   are fixed; there is no configuration for them yet.
@@ -483,7 +501,7 @@ The first row and the demonstration traffic screen use simulated scenarios. The 
   Chromium with fixture snapshots; `--refresh` and the Zonneplan cache path
   were tested with fake providers only. The maintainer smoke test above
   covers the real sources.
-- The KNMI radar, real QR links, audio playback and device control are not
+- The radar screens were checked with fixture snapshots (the dry one from a real KNMI file with a fictional household) in headless Chromium; the maintainer's live check is pending. Real QR links, audio playback and device control are not
   implemented. Demonstration news illustrations are drawn placeholders.
 - Gas prices and a solar generation forecast are not shown. They are planned
   as separate increments, gas on its own card in EUR/m³.

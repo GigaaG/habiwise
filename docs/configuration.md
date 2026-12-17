@@ -90,8 +90,9 @@ cp .local.env.example .local.env
 ```
 
 Fill in only the values you use. [`.local.env.example`](../.local.env.example)
-lists them: the two KNMI API keys (`HABIWISE_KNMI_EDR_API_KEY`,
-`HABIWISE_KNMI_NOTIFICATION_API_KEY`), the HERE key for the
+lists them: the KNMI API keys (`HABIWISE_KNMI_EDR_API_KEY`,
+`HABIWISE_KNMI_NOTIFICATION_API_KEY`, and `HABIWISE_KNMI_OPEN_DATA_API_KEY` for the
+[rain radar](integrations/knmi-radar.md), a separate key), the HERE key for the
 [routing discovery script](integrations/here-routing.md)
 (`HABIWISE_HERE_API_KEY`) and the Zonneplan session
 (`HABIWISE_ZONNEPLAN_ACCESS_TOKEN`, `HABIWISE_ZONNEPLAN_REFRESH_TOKEN`,

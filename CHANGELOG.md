@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add real rain radar to Morning Studio (Task 030): a provider-neutral precipitation
+  model (observed versus forecast steps, mm/h, freshness, provenance, rain advice that
+  never turns missing data into dry weather), a KNMI `radar_forecast` 2.0 adapter (one
+  file, three requests per refresh, cooldown 5 minutes, own Open Data API key
+  `HABIWISE_KNMI_OPEN_DATA_API_KEY`), `--radar` and `--refresh-radar`, a bundled
+  Natural Earth base map, and a redesigned Weer scene with a two-hour chart, a practical
+  statement and an animated regional radar. New optional dependency `h5py` (extra
+  `radar`). See [guide](docs/integrations/knmi-radar.md).
+
 - Refine news relevance and presentation (Task 029): articles older than 24 hours
   (`national` scope) or 48 hours (other scopes) are left out by default, overridable
   per source with `max_age_hours`, and a source is never padded with old articles.

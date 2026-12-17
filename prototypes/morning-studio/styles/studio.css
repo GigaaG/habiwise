@@ -288,7 +288,7 @@ button:focus { outline: none; }
 .radar-card { flex: 1; padding: 20px 20px 16px; text-align: left; font: inherit; color: inherit; gap: 12px; align-items: stretch; }
 .radar-card header { padding: 0 6px; }
 .radar-card[data-focus].is-focused { transform: scale(1.015); }
-.rm { position: relative; width: 600px; height: 600px; border-radius: 26px; overflow: hidden; background: #0b1624; flex: none; }
+.rm { position: relative; width: 556px; height: 556px; align-self: center; border-radius: 26px; overflow: hidden; background: #0b1624; flex: none; }
 .rm svg, .rm canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .rm-rain { filter: blur(2px); }
 .rm-base .sea { fill: #0d1a2b; }
@@ -305,12 +305,12 @@ button:focus { outline: none; }
 .rm-badge b { font-weight: 700; }
 .rm-badge .is-observed { color: #8ff0a4; }
 .rm-badge .is-forecast { color: var(--color-cyan); }
-.rm-track { display: flex; gap: 5px; padding: 0 6px; }
+.rm-track { display: flex; gap: 5px; padding: 0 22px; }
 .rm-track i { flex: 1; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.18); }
 .rm-track i.obs { background: rgba(143, 240, 164, 0.7); }
 .rm-track i.is-past { background: rgba(100, 210, 255, 0.45); }
 .rm-track i.is-current { background: #fff; }
-.rm-legend { padding: 0 6px; }
+.rm-legend { padding: 0 22px; }
 .rm-legend .chips { display: flex; height: 12px; border-radius: 6px; overflow: hidden; }
 .rm-legend .chips i { flex: 1; }
 .rm-legend .labels { display: flex; justify-content: space-between; font: 500 19px / 24px var(--font-system); color: var(--label-tertiary); margin-top: 4px; }
