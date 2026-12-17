@@ -59,6 +59,7 @@
   function provChip(p) {
     if (!p) return "";
     var label = p.status === "real" && p.sourceLabel ? p.sourceLabel : nl.provenance[p.status];
+    if (p.status === "stale" && p.sourceLabel) label += " · " + p.sourceLabel.charAt(0).toLowerCase() + p.sourceLabel.slice(1);
     if (p.status === "stale" && p.forDate) label += " (" + p.forDate.slice(8, 10) + "-" + p.forDate.slice(5, 7) + ")";
     return '<span class="prov prov-' + esc(p.status) + '">' + esc(label) + "</span>";
   }
@@ -106,7 +107,7 @@
 
   function findAdvice(id) {
     var b = state.briefing;
-    var all = b.weather.advice.concat(b.household.advice, b.mobility ? [b.mobility.advice] : [], b.morning.advice);
+    var all = b.weather.advice.concat(b.household.advice, b.mobility && b.mobility.advice ? [b.mobility.advice] : [], b.morning.advice);
     return all.filter(function (a) { return a.id === id; })[0];
   }
 
@@ -114,7 +115,7 @@
     var b = state.briefing;
     var has = function (list) { return list.some(function (x) { return x.id === a.id; }); };
     if (has(b.household.advice)) return b.household.provenance;
-    if (b.mobility && b.mobility.advice.id === a.id) return b.mobility.provenance;
+    if (b.mobility && b.mobility.advice && b.mobility.advice.id === a.id) return b.mobility.provenance;
     return b.weather.provenance;
   }
 
@@ -319,17 +320,33 @@
       provChip(w.radar.provenance) + "</div></div>";
   }
 
+  // Arrival, not drive length, decides whether an option is better.
+  function arrivalNote(sooner) {
+    if (sooner >= 5) return { text: sooner + " min eerder", tone: "good" };
+    if (sooner <= -5) return { text: (-sooner) + " min later", tone: "warn" };
+    return { text: "niet eerder", tone: "" };
+  }
+
   function routeLegend(m) {
     var j = m.journey;
-    var rows = [{ name: "Gebruikelijke route", minutes: j.minutes, usual: true }]
-      .concat(m.alternatives.map(function (a) { return { name: a.name, minutes: a.minutes, delta: a.deltaMinutes }; }));
-    return '<div class="map-panel routes">' + rows.map(function (r) {
-      var note = r.usual ? (j.delayMinutes > 0 ? "+" + j.delayMinutes + " min" : "normaal")
-        : r.delta < 0 ? (-r.delta) + " min sneller" : r.delta === 0 ? "Even snel" : r.delta + " min langzamer";
-      var tone = r.usual ? (j.delayMinutes >= 20 ? "bad" : j.delayMinutes > 8 ? "warn" : "") : r.delta <= -8 ? "good" : "";
-      return '<div class="route-row' + (r.usual ? " usual" : "") + '"><span class="swatch-line"></span><span class="rname">' + esc(r.name) +
-        '</span><span class="rtime"><b>' + r.minutes + ' min</b> <span class="rnote ' + tone + '">' + esc(note) + "</span></span></div>";
-    }).join("") + "</div>";
+    var roads = j.roads && j.roads.length ? " · " + esc(j.roads.join(" ")) : "";
+    var delayTone = j.delayMinutes === null ? "" : j.delayMinutes >= 20 ? "bad" : j.delayMinutes > 8 ? "warn" : "";
+    var mine = '<div class="route-row usual"><span class="swatch-line"></span><span class="rname">' + (m.live ? (m.yourRoute ? "Jouw route" : "Snelste route") : "Gebruikelijke route") + roads +
+      '</span><span class="rtime"><b>' + j.minutes + " min</b> · aankomst " + esc(j.arriveIfLeavingNow) +
+      (j.delayMinutes !== null && j.delayMinutes >= 3 ? ' <span class="rnote ' + delayTone + '">+' + j.delayMinutes + " min</span>" : "") + "</span></div>";
+    var alts = m.alternatives.slice(0, 2).map(function (a) {
+      var note = arrivalNote(a.sooner);
+      return '<div class="route-row"><span class="swatch-line"></span><span class="rname">' + esc(a.name) + '</span><span class="rtime"><b>' + a.minutes +
+        " min</b> · aankomst " + esc(a.arriveAt) + ' <span class="rnote ' + note.tone + '">' + esc(note.text) + "</span></span></div>";
+    }).join("");
+    var later = m.later.slice(0, 2).map(function (d) {
+      if (!d.available) return '<div class="route-row later"><span class="swatch-line">' + icon("clock") + '</span><span class="rname">Over ' + d.minutesAhead + ' min vertrekken</span><span class="rtime">niet beschikbaar</span></div>';
+      var note = arrivalNote(d.sooner);
+      return '<div class="route-row later"><span class="swatch-line">' + icon("clock") + '</span><span class="rname">Vertrek ' + esc(d.departAt) + " · <b>" + d.minutes + ' min</b></span><span class="rtime">aankomst ' + esc(d.arriveAt) +
+        ' <span class="rnote ' + note.tone + '">' + esc(note.text) + "</span>" +
+        (d.sameRoads === false ? " · route kan afwijken" : "") + "</span></div>";
+    }).join("");
+    return '<div class="routes">' + mine + alts + (later ? '<div class="routes-title">Later vertrekken</div>' + later : "") + "</div>";
   }
 
   function eventCard(e, index) {
@@ -338,27 +355,48 @@
       '<span class="ei">' + icon(e.kind) + '</span><span class="copy"><h4>' + esc(copy.title) + "</h4><p>" + esc(copy.detail) + "</p></span></button>";
   }
 
-  function renderMobility(b) {
-    var m = b.mobility;
-    var j = m.journey;
-    var tone = j.delayMinutes >= 20 ? "tone-alert" : j.delayMinutes > 8 ? "tone-caution" : "tone-good";
-    var delayText = j.delayMinutes > 0 ? "+" + j.delayMinutes + " min t.o.v. normaal" : "Normale reistijd";
-    var events = m.events.map(function (e, i) { return eventCard(e, i); });
+  function mobilityEvents(m) {
+    var cards = m.events.map(function (e, i) { return eventCard(e, i); });
     if (m.road) {
       var r = m.road;
-      events.unshift('<div class="card event tone-' + (r.slipperyRisk === "high" ? "alert" : "caution") + '"><span class="ei">' + icon("road") + '</span><span class="copy"><h4>Wegdek ' +
+      cards.unshift('<div class="card event tone-' + (r.slipperyRisk === "high" ? "alert" : "caution") + '"><span class="ei">' + icon("road") + '</span><span class="copy"><h4>Wegdek ' +
         nl.deg(r.surfaceTemperatureC) + ", gladheid " + (r.slipperyRisk === "high" ? "waarschijnlijk" : "mogelijk") + "</h4><p>Gestrooid: " +
         esc(r.gritting.map(function (g) { return g.roads + " " + g.at; }).join(", ")) + ". " + esc(r.ungritted) + " niet.</p></span></div>");
     }
-    if (!events.length) events.push('<div class="card event no-events"><span class="ei">' + icon("check") + '</span><span class="copy"><h4>Geen meldingen op je route</h4><p>Rustig voor dit tijdstip.</p></span></div>');
+    var info = m.eventsInfo;
+    if (info && info.state === "unavailable") {
+      cards.push('<div class="card event event-congestion"><span class="ei">' + icon("info") + '</span><span class="copy"><h4>Verkeersmeldingen niet beschikbaar</h4><p>De oorzaak van een vertraging is dan onbekend.</p></span></div>');
+    }
+    if (info && info.unconfirmed) {
+      cards.push('<div class="card event event-congestion"><span class="ei">' + icon("info") + '</span><span class="copy"><h4>' + info.unconfirmed + (info.unconfirmed === 1 ? " melding" : " meldingen") + ' met onbekende richting</h4><p>Ze liggen op je route, maar tellen niet mee als oorzaak.</p></span></div>');
+    }
+    if (!cards.length) cards.push('<div class="card event no-events"><span class="ei">' + icon("check") + '</span><span class="copy"><h4>Geen meldingen op je route</h4><p>Rustig voor dit tijdstip.</p></span></div>');
+    return cards.slice(0, 5).join("");
+  }
+
+  function renderMobility(b) {
+    var m = b.mobility;
+    if (m.unavailable) {
+      return '<div class="card mob-empty"><h3>Reistijd niet beschikbaar</h3><p>' + esc(nl.mobilityReason[m.provenance.reason] || "Er is geen actuele reistijd.").replace(/--[a-z-]+/g, '<span class="nowrap">$&</span>') + "</p>" + provChip(m.provenance) + "</div>";
+    }
+    var j = m.journey;
+    var tone = j.delayMinutes === null ? "" : j.delayMinutes >= 20 ? "tone-alert" : j.delayMinutes > 8 ? "tone-caution" : "tone-good";
+    var delayText = j.delayMinutes === null ? "Geen gebruikelijke reistijd bekend"
+      : j.delayMinutes >= 3 ? "+" + j.delayMinutes + " min t.o.v. gebruikelijk"
+      : j.delayMinutes <= -3 ? (-j.delayMinutes) + " min sneller dan gebruikelijk" : "Normale reistijd";
+    var typical = m.live && !j.typicalKnown ? "Gebruikelijke reistijd: niet beschikbaar" : "Gebruikelijk <b>" + j.normalMinutes + " min</b>";
+    var sub = m.live && m.provenance.status === "stale"
+      ? "Aankomst " + esc(j.arriveIfLeavingNow) + " bij vertrek " + esc(j.departAt)
+      : "Aankomst <b>" + esc(j.arriveIfLeavingNow) + "</b> bij vertrek nu";
+    var note = m.live ? "Op schaal, noord boven, zonder kaartondergrond" : "Fictieve route, geen echte routering";
     return '<div class="card map-card">' + H.map.render(m) +
-      '<div class="map-panel mob-summary"><div class="eyebrow">' + icon("car") + "Naar je werk</div>" +
+      '<div class="map-side"><div class="mob-summary"><div class="eyebrow">' + icon("car") + "Naar je werk</div>" +
       '<div class="mob-big"><span class="v">' + j.minutes + '</span><span class="u">min</span></div>' +
       '<span class="delta ' + tone + '">' + esc(delayText) + "</span>" +
-      '<div class="mob-sub">Aankomst ' + esc(j.arriveIfLeavingNow) + " bij vertrek nu</div>" + provChip(m.provenance) + "</div>" +
-      routeLegend(m) + '<span class="map-note">' + icon("info") + "Gesimuleerde kaart, geen echte routering</span></div>" +
+      '<div class="mob-sub">' + sub + " · " + typical + "</div>" + provChip(m.provenance) + "</div>" +
+      routeLegend(m) + "</div>" + '<span class="map-note">' + icon("info") + esc(note) + "</span></div>" +
       '<div class="mob-side">' + adviceCard(m.advice, "mob-advice") +
-      '<div class="mob-events">' + events.slice(0, 5).join("") + "</div></div>";
+      '<div class="mob-events">' + mobilityEvents(m) + "</div></div>";
   }
 
   // Household actions share one card: what, by when, and why it matters.
@@ -500,7 +538,7 @@
 
   function renderFooter() {
     var b = state.briefing;
-    var label = state.scenarioId === "today" ? "Vandaag · verkeer en nieuws gesimuleerd" : "Demo: " + scenario(state.scenarioId).label + " · gesimuleerde gegevens";
+    var label = state.scenarioId === "today" ? (state.briefing.mobility && state.briefing.mobility.live ? "Vandaag · nieuws gesimuleerd" : state.briefing.mobility && state.briefing.mobility.unavailable ? "Vandaag · reistijd niet beschikbaar, nieuws gesimuleerd" : "Vandaag · verkeer en nieuws gesimuleerd") : "Demo: " + scenario(state.scenarioId).label + " · gesimuleerde gegevens";
     var status = state.paused ? "Rotatie gepauzeerd" : inContent() ? "Rotatie wacht terwijl je rondkijkt" : "";
     document.getElementById("footer").innerHTML =
       '<span class="scenario">' + icon("sliders") + esc(label) + "</span>" +
@@ -827,6 +865,7 @@
         roadworks: "Gepland werk met een bekende planning.",
         congestion: "Dagelijkse drukte op dit tijdstip. Geen bijzondere oorzaak.",
         suspected: "Een mogelijke verklaring, afgeleid uit het patroon. Niet bevestigd.",
+        reported: "Gemeld door de wegbeheerder (NDW), op je route en in jouw rijrichting. Of dit de vertraging veroorzaakt, is niet vastgesteld.",
       }[e.kind];
       return '<div class="sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon(e.kind) + esc(nl.event[e.kind]) + "</div>" +
         "<h2>" + esc(ev.title) + '</h2><p class="lead">' + esc(ev.detail) + "</p>" +
@@ -872,7 +911,7 @@
     }
     if (parts[0] === "scenario") {
       var options = H.scenarios.map(function (s) { return { id: s.id, label: s.label, description: s.description }; });
-      if (live) options.unshift({ id: "today", label: "Vandaag (lokaal)", description: "Echte klok, zon, weer en stroomprijzen; verkeer en nieuws gesimuleerd" });
+      if (live) options.unshift({ id: "today", label: "Vandaag (lokaal)", description: "Echte klok, zon, weer, stroomprijzen en reistijd (als ingesteld); nieuws gesimuleerd" });
       return '<div class="sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon("sliders") + "Demonstratie</div>" +
         '<h2>Kies een scenario</h2><p class="lead">De demonstratiescenario\'s gebruiken fictieve, gesimuleerde gegevens.</p><div class="options">' +
         options.map(function (o) {

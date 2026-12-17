@@ -253,6 +253,63 @@
     return { phase: phase, sky: sky, key: phase + "-" + sky };
   }
 
+  // ---- route drawing ----------------------------------------------------------
+  // Both the fictional demonstration and the real commute are drawn from local
+  // metres (east, north) with north up. The real snapshot already holds metres;
+  // the demonstration converts its fictional longitude/latitude points here.
+  function projector(paths) {
+    var lons = [];
+    var lats = [];
+    paths.forEach(function (path) { path.forEach(function (p) { lons.push(p[0]); lats.push(p[1]); }); });
+    var lon0 = (Math.min.apply(null, lons) + Math.max.apply(null, lons)) / 2;
+    var lat0 = (Math.min.apply(null, lats) + Math.max.apply(null, lats)) / 2;
+    var k = Math.cos((lat0 * Math.PI) / 180) * 111320;
+    return function (p) { return [Math.round((p[0] - lon0) * k), Math.round((p[1] - lat0) * 110540)]; };
+  }
+
+  function joinedPath(segments) {
+    return segments.reduce(function (all, s) { return all.concat(all.length ? s.path.slice(1) : s.path); }, []);
+  }
+
+  // Point at a fraction of a polyline's length.
+  function alongPath(path, fraction) {
+    var lengths = [];
+    var total = 0;
+    for (var i = 1; i < path.length; i++) {
+      var d = Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+      lengths.push(d);
+      total += d;
+    }
+    var target = total * fraction;
+    for (var j = 0; j < lengths.length; j++) {
+      if (target <= lengths[j] || j === lengths.length - 1) {
+        var t = lengths[j] ? Math.min(1, target / lengths[j]) : 0;
+        return [path[j][0] + (path[j + 1][0] - path[j][0]) * t, path[j][1] + (path[j + 1][1] - path[j][1]) * t];
+      }
+      target -= lengths[j];
+    }
+    return path[0];
+  }
+
+  function demoMap(t, alternatives) {
+    var mine = joinedPath(t.route);
+    var paths = [mine].concat(alternatives.map(function (a) { return joinedPath(a.segments); }));
+    var project = projector(paths);
+    var local = function (path) { return path.map(project); };
+    var markers = [];
+    t.events.forEach(function (e) {
+      if (e.kind !== "incident" && e.kind !== "roadworks") return;
+      var seg = t.route.filter(function (r) { return r.road === e.road; })[0];
+      if (!seg) return;
+      markers.push({ kind: e.kind === "incident" ? "incident" : "roadworks", at: alongPath(local(seg.path), e.kind === "incident" ? 0.72 : 0.3) });
+    });
+    return {
+      fictional: true,
+      routes: paths.map(function (path, i) { return { role: i === 0 ? "mine" : "alternative", path: local(path) }; }),
+      markers: markers,
+    };
+  }
+
   // ---- mobility -------------------------------------------------------------
   function mobility(s, nowMin, frost, asOf) {
     var t = s.traffic;
@@ -270,7 +327,7 @@
       return at >= nowMin + 30 && d.minutes <= normal + 10 && (arriveBy === null || at + d.minutes <= arriveBy);
     })[0];
     var alternatives = t.alternatives.map(function (a) {
-      return { id: a.id, name: a.name, minutes: a.minutes, deltaMinutes: a.minutes - minutes, segments: a.segments };
+      return { id: a.id, name: a.name, minutes: a.minutes, deltaMinutes: a.minutes - minutes, segments: a.segments, arriveAt: fromMin(nowMin + a.minutes), sooner: minutes - a.minutes };
     }).sort(function (a, b) { return a.minutes - b.minutes; });
     var fastest = alternatives[0];
     var altGain = minutes - fastest.minutes;
@@ -279,7 +336,7 @@
     } else if (delay < 20) {
       advice = { kind: "allow-extra", tone: "caution", params: { extraMinutes: delay, minutes: minutes, latestDeparture: latest, scrapeMinutes: scrape || null } };
     } else if (later) {
-      advice = { kind: "work-home-first", tone: "alert", params: { departAt: later.at, minutes: later.minutes, savedMinutes: minutes - later.minutes } };
+      advice = { kind: "work-home-first", tone: "alert", params: { departAt: later.at, minutes: later.minutes, savedMinutes: minutes - later.minutes, arriveAt: fromMin(toMin(later.at) + later.minutes), soonerMinutes: nowMin + minutes - (toMin(later.at) + later.minutes) } };
     } else if (altGain >= 8) {
       advice = { kind: "take-alternative", tone: "caution", params: { route: fastest.name, minutes: fastest.minutes, savedMinutes: altGain } };
     } else {
@@ -297,7 +354,12 @@
     var order = { incident: 0, roadworks: 1, congestion: 2, suspected: 3 };
     return {
       provenance: simulated("Gesimuleerde verkeersgegevens", asOf),
-      journey: { minutes: minutes, normalMinutes: normal, delayMinutes: delay, arriveIfLeavingNow: fromMin(nowMin + minutes) },
+      journey: { minutes: minutes, normalMinutes: normal, delayMinutes: delay, arriveIfLeavingNow: fromMin(nowMin + minutes), typicalKnown: true, roads: t.route.map(function (r) { return r.road; }) },
+      yourRoute: true,
+      later: t.departures.map(function (d) {
+        return { minutesAhead: toMin(d.at) - nowMin, departAt: d.at, minutes: d.minutes, arriveAt: fromMin(toMin(d.at) + d.minutes), sooner: (nowMin + minutes) - (toMin(d.at) + d.minutes), sameRoads: null, available: true };
+      }).filter(function (d) { return d.minutesAhead > 0; }),
+      map: demoMap(t, alternatives),
       route: t.route.map(function (r) { return Object.assign({}, r, { delayMinutes: r.minutes - r.normalMinutes }); }),
       alternatives: alternatives,
       advice: advice,
@@ -312,6 +374,86 @@
   function householdOrder(waste, appliances) {
     var due = function (a) { return a.kind === "washer-postpone" ? Infinity : toMin(a.params.startAt); };
     return waste.concat(appliances.slice().sort(function (a, b) { return due(a) - due(b); }));
+  }
+
+  // ---- real commute (habiwise.commute_briefing) ----------------------------------
+  // The snapshot holds estimates, arrival times, the advice as codes and a drawing
+  // in local metres. This layer re-checks the age against the clock, converts the
+  // advice to display parameters and never fills a gap with simulated data.
+  var SOURCE = "Routes en verkeersmeldingen";
+  var hhmm = function (instant) { return instant ? instant.slice(11, 16) : null; };
+
+  function roadsText(roads) { return roads && roads.length ? roads.join(" ") : "wegen onbekend"; }
+
+  function liveMobility(c, now) {
+    if (!c || c.provenance === "unavailable") {
+      return { unavailable: true, provenance: { status: "unavailable", source: SOURCE, asOf: null, reason: c ? c.reason : "not-refreshed" } };
+    }
+    var ageMin = (now.getTime() - Date.parse(c.retrievedAt)) / 60000;
+    if (ageMin < -2 || ageMin > c.staleMinutes) {
+      return { unavailable: true, provenance: { status: "unavailable", source: SOURCE, asOf: c.retrievedAt, reason: ageMin < 0 ? "clock" : "expired" } };
+    }
+    var stale = ageMin > c.freshMinutes;
+    var j = c.journey;
+    var reference = j.typicalMinutes !== null ? j.typicalMinutes : j.freeFlowMinutes;
+    var delay = reference === null ? null : j.minutes - reference;
+    var calculatedAt = hhmm(c.retrievedAt);
+    var a = c.advice;
+    var lateBy = a.lateBySeconds === null ? null : Math.round(a.lateBySeconds / 60);
+    var latestArrival = hhmm(a.latestArrival);
+    var common = { minutes: j.minutes, arriveAt: hhmm(j.arrival), delayMinutes: delay, cause: a.cause, lateByMinutes: lateBy, latestArrival: latestArrival };
+
+    var alternatives = c.alternatives.map(function (alt, i) {
+      return { id: "alt" + i, name: "Alternatief via " + roadsText(alt.roads), minutes: alt.minutes, deltaMinutes: alt.minutes - j.minutes,
+        arriveAt: hhmm(alt.arrival), sooner: alt.sooner, roads: alt.roads, km: alt.km };
+    });
+    var later = c.later.map(function (d) {
+      return d.available
+        ? { minutesAhead: d.minutesAhead, departAt: hhmm(d.departure), minutes: d.minutes, arriveAt: hhmm(d.arrival), sooner: d.sooner, sameRoads: d.sameRoads, available: true }
+        : { minutesAhead: d.minutesAhead, available: false };
+    });
+
+    var advice;
+    var chosen = a.option;
+    if (stale) {
+      advice = { kind: "commute-stale", tone: "info", params: { minutes: j.minutes, departAt: hhmm(j.departure), calculatedAt: calculatedAt } };
+    } else if (a.action === "take_alternative" && chosen && chosen.kind === "alternative") {
+      var alt = alternatives[chosen.index];
+      advice = { kind: "commute-alternative", tone: "caution", params: Object.assign({}, common, { route: roadsText(alt.roads), minutes: alt.minutes, arriveAt: alt.arriveAt, soonerMinutes: alt.sooner, baseArriveAt: hhmm(j.arrival) }) };
+    } else if (a.action === "leave_later" && chosen && chosen.kind === "later") {
+      var d = later.filter(function (x) { return x.minutesAhead === chosen.minutesAhead; })[0];
+      advice = { kind: "commute-later", tone: "caution", params: Object.assign({}, common, { departAt: d.departAt, minutes: d.minutes, arriveAt: d.arriveAt, soonerMinutes: d.sooner, savedMinutes: j.minutes - d.minutes, sameRoads: d.sameRoads }) };
+    } else if (a.action === "expect_delays") {
+      advice = { kind: "commute-delays", tone: "alert", params: common };
+    } else {
+      advice = { kind: "commute-leave-now", tone: "good", params: common };
+    }
+    advice.id = "departure";
+    advice.symbol = advice.kind === "commute-later" ? "home-office" : "car";
+    advice.certainty = "expected";
+
+    // Only situations that can slow traffic are relevant; a speed limit alone is not.
+    var relevant = (c.events.confirmed || []).filter(function (e) {
+      return e.kinds.some(function (k) { return k !== "speed_limit"; });
+    });
+    var reported = relevant.map(function (e) {
+      return { kind: "reported", certainty: "reported", kinds: e.kinds, queueM: e.queueM, delayed: a.cause.status !== "none",
+        road: null, location: "" };
+    });
+    return {
+      provenance: { status: stale ? "stale" : "real", source: "HERE Routing, NDW", sourceLabel: "Berekend om " + calculatedAt, asOf: c.retrievedAt },
+      live: true,
+      yourRoute: c.preferred,
+      journey: { minutes: j.minutes, normalMinutes: reference, typicalKnown: j.typicalMinutes !== null, delayMinutes: delay, arriveIfLeavingNow: hhmm(j.arrival), departAt: hhmm(j.departure), roads: j.roads, km: j.km },
+      alternatives: alternatives,
+      later: later,
+      advice: advice,
+      events: reported,
+      eventsInfo: { state: c.events.state, unconfirmed: c.events.unconfirmed || 0, opposite: c.events.oppositeDirection || 0 },
+      cause: a.cause,
+      road: null,
+      map: c.map ? { fictional: false, routes: c.map.routes, markers: c.map.situations.map(function (x) { return { kind: "reported", at: x.at }; }) } : null,
+    };
   }
 
   // ---- headline ---------------------------------------------------------------
@@ -652,10 +794,21 @@
     // Only advice from actual data reaches the morning cards. Simulated
     // mobility keeps its own scene and label.
     var rank = { alert: 0, caution: 1, info: 2, good: 3 };
+    // A configured commute is real or unavailable, never simulated. Without one
+    // the labelled demonstration traffic stays, as before.
+    var commute = live.commute || null;
+    var demoTraffic = !commute || (commute.provenance === "unavailable" && commute.reason === "not-configured");
+    var mobilityValue = demoTraffic ? demo.mobility : liveMobility(commute, now);
+    var commuteAdvice = mobilityValue && mobilityValue.live ? [mobilityValue.advice] : [];
     var morningAdvice = weather.advice.concat(household.advice)
       .map(function (a, i) { return { advice: a, i: i }; })
       .sort(function (a, b) { return rank[a.advice.tone] - rank[b.advice.tone] || a.i - b.i; })
       .map(function (x) { return Object.assign({}, x.advice, { pinned: x.advice.tone === "alert" }); });
+    // The departure recommendation comes first on the morning screen. It stays
+    // pinned when it asks for a change of plan or warns of delays.
+    morningAdvice = commuteAdvice.map(function (a) {
+      return Object.assign({}, a, { pinned: a.tone === "alert" || a.tone === "caution" });
+    }).concat(morningAdvice);
 
     var briefing = Object.assign({}, demo, {
       generatedAt: asOf,
@@ -670,6 +823,7 @@
       }),
       morning: { headline: headlineValue, atmosphere: { phase: phase, sky: sky, key: phase + "-" + sky }, advice: morningAdvice },
       weather: weather,
+      mobility: mobilityValue,
       household: household,
     });
     briefing.scenes = ["morning", "weather", "mobility", "household", "news"].filter(function (id) {

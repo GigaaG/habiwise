@@ -237,3 +237,16 @@ def test_the_comparison_marks_the_chosen_option_and_shows_clock_times() -> None:
     shown = text(advise(estimate(route(3600, 1800, 1700))))
     assert "* Fastest route, leaving now: 08:00, 60 min, 09:00" in shown
     assert "Expect significant delays." in shown
+
+
+def test_a_later_departure_is_not_called_the_same_route_unless_the_roads_match() -> (
+    None
+):
+    now = route(2000, 1800, 1700, roads=("A99",))
+    same = route(1900, 1800, 1700, ahead=30, roads=("A99",))
+    other = route(1900, 1800, 1700, ahead=60, roads=("N99",))
+    options = advise(estimate(now, later={30: same, 60: other})).options
+    labels = [option.label for option in options]
+    assert "Same roads, leaving in 30 min" in labels
+    assert "Leaving in 60 min (route may differ)" in labels
+    assert not any("Same route" in label for label in labels)

@@ -2,7 +2,8 @@
 
 Ask how long your drive takes now, how that compares with normal, and which
 traffic events lie on your route. It is an explicit command you run: no
-background service, scheduler, database or Morning Studio card yet.
+background service, scheduler or database. [Morning Studio](#morning-studio)
+shows the result when you ask for a refresh.
 
 ```powershell
 uv run python -m habiwise.commute_cli --commute commute.local.toml --later 30 60
@@ -69,9 +70,10 @@ and an unavailable feed are stated as such.
   configured, one per later departure), no retries, stop at the first failure
   or unusable response. NDW adds one download of the national feed (about
   230 KB) and only when asked.
-- **No stored HERE data**: nothing from HERE is cached or written; the
-  [terms are not verified](integrations/here-routing.md#cost-caching-and-fair-use).
-  Transaction counting and your allowance are also unverified.
+- **Stored HERE data**: the command itself writes nothing. The Morning Studio
+  snapshot keeps the derived estimate and a route drawing for at most two hours
+  (see [below](#morning-studio)), in a local, Git-ignored file. Transaction
+  counting and your allowance are unverified.
 - **Privacy**: your origin, destination and waypoints live only in
   `commute.local.toml` (ignored by Git). Output contains no coordinates, street
   names, key or provider error text; only the HTTP status is shown.
@@ -92,9 +94,85 @@ Event kinds are `jam`, `accident`, `obstruction`, `closure`, `lane_restriction`,
 general network measures and hard-shoulder running are not events. Reading
 NDW's unspecified lane measure as a lane restriction is an assumption.
 
+## Morning Studio
+
+```powershell
+uv run python -m habiwise.morning_studio household.local.toml --commute commute.local.toml --refresh-commute --arrive-by 09:00
+```
+
+`--refresh-commute` is the only thing that contacts HERE and NDW: one bounded
+request set (at most four HERE requests, `--later` defaults to 30 and 60, one NDW
+download), at most every ten minutes whatever the previous outcome. The studio
+never makes a request: not per scene, rotation or page view, and the HERE key is
+read from your private credentials by the command and is never in the snapshot
+or the page (the page's Content Security Policy forbids all network access).
+Without the flag the command only re-labels what is stored.
+
+The snapshot's `commute` block (display neutral, produced by
+`habiwise.commute_briefing` from the same model and advisor as the command)
+holds the durations, arrival times, the advice and its cause **as codes** (the
+studio writes the Dutch words), reported situations and a route drawing.
+
+| State | Shown as | Rule |
+| --- | --- | --- |
+| Real | Berekend om HH:MM | Up to 15 minutes after the request. |
+| Stale | Verouderd, berekend om HH:MM | Up to two hours. The figures stay visible, but the departure advice is replaced by "Reistijd verouderd": advice is for the moment it was calculated. |
+| Unavailable | Reason shown, no numbers | Older than two hours (the block is then discarded when the snapshot is next written), not yet requested, or a clock before the request. |
+| Simulated | Gesimuleerd | Only the fictional demonstration scenarios, and Vandaag when **no** commute is configured. A configured commute is never replaced by simulated traffic. |
+
+On the morning screen the departure advice comes first (pinned when it changes
+your plan or warns of delays). The traffic screen shows the travel time,
+expected arrival, typical duration, your route (or the fastest when no `via`
+waypoints are configured), alternatives and later departures **by arrival time**
+(*niet eerder* when a shorter drive does not arrive sooner), and reported
+situations only when they are in your direction and can slow traffic. They are
+worded "gemeld", with a possible cause only when there is a delay to explain,
+never as proven. A later departure is routed afresh, so it says *route kan
+afwijken* when its roads differ (it is no longer labelled "same route"). A
+latest arrival that has passed is shown as missed, never moved to tomorrow.
+
+**Privacy of the drawing.** The snapshot holds metres east and north of the
+middle of your routes, simplified to about 25 m, never latitude and longitude.
+The shape and scale are true and north is up, so the file reveals no address,
+but the shape of a long route is still personal: keep the file local (it is
+Git-ignored).
+
+### Map display
+
+The drawing has no base map. The studio loads no images and makes no network
+requests, and HERE's terms leave showing HERE results on another provider's map
+unresolved, so the geographically correct part is the route itself, on scale
+with a grid and scale bar. What was investigated (2026-12-17, primary sources
+only; the HERE pricing pages did not show figures):
+
+| Option | Findings |
+| --- | --- |
+| **Draw the route shape (implemented)** | No tiles, no key in the page, no terms question about third-party maps. Distances and the shape are correct; there are no place names or roads. |
+| **HERE Raster Tile or Maps API for JavaScript** | Intended pairing with HERE routes. The [Platform Terms](https://www.here.com/en-gb/terms/here-platform-terms) allow layering non-HERE content over HERE content with attribution. HERE recommends caching tiles for at most 24 hours, forbids building a repository of location assets and serving one request to several viewers. It needs the key in the browser or a proxy, and the studio would need network access: a change to its offline design. Price and allowance **unverified**. |
+| **HERE results on another map (MapKit, OpenStreetMap)** | The terms I read allow layering *your own* content over HERE content and forbid distributing Results to third parties except through your application. They neither mention MapKit nor say whether HERE geometry may be drawn on another provider's map. **Unresolved**: ask HERE or check your subscription before relying on it. |
+| **Native tvOS client** | Would draw MapKit and anchor the drawing from its own private configuration (the snapshot is deliberately not georeferenced). Either HERE confirms drawing its geometry on MapKit, or the client draws a MapKit route for display while Habiwise keeps using HERE only for durations. Apple's terms and costs were not researched. |
+
+Caching terms read: results may be cached as the response's cache headers allow;
+without such a header up to 30 days (Positioning 24 hours, satellite imagery not
+at all), longer only during the subscription term. The smoke test reported no
+cache headers. The snapshot keeps the data for two hours at most, locally, and
+shows no HERE data to anyone else (no sharing, no second viewer). These are
+quotes from a page summarised by a tool: re-read §2.a and §3.c of the terms
+before changing the lifetime or showing the data beyond your household.
+
 ## Validation
+
+**Task 028D, live (maintainer, 2026-12-17):** three HERE requests and a
+successful NDW download. The journey now took 49 minutes against 48 typical,
+alternatives took 50 and 60 minutes, and leaving later brought no meaningful
+benefit. The advisor recommended *leave now*, and NDW reported one
+same-direction obstruction. That run is the first live validation of the
+combined command and the advisor.
 
 Offline tests with fictional responses cover the model, both adapters, the
 advisor (including the maintainer's verified 028B smoke-test numbers as an
-offline example, which advise *leave now*) and the command. The HERE request shape was verified live by the maintainer in Task
-028B; the combined command has not been run live yet.
+offline example, which advise *leave now*), the command, the studio block (ageing,
+cooldown, bounded requests, no coordinates) and the refresh. The HERE request
+shape was verified live in Task 028B and the combined command and advisor in
+Task 028D. The studio integration itself has been checked offline with fixture
+snapshots only.

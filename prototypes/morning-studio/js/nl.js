@@ -158,7 +158,9 @@
       case "work-home-first":
         return {
           title: "Werk eerst thuis, vertrek om " + p.departAt,
-          detail: "Dan ben je " + p.minutes + " min onderweg, " + p.savedMinutes + " min sneller dan nu.",
+          detail: p.soonerMinutes >= 5
+            ? "Aankomst " + p.arriveAt + ", " + p.soonerMinutes + " min eerder dan nu vertrekken."
+            : p.minutes + " min onderweg (" + p.savedMinutes + " min korter), aankomst " + p.arriveAt + ": niet eerder dan nu vertrekken.",
           why: "Een bevestigd ongeval zorgt nu voor veel vertraging. De verwachting is dat het rond " + p.departAt + " weer normaal rijdt, op tijd voor je afspraak van " + a.reason.params.commitmentAt + ".",
         };
       case "take-alternative":
@@ -228,6 +230,73 @@
           why: "Het langste droge moment met daglicht, rond het warmste deel van de dag.",
         };
       default:
+        if (a.kind.indexOf("commute-") === 0) return commuteAdvice(a);
+        return { title: a.kind, detail: "", why: "" };
+    }
+  }
+
+  // ---- commute advice (real data from habiwise.departure_advisor) ----------------
+  // Situation kinds as reported by NDW, singular and plural.
+  var SITUATION = {
+    jam: ["file", "files"],
+    accident: ["ongeval", "ongevallen"],
+    obstruction: ["obstakel", "obstakels"],
+    closure: ["afsluiting", "afsluitingen"],
+    lane_restriction: ["rijstrookbeperking", "rijstrookbeperkingen"],
+    speed_limit: ["snelheidsbeperking", "snelheidsbeperkingen"],
+    roadwork: ["werk aan de weg", "wegwerkzaamheden"],
+  };
+
+  function situations(pairs) {
+    return list(pairs.map(function (x) {
+      var names = SITUATION[x[0]] || [x[0], x[0]];
+      return x[1] + " " + (x[1] === 1 ? names[0] : names[1]);
+    }));
+  }
+
+  // What is known about the cause. Never presented as proven.
+  function causeText(c) {
+    if (!c || c.status === "none") return "";
+    if (c.status === "events_unavailable") return "Verkeersmeldingen zijn niet beschikbaar, dus de oorzaak van de vertraging is onbekend.";
+    var text = c.status === "possible"
+      ? "Gemeld op je route in jouw richting: " + situations(c.reported) + ". Dat kan de vertraging verklaren, maar is niet bewezen."
+      : "Geen melding op je route verklaart de vertraging: de oorzaak is onbekend.";
+    if (c.unconfirmed) text += " " + c.unconfirmed + (c.unconfirmed === 1 ? " melding" : " meldingen") + " met onbekende richting " + (c.unconfirmed === 1 ? "telt" : "tellen") + " niet mee.";
+    return text;
+  }
+
+  function deadlineText(p) {
+    if (p.lateByMinutes === null || p.lateByMinutes === undefined) return "";
+    return p.lateByMinutes > 0
+      ? "Je komt " + p.lateByMinutes + " min na je uiterste aankomst van " + p.latestArrival + "."
+      : "Je bent " + (-p.lateByMinutes) + " min voor je uiterste aankomst van " + p.latestArrival + " er.";
+  }
+
+  function commuteAdvice(a) {
+    var p = a.params;
+    var tail = [causeText(p.cause), deadlineText(p)].filter(Boolean).join(" ");
+    var versus = p.delayMinutes === null ? "" : p.delayMinutes >= 3 ? ", " + p.delayMinutes + " min langzamer dan gebruikelijk" : p.delayMinutes <= -3 ? ", " + (-p.delayMinutes) + " min sneller dan gebruikelijk" : ", zoals gebruikelijk";
+    switch (a.kind) {
+      case "commute-leave-now":
+        return { title: "Vertrek nu", detail: p.minutes + " min onderweg, aankomst " + p.arriveAt + versus + ".",
+          why: "Een andere route of later vertrekken levert geen merkbaar eerdere aankomst op. " + tail };
+      case "commute-alternative":
+        return { title: "Neem de route via " + p.route, detail: p.minutes + " min, aankomst " + p.arriveAt + ", " + p.soonerMinutes + " min eerder.",
+          why: "Op de gebruikelijke route kom je later aan (" + p.baseArriveAt + "). " + tail };
+      case "commute-later":
+        return { title: "Werk eerst thuis, vertrek om " + p.departAt,
+          detail: p.soonerMinutes >= 5
+            ? "Aankomst " + p.arriveAt + ", " + p.soonerMinutes + " min eerder dan nu vertrekken."
+            : p.minutes + " min onderweg (" + p.savedMinutes + " min korter), maar aankomst " + p.arriveAt + ": niet eerder dan nu vertrekken.",
+          why: (p.soonerMinutes >= 5 ? "Later vertrekken levert een eerdere aankomst op." : "Een kortere rit is geen eerdere aankomst. Je vermijdt vooral een slechte rit.") +
+            (p.sameRoads ? "" : " De route kan afwijken van de route van nu.") + " " + tail };
+      case "commute-delays":
+        return { title: "Reken op flinke vertraging", detail: p.minutes + " min onderweg, aankomst " + p.arriveAt + versus + ".",
+          why: "Geen andere route of latere start levert een merkbaar eerdere aankomst op. " + tail };
+      case "commute-stale":
+        return { title: "Reistijd verouderd", detail: "Berekend om " + p.calculatedAt + ": toen " + p.minutes + " min voor vertrek " + p.departAt + ".",
+          why: "Een vertrekadvies geldt voor het moment van berekenen. Vernieuw de momentopname met --refresh-commute voor een actueel advies." };
+      default:
         return { title: a.kind, detail: "", why: "" };
     }
   }
@@ -245,11 +314,16 @@
     roadworks: "Werk aan de weg",
     congestion: "Spits",
     suspected: "Mogelijke verklaring",
+    reported: "Gemeld op je route",
   };
 
   function eventCopy(e) {
     var delay = e.delayMinutes ? "+" + e.delayMinutes + " min · " : "";
     switch (e.kind) {
+      case "reported": return {
+        title: cap(e.kinds.map(function (k) { return (SITUATION[k] || [k])[0]; }).join(", ")) + " gemeld op je route",
+        detail: "In jouw rijrichting" + (e.queueM ? " · file van circa " + (e.queueM >= 1000 ? String(Math.round(e.queueM / 100) / 10).replace(".", ",") + " km" : e.queueM + " m") : "") + (e.delayed ? " · mogelijke oorzaak, niet bewezen" : " · nu geen merkbare vertraging"),
+      };
       case "incident": return { title: "Ongeval op de " + e.road, detail: delay + e.location };
       case "roadworks": return { title: "Werk aan de weg op de " + e.road, detail: delay + e.location };
       case "congestion": return { title: "Normale spits op de " + e.road, detail: delay + e.location };
@@ -277,6 +351,13 @@
     "no-current-prices": "De opgeslagen stroomprijzen gelden niet meer. Ververs ze en maak een nieuwe momentopname.",
     "cache-invalid": "Het Zonneplan-bestand is onleesbaar en is ongewijzigd gelaten.",
     "clock-before-cache": "De klok staat vóór het tijdstip van de opgeslagen prijzen.",
+  };
+
+  var MOBILITY_REASON = {
+    "not-configured": "Er is geen woon-werkroute ingesteld. Zie docs/commute.md.",
+    "not-refreshed": "Nog geen reistijd opgehaald. Maak een momentopname met --commute en --refresh-commute.",
+    expired: "De opgeslagen reistijd is verlopen. Vraag een nieuwe aan met --refresh-commute.",
+    clock: "De klok staat vóór het tijdstip van de opgeslagen reistijd.",
   };
 
   var SCENES = {
@@ -310,8 +391,12 @@
     certainty: CERTAINTY,
     event: EVENT,
     eventCopy: eventCopy,
+    situations: situations,
+    causeText: causeText,
+    SITUATION: SITUATION,
     provenance: PROVENANCE,
     unavailableReason: UNAVAILABLE_REASON,
+    mobilityReason: MOBILITY_REASON,
     scenes: SCENES,
     driver: DRIVER,
   };

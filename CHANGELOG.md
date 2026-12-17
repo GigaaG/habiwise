@@ -16,6 +16,22 @@
   [report](docs/integrations/here-routing.md) record the maintainer's live
   smoke test. No scheduler, database, new dependency, EV routing or Morning
   Studio change. [Commute guide](docs/commute.md)
+- Show the commute in Morning Studio (Task 028E): `python -m
+  habiwise.morning_studio ... --commute FILE --refresh-commute` makes one bounded
+  request set (at most every ten minutes) and stores a display-neutral `commute`
+  block: travel time, expected arrival, typical duration, your route,
+  alternatives, later departures by arrival time, the advice and its cause as
+  codes, and a route drawing in local metres (no coordinates). The studio shows
+  the departure advice first on the morning screen and a new true-shape route
+  drawing on the traffic screen, replacing the hand-drawn map. Real data is
+  labelled fresh for 15 minutes and stale up to two hours, then dropped; a
+  configured commute never falls back to simulated traffic. Reported situations
+  appear only when relevant and are never presented as proven causes. Later
+  departures are no longer labelled "same route", a latest arrival that has
+  passed is reported as missed instead of moved to tomorrow, and the
+  demonstration's "work from home first" advice compares arrival times. The map
+  investigation (HERE rendering, MapKit, terms) is in the
+  [commute guide](docs/commute.md#map-display). The 028D live smoke test passed.
 - Add a departure advisor to the commute command (Task 028D):
   `habiwise.departure_advisor` recommends leave now, take the alternative,
   work from home first and leave later, or expect significant delays by

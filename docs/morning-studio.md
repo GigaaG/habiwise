@@ -7,7 +7,9 @@ and needs no network connection.
 > **Status: prototype.** In **Vandaag (lokaal)** mode the studio shows your
 > home's actual sunrise and sunset, Open-Meteo forecast and Zonneplan
 > electricity prices from a [local snapshot](#local-data-snapshot), each
-> labelled fresh, stale or unavailable. Traffic and news stay simulated, waste
+> labelled fresh, stale or unavailable. Travel time comes from your own commute when
+> you have configured and refreshed one (otherwise it is a labelled demonstration),
+> news stays simulated, waste
 > reminders are not shown, and the seven demonstration scenarios run entirely on
 > fictional data. The studio itself contacts no provider and controls no device.
 
@@ -76,6 +78,10 @@ uv run --locked python -m habiwise.morning_studio household.local.toml --zonnepl
 
 # 6. Restore the normal snapshot.
 uv run --locked python -m habiwise.morning_studio household.local.toml
+
+# 7. Commute (optional): one bounded request set, at most every ten minutes.
+#    Needs HABIWISE_HERE_API_KEY and commute.local.toml, see the commute guide.
+uv run --locked python -m habiwise.morning_studio household.local.toml --commute commute.local.toml --refresh-commute --arrive-by 09:00
 ```
 
 In step 4, check that the temperature, condition, wind and hourly strip match
@@ -84,6 +90,10 @@ chart shows today's quarter hours with the dishwasher and washing machine
 windows, and that tomorrow is described as published or not yet known. Press
 **S** to confirm the seven demonstration scenarios still work. In step 5 the
 **Thuis** scene must read *Niet beschikbaar* with the reason, never demo prices.
+After step 7, **Ochtend** shows the departure advice first and **Onderweg** the
+travel time, arrival, route drawing, alternatives and later departures. Wait 16
+minutes and reload: it must read *Verouderd* and the advice must say the travel
+time is outdated.
 
 ## Controls
 
@@ -121,7 +131,7 @@ their wording does (*verwacht*, *mogelijk*).
 | --- | --- | --- |
 | Ochtend | Clock, date, greeting, a one-line summary and three advice cards. Urgent advice stays at the top; the other cards move like a notification stack: the oldest leaves at the top, the rest move up and the next advice enters at the bottom. Appliance cards give the start time; savings are on Thuis and in the explanation. | Always |
 | Weer | Current conditions, feels-like temperature, two advice cards, a 12-hour strip, a two-hour precipitation timeline, the day's developments with sunrise and sunset, daylight and a placeholder for the future KNMI radar. | Always |
-| Onderweg | A simplified map with the usual route (N242, A9, A5) coloured by traffic, Dutch road shields, two dotted alternative routes with travel times, the journey time against normal, departure advice, events and road surface conditions when relevant. | Office days only |
+| Onderweg | The route drawn at true shape and scale (north up, grid and scale bar, no base map) with dotted alternatives, the journey time against typical, expected arrival, your route, alternatives and later departures compared **by arrival time**, departure advice, and reported events or road surface conditions only when relevant. In **Vandaag** it comes from your [commute](commute.md#morning-studio); the demonstration scenarios use fictional routes and say so. | Office days only (demonstrations); when a commute is configured (Vandaag) |
 | Thuis | Waste, washing machine and dishwasher as equal action cards in time order, a tariff chart with each appliance's window and tariff publication status. Bars, hour labels and the *nu* marker share one 0–24 h time axis, so the marker sits on the current local interval and missing intervals show as gaps. | Always |
 | Nieuws | One rotating lead story with an illustration, headline, short summary and source, followed by the next stories. On each turn the list moves up while the lead slides out to the left, and the top story becomes the new lead. Each opens with a QR concept for reading on a phone. | When stories exist |
 
@@ -135,10 +145,12 @@ Traffic events read as one plain sentence each: *Ongeval op de A9*,
 phrased as a possibility (*Mogelijk drukker door omrijdend verkeer*) with a
 neutral icon. Its sheet says it is not confirmed.
 
-The map is a hand-drawn, simplified sketch of North Holland. Its lines are
-approximate, not survey data, and the alternatives are fixed demonstration
-routes, not routing results. It is labelled *Gesimuleerde kaart, geen echte
-routering*. A native client would draw it with MapKit and real routing.
+The route drawing is the true shape and scale of the route, drawn locally from
+metres east and north (no coordinates), with a grid and scale bar and no base
+map. The route colour shows the whole journey's delay, not delays per road
+section. Demonstration scenarios feed it fictional geometry and say *Fictieve
+route, geen echte routering*. Why there is no base map, and what HERE and
+MapKit allow, is in the [commute guide](commute.md#map-display).
 
 ### Scenarios
 
@@ -202,7 +214,8 @@ weather and appliance advice come from Habiwise's Python application layer.
 | Price chart, dishwasher and washing machine | [Zonneplan](integrations/zonneplan.md) cache via the snapshot | *Niet beschikbaar* with the reason |
 | Two-hour precipitation, KNMI radar | Not built | *Niet beschikbaar* |
 | Waste reminders | No source connected | Not shown |
-| Mobility, news, audio | Demonstration data | Labelled *Gesimuleerd* or *Fictief*; never on the morning cards |
+| Departure advice and traffic screen | [Commute](commute.md#morning-studio) via the snapshot (HERE Routing, NDW) after `--refresh-commute` | *Reistijd niet beschikbaar* with the reason. Without any commute configured, the labelled demonstration traffic stays |
+| News, audio | Demonstration data | Labelled *Fictief* or *Concept*; never on the morning cards |
 
 The studio re-checks the snapshot every minute while it is open. Weather older
 than two hours turns *Verouderd* and loses its advice, and the opening line says
@@ -238,9 +251,13 @@ scenes    ordered ids of scenes with content
 morning   headline {kind, params}, atmosphere {phase, sky}, advice[]
 weather   provenance, current, developments[], hourly[], nowcast, advice[],
           radar, solar
-mobility  provenance, journey, route[] {road, ..., path}, alternatives[]
-          {id, name, minutes, deltaMinutes, segments[]}, advice, events[],
-          road | null
+mobility  provenance, journey {minutes, normalMinutes, delayMinutes,
+          arriveIfLeavingNow, typicalKnown, roads}, alternatives[] {name,
+          minutes, arriveAt, sooner}, later[] {departAt, minutes, arriveAt,
+          sooner, sameRoads}, advice, events[], map {fictional, routes[]
+          {role, path [[x, y] metres]}, markers[]}, road | null
+          (or {unavailable, provenance} for a configured commute without
+          usable data)
 household provenance, tariffs {currency, unit, today {status, slots[]
           {startMin, endMin, price}}, tomorrow {status}} | null, advice[], nowMin
 news      provenance, fictional, sections[] {items[] {..., art}} | null
@@ -337,8 +354,9 @@ It is given for real and simulated weather only.
 | `frost` | The coldest air temperature in the next 12 hours is at or below 0 °C. | No road surface temperature: `surfaceTemperatureC` is `null` and `slipperyRisk` is `possible`. |
 
 `dry-from` needs a precipitation nowcast and `outdoor-window` a probability,
-so neither is produced yet. Departure advice needs traffic data; appliance
-advice comes from the [household block](#household-block).
+so neither is produced yet. Departure advice comes from the
+[commute block](commute.md#morning-studio); appliance advice from the
+[household block](#household-block).
 
 ### Household block
 
@@ -409,7 +427,7 @@ A native client would map the pieces like this:
 | Reduced motion | `@Environment(\.accessibilityReduceMotion)`. |
 | Typography tokens | `Font.TextStyle` (`.title`, `.headline`, `.body`, `.caption`) so Dynamic Type applies. |
 | Atmosphere backgrounds | Layered gradients and `Canvas` or `TimelineView` particles. |
-| Route map | MapKit `Map` with `MapPolyline` overlays and real routing; road shields as custom annotations. |
+| Route drawing | MapKit `Map` with a `MapPolyline` from the snapshot's local metres, anchored from the client's own private configuration. Whether HERE geometry may be drawn on MapKit is unresolved, see the [commute guide](commute.md#map-display). |
 | News lead | The article's own image, with an `AsyncImage` placeholder. |
 | QR concept | `CIQRCodeGenerator` from Core Image with a real article link. |
 
@@ -418,19 +436,24 @@ Design tokens and their tvOS equivalents are in the
 
 ## Screenshots
 
-All screenshots use simulated demonstration scenarios.
+The first row and the demonstration traffic screen use simulated scenarios. The commute screens below are rendered from fixture snapshots built through the real command with fictional routes, not from a live run.
 
 | | |
 | --- | --- |
 | ![Morning scene on a grey working day with clothing and departure advice.](assets/morning-studio/morning-workday.jpg) | ![Weather scene in heavy rain with hourly strip, two-hour precipitation timeline and radar placeholder.](assets/morning-studio/weather-rain.jpg) |
-| ![Mobility scene with a confirmed A9 incident on a simplified map with road shields, two alternative routes and advice to work from home first.](assets/morning-studio/mobility-traffic.jpg) | ![Household scene on waste collection day with waste, washing machine and dishwasher actions above a tariff chart.](assets/morning-studio/household-waste.jpg) |
-| ![News scene with a rotating fictional lead story, its illustration, summary and source, and the next stories.](assets/morning-studio/news.jpg) | ![Morning audio concept sheet with playlists, volume and the gradual volume increase switch with its one-line explanation.](assets/morning-studio/audio.jpg) |
+| ![Demonstration traffic screen with fictional data: an incident adds 49 minutes on a fictional route drawn at true shape, two dotted alternatives and advice to work from home first.](assets/morning-studio/mobility-traffic.jpg) | ![Household scene on waste collection day with waste, washing machine and dishwasher actions above a tariff chart.](assets/morning-studio/household-waste.jpg) |
+| ![Traffic screen from a commute fixture: 75 minutes against 48 typical, two accidents and a jam reported on the route, the true-shape route drawing, and advice to take an alternative that arrives 18 minutes sooner.](assets/morning-studio/commute-live-alternative.jpg) | ![Traffic screen from a commute fixture where leaving now is advised: 49 minutes against 48 typical, later departures arrive later, one reported obstruction with no noticeable delay.](assets/morning-studio/commute-live-leave-now.jpg) |
+| ![Morning scene with the departure advice first and pinned.](assets/morning-studio/commute-live-morning.jpg) | ![Traffic screen 40 minutes after the request: marked stale, the advice replaced by a note that the travel time is outdated.](assets/morning-studio/commute-live-stale.jpg) |
+| ![Traffic screen when the stored estimate has expired: no numbers, only the reason.](assets/morning-studio/commute-live-unavailable.jpg) | ![News scene with a rotating fictional lead story, its illustration, summary and source, and the next stories.](assets/morning-studio/news.jpg) |
+| ![Morning audio concept sheet with playlists, volume and the gradual volume increase switch with its one-line explanation.](assets/morning-studio/audio.jpg) |
 
 ## Limitations
 
-- Traffic, news, calendar and waste have no real source in the studio yet.
-  Mobility and news stay simulated and labelled; waste reminders are hidden in
-  **Vandaag (lokaal)**.
+- News, calendar and waste have no real source in the studio yet. News stays
+  simulated and labelled; waste reminders are hidden in **Vandaag (lokaal)**.
+- The commute screens were checked offline with fixture snapshots in headless
+  Chromium. The combined command passed a live smoke test, but the studio has
+  not yet displayed a live result. The route has no base map or place names.
 - The weather has no precipitation probability, nowcast, road surface
   temperature or expected developments; the hourly strip shows model
   precipitation for the hour that ends at the label.
@@ -442,9 +465,6 @@ All screenshots use simulated demonstration scenarios.
   covers the real sources.
 - The KNMI radar, real QR links, audio playback and device control are not
   implemented. News illustrations are drawn placeholders, not article images.
-- The route map is a sketch with approximate geometry, not a map service. It
-  will be replaced by geographic rendering with the routing and traffic
-  integration, not corrected by hand.
 - Gas prices and a solar generation forecast are not shown. They are planned
   as separate increments, gas on its own card in EUR/m³.
 - Background animation is unchanged; improvements are tracked in

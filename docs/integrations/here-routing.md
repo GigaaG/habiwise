@@ -137,7 +137,10 @@ relied on.
 - **Caching [?]**: the HERE Platform Terms are said to forbid caching beyond
   what HTTP cache headers allow and to cap storage at 30 days (24 hours for
   Japan). The script records `Cache-Control` and similar headers of each
-  response; the smoke test reported none, which grants no caching right. Read the current
+  response; the smoke test reported none, which grants no caching right. The
+  Platform Terms (§2.a) allow caching as the cache headers permit and, without
+  one, for up to 30 days; Morning Studio keeps a derived estimate for at most
+  two hours (see the [commute guide](../commute.md#map-display)). Read the current
   [Platform Terms](https://www.here.com/terms/here-platform-terms) before
   storing any HERE result.
 - **Fair use**: no polling rate is published in the pages read. Habiwise should
@@ -184,6 +187,14 @@ shareable summary only). All four requests returned HTTP 200.
 | Cache headers | **[V]** The responses reported no `Cache-Control` or `Expires` header. That does not grant a caching right; see below. |
 | Transaction counting and allowance | **[?]** Not verified. HERE documents delayed usage reporting, and the exact subscription allowance is unknown. |
 | Road numbers and directions in spans, `via` corridor versus the preferred route | Not reported in the shareable summary **[?]**. |
+
+## Combined command, live (Task 028D)
+
+The maintainer ran the combined command once (2026-12-17): three HERE requests
+and one NDW download succeeded. Now 49 minutes, typical 48, alternatives 50 and
+60 minutes, no meaningful benefit from leaving later, one same-direction
+obstruction, and the advisor said *leave now* **[V]**. Transaction counting and
+the allowance remain **[?]**.
 
 ## Outcome
 
