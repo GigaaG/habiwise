@@ -58,7 +58,7 @@
   }
   function provChip(p) {
     if (!p) return "";
-    var label = nl.provenance[p.status];
+    var label = p.status === "real" && p.sourceLabel ? p.sourceLabel : nl.provenance[p.status];
     if (p.status === "stale" && p.forDate) label += " (" + p.forDate.slice(8, 10) + "-" + p.forDate.slice(5, 7) + ")";
     return '<span class="prov prov-' + esc(p.status) + '">' + esc(label) + "</span>";
   }
@@ -79,7 +79,9 @@
     var isLive = id === "today" && live;
     var base = scenario(isLive ? "workday" : id) || scenario("workday");
     state.scenarioId = isLive ? "today" : base.id;
-    state.briefing = H.briefing.build(base, { live: isLive ? live : null, today: localToday() });
+    state.briefing = isLive
+      ? H.briefing.buildLive(base, live, { now: new Date(), today: localToday() })
+      : H.briefing.build(base, { today: localToday() });
     state.clockBase = isLive ? null : new Date(state.briefing.context.now).getTime();
     state.loadedAt = Date.now();
     state.audio = JSON.parse(JSON.stringify(state.briefing.audio));
@@ -220,31 +222,49 @@
     var w = b.weather;
     var c = w.current;
     var nowHour = H.briefing.toMin(b.context.localTime) / 60;
+    if (!c) {
+      return '<div class="w-now"><span class="w-icon">' + icon("info") + "</span>" +
+        '<div class="w-text"><div class="w-cond">Geen actuele weersverwachting</div>' +
+        '<div class="w-meta">' + provChip(w.provenance) + "</div></div></div>" +
+        '<div class="w-side"></div><div class="card w-hourly"><p class="w-cond">' +
+        esc(nl.unavailableReason[w.provenance.reason] || "Weergegevens zijn niet beschikbaar.") + "</p></div>" +
+        '<div class="w-bottom">' + nowcastPanel(w.nowcast) + dayTimeline(w) + radarPanel(w) + "</div>";
+    }
     var hours = w.hourly.map(function (h, i) {
-      var label = i === 0 ? "Nu" : String(h.hour).padStart(2, "0") + ":00";
-      var pp = h.precipitationMm > 0 ? nl.decimal(h.precipitationMm) + " mm" : h.precipitationProbability >= 20 ? h.precipitationProbability + "%" : "";
+      var label = h.hour === Math.floor(nowHour) && i === 0 ? "Nu" : String(h.hour).padStart(2, "0") + ":00";
+      var pp = h.precipitationMm > 0 ? nl.decimal(Math.round(h.precipitationMm * 10) / 10) + " mm" : h.precipitationProbability >= 20 ? h.precipitationProbability + "%" : "";
       return '<div class="hour' + (i === 0 ? " is-now" : "") + '"><span class="t">' + label + "</span>" +
         icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.deg(h.temperatureC) + '</span><span class="pp">' + esc(pp) + "</span></div>";
     }).join("");
-    var nc = w.nowcast;
+    var wind = c.windBft === null ? "" : "<span>" + icon("wind") + esc(c.windDirection || "") + " " + c.windBft + " Bft</span>";
+    return '<div class="w-now"><span class="w-icon">' + icon(weatherSymbol(c.condition, Math.floor(nowHour), w.solar)) + "</span>" +
+      '<div class="w-temp">' + nl.deg(c.temperatureC) + "</div>" +
+      '<div class="w-text"><div class="w-cond">' + esc(nl.condition(c.condition)) + "</div>" +
+      '<div class="w-meta"><span>Voelt als ' + nl.deg(c.feelsLikeC) + "</span>" + wind +
+      "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span>" + (b.context.mode === "live" ? provChip(w.provenance) : "") + "</div></div></div>" +
+      '<div class="w-side">' + w.advice.slice(0, 2).map(function (a) { return adviceCard(a); }).join("") + "</div>" +
+      '<div class="card w-hourly">' + hours + "</div>" +
+      '<div class="w-bottom">' + nowcastPanel(w.nowcast) + dayTimeline(w) + radarPanel(w) + "</div>";
+  }
+
+  function nowcastPanel(nc) {
+    var head = '<div class="card w-panel"><header><h3>Neerslag komende 2 uur</h3>' + provChip(nc.provenance) + "</header>";
+    if (nc.provenance.status === "unavailable") {
+      return head + '<div class="nowcast"><div class="dry-note">' + esc(nl.unavailableReason[nc.provenance.reason] || "Niet beschikbaar.") + "</div></div></div>";
+    }
     var max = 6;
     var bars = nc.intensityMmPerHour.map(function (v) {
       return v > 0 ? '<i style="height:' + Math.max(6, Math.min(100, (v / max) * 100)) + '%"></i>' : '<i class="dry" style="height:4px"></i>';
     }).join("");
     var start = H.briefing.toMin(nc.startsAt);
     var axis = [0, 30, 60, 90, 120].map(function (m) { return "<span>" + (m === 0 ? "Nu" : H.briefing.fromMin(start + m)) + "</span>"; }).join("");
-    return '<div class="w-now"><span class="w-icon">' + icon(weatherSymbol(c.condition, Math.floor(nowHour), w.solar)) + "</span>" +
-      '<div class="w-temp">' + nl.deg(c.temperatureC) + "</div>" +
-      '<div class="w-text"><div class="w-cond">' + esc(nl.condition(c.condition)) + "</div>" +
-      '<div class="w-meta"><span>Voelt als ' + nl.deg(c.feelsLikeC) + "</span><span>" + icon("wind") + esc(c.windDirection) + " " + c.windBft + " Bft</span>" +
-      "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span></div></div></div>" +
-      '<div class="w-side">' + w.advice.slice(0, 2).map(function (a) { return adviceCard(a); }).join("") + "</div>" +
-      '<div class="card w-hourly">' + hours + "</div>" +
-      '<div class="w-bottom"><div class="card w-panel"><header><h3>Neerslag komende 2 uur</h3>' + provChip(nc.provenance) + "</header>" +
-      '<div class="nowcast">' + bars + (nc.anyPrecipitation ? "" : '<div class="dry-note">Droog, de komende twee uur</div>') + "</div>" +
-      '<div class="nowcast-axis">' + axis + "</div></div>" + dayTimeline(w) +
-      '<div class="card w-panel radar">' + radarArt() + "<div><h3>KNMI-radar</h3><p>Volgt later voor jouw omgeving.</p>" +
-      provChip(w.radar.provenance) + "</div></div></div>";
+    return head + '<div class="nowcast">' + bars + (nc.anyPrecipitation ? "" : '<div class="dry-note">Droog, de komende twee uur</div>') + "</div>" +
+      '<div class="nowcast-axis">' + axis + "</div></div>";
+  }
+
+  function radarPanel(w) {
+    return '<div class="card w-panel radar">' + radarArt() + "<div><h3>KNMI-radar</h3><p>Volgt later voor jouw omgeving.</p>" +
+      provChip(w.radar.provenance) + "</div></div>";
   }
 
   function routeLegend(m) {
@@ -305,33 +325,50 @@
       "<h3>" + esc(copy.title) + "</h3><p>" + esc(copy.detail) + "</p></button>";
   }
 
+  var TOMORROW = {
+    published: "Morgen gepubliceerd",
+    "not-published": "Morgen nog niet bekend, verwacht rond 13:00. Er is geen advies op basis van geschatte tarieven.",
+    unknown: "Of morgen al bekend is, is onzeker: de prijsgegevens zijn verouderd.",
+  };
+
   function renderHousehold(b) {
     var h = b.household;
-    var prices = h.tariffs.today.hourly;
+    if (!h.tariffs) {
+      return '<div class="card chart"><header><h3>Stroomprijs vandaag</h3><div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
+        '<div class="tariff-status"><span class="estimated">' + icon("info") +
+        esc(nl.unavailableReason[h.provenance.reason] || "Er zijn geen actuele stroomprijzen.") + "</span></div></div>";
+    }
+    var slots = h.tariffs.today.slots;
+    var prices = slots.map(function (x) { return x.price; });
     var dish = h.advice.filter(function (a) { return a.id === "dishwasher"; })[0];
     var washer = h.advice.filter(function (a) { return a.id === "washer"; })[0];
     var lo = Math.min.apply(null, prices);
     var hi = Math.max.apply(null, prices);
-    var dinner = H.briefing.toMin(dish.params.readyBefore) / 60;
-    function inWindow(a, i) {
-      if (!a || a.kind === "washer-postpone") return false;
+    var dinner = dish ? H.briefing.toMin(dish.params.readyBefore) : null;
+    function inWindow(a, x) {
+      if (!a || !a.params.startAt || a.kind === "washer-postpone") return false;
       var s = H.briefing.toMin(a.params.startAt);
       var e = H.briefing.toMin(a.params.finishAt);
-      return i * 60 + 60 > s && i * 60 < e;
+      if (e <= s) e += 24 * 60;
+      return x.endMin > s && x.startMin < e;
     }
-    var bars = prices.map(function (p, i) {
+    var bars = slots.map(function (x) {
       var cls = ["bar"];
-      if (i < h.nowHour) cls.push("past");
-      if (i === h.nowHour) cls.push("now");
-      if (inWindow(dish, i)) cls.push("window-dish");
-      else if (inWindow(washer, i)) cls.push("window-washer");
-      if (i === dinner) cls.push("dinner");
-      var height = 18 + ((p - lo) / (hi - lo || 1)) * 82;
-      return '<div class="' + cls.join(" ") + '">' + (i === h.nowHour ? '<span class="now-label">nu</span>' : "") +
-        (i === dinner ? '<span class="dinner-label">eten</span>' : "") + '<i style="height:' + height + '%"></i></div>';
+      var current = x.startMin <= h.nowMin && h.nowMin < x.endMin;
+      if (x.endMin <= h.nowMin) cls.push("past");
+      if (current) cls.push("now");
+      if (inWindow(dish, x)) cls.push("window-dish");
+      else if (inWindow(washer, x)) cls.push("window-washer");
+      if (x.startMin === dinner) cls.push("dinner");
+      var height = 18 + ((x.price - lo) / (hi - lo || 1)) * 82;
+      return '<div class="' + cls.join(" ") + '">' + (current ? '<span class="now-label">nu</span>' : "") +
+        (x.startMin === dinner ? '<span class="dinner-label">eten</span>' : "") + '<i style="height:' + height + '%"></i></div>';
     }).join("");
-    var axis = prices.map(function (_, i) { return "<span>" + (i % 3 === 0 ? String(i).padStart(2, "0") : "") + "</span>"; }).join("");
-    var tomorrowPublished = h.tariffs.tomorrow.status === "published";
+    var axis = slots.map(function (x) {
+      return "<span>" + (x.startMin % 180 === 0 ? String(x.startMin / 60).padStart(2, "0") : "") + "</span>";
+    }).join("");
+    var tomorrowStatus = h.tariffs.tomorrow.status;
+    var tomorrowPublished = tomorrowStatus === "published";
     var legend = '<span class="swatch" style="--sw:var(--color-green)">Vaatwasser</span>' +
       (washer && washer.kind === "washer-today" ? '<span class="swatch" style="--sw:var(--color-cyan)">Wasmachine</span>' : "");
     return '<div class="h-actions" style="--n:' + h.advice.length + '">' + h.advice.map(actionCard).join("") + "</div>" +
@@ -340,7 +377,7 @@
       '<div class="bars">' + bars + '</div><div class="axis">' + axis + "</div>" +
       '<div class="tariff-status"><span class="known">' + icon("check") + "Vandaag gepubliceerd</span>" +
       '<span class="estimated">' + icon(tomorrowPublished ? "check" : "clock") +
-      (tomorrowPublished ? "Morgen gepubliceerd" : "Morgen nog niet bekend, verwacht rond " + esc(h.tariffs.tomorrow.publishedAround) + ". Adviezen voor morgen zijn verwachtingen.") +
+      (TOMORROW[tomorrowStatus] ? esc(TOMORROW[tomorrowStatus]) : "Morgen nog niet bekend, verwacht rond " + esc(h.tariffs.tomorrow.publishedAround) + ". Adviezen voor morgen zijn verwachtingen.") +
       "</span></div></div>";
   }
 
@@ -402,7 +439,7 @@
 
   function renderFooter() {
     var b = state.briefing;
-    var label = state.scenarioId === "today" ? "Vandaag · lokale klok en zon, verder gesimuleerd" : "Demo: " + scenario(state.scenarioId).label + " · gesimuleerde gegevens";
+    var label = state.scenarioId === "today" ? "Vandaag · verkeer en nieuws gesimuleerd" : "Demo: " + scenario(state.scenarioId).label + " · gesimuleerde gegevens";
     var status = state.paused ? "Rotatie gepauzeerd" : inContent() ? "Rotatie wacht terwijl je rondkijkt" : "";
     document.getElementById("footer").innerHTML =
       '<span class="scenario">' + icon("sliders") + esc(label) + "</span>" +
@@ -421,7 +458,8 @@
     el.dataset.sky = a.sky;
     el.dataset.phase = a.phase;
     var kind = a.sky === "rain" ? "rain" : a.phase !== "day" && (a.sky === "clear" || a.sky === "frost") ? "stars" : a.sky === "frost" ? "sparkle" : null;
-    startParticles(kind, state.briefing.weather.current.windBft);
+    var current = state.briefing.weather.current;
+    startParticles(kind, current ? current.windBft : 0);
   }
 
   function startParticles(kind, wind) {
@@ -769,9 +807,9 @@
     }
     if (parts[0] === "scenario") {
       var options = H.scenarios.map(function (s) { return { id: s.id, label: s.label, description: s.description }; });
-      if (live) options.unshift({ id: "today", label: "Vandaag (lokaal)", description: "Echte klok en zonnetijden, verder gesimuleerd" });
+      if (live) options.unshift({ id: "today", label: "Vandaag (lokaal)", description: "Echte klok, zon, weer en stroomprijzen; verkeer en nieuws gesimuleerd" });
       return '<div class="sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon("sliders") + "Demonstratie</div>" +
-        '<h2>Kies een scenario</h2><p class="lead">Alle scenario\'s gebruiken fictieve, gesimuleerde gegevens.</p><div class="options">' +
+        '<h2>Kies een scenario</h2><p class="lead">De demonstratiescenario\'s gebruiken fictieve, gesimuleerde gegevens.</p><div class="options">' +
         options.map(function (o) {
           var selected = o.id === state.scenarioId;
           return '<button type="button" tabindex="-1" class="option' + (selected ? " is-selected" : "") + '" data-focus data-focus-id="sc-' + o.id + '" data-action="scenario:' + o.id + '"' + (selected ? " data-autofocus" : "") + ">" +
@@ -819,4 +857,24 @@
   setFocus(params.get("focus") ? document.querySelector('[data-focus-id="' + params.get("focus") + '"]') : currentTab());
   if (params.get("sheet")) openSheet(params.get("sheet"));
   setInterval(tick, 250);
+
+  // The actual-data view is re-evaluated every minute, so data that expires
+  // while the studio stays open becomes stale or unavailable on screen.
+  function signature(b) {
+    return JSON.stringify([b.weather.provenance.status, b.household.provenance.status,
+      b.morning.advice.map(function (a) { return a.id + a.kind; }), b.weather.hourly.length && b.weather.hourly[0].hour,
+      b.household.tariffs && b.household.tariffs.tomorrow.status]);
+  }
+  setInterval(function () {
+    if (state.scenarioId !== "today" || state.sheet) return;
+    var next = H.briefing.buildLive(scenario("workday"), live, { now: new Date(), today: localToday() });
+    if (signature(next) === signature(state.briefing)) return;
+    var sceneId = state.briefing.scenes[state.scene];
+    var focusId = state.focus && state.focus.dataset.focusId;
+    load("today");
+    var index = state.briefing.scenes.indexOf(sceneId);
+    state.scene = index >= 0 ? index : 0;
+    render();
+    setFocus((focusId && document.querySelector('[data-focus-id="' + focusId + '"]')) || currentTab());
+  }, 60 * 1000);
 })((window.Habiwise = window.Habiwise || {}));

@@ -331,8 +331,8 @@
 
   // ---- solar ----------------------------------------------------------------
   function solarBlock(s, live, today) {
-    var base = { sunrise: s.solar.sunrise, sunset: s.solar.sunset, daylightSeconds: s.solar.daylightSeconds, daylightChangeSeconds: s.solar.daylightChangeSeconds };
     if (!live) {
+      var base = { sunrise: s.solar.sunrise, sunset: s.solar.sunset, daylightSeconds: s.solar.daylightSeconds, daylightChangeSeconds: s.solar.daylightChangeSeconds };
       return Object.assign({ provenance: simulated("habiwise.solar_geometry, generieke locatie", null) }, base);
     }
     var ls = live.solar || { provenance: "unavailable", reason: "missing-snapshot" };
@@ -438,11 +438,14 @@
         tariffs: {
           currency: "EUR",
           unit: "kWh",
-          today: { status: "published", hourly: s.energy.today },
+          today: {
+            status: "published",
+            slots: s.energy.today.map(function (price, hour) { return { startMin: hour * 60, endMin: hour * 60 + 60, price: price }; }),
+          },
           tomorrow: { status: s.energy.tomorrow.status, publishedAround: "13:00", driver: s.energy.tomorrow.driver },
         },
         advice: householdOrder(waste, [dish, washer].filter(Boolean)),
-        nowHour: Math.floor(nowMin / 60),
+        nowMin: nowMin,
       },
       news: sections.length ? {
         provenance: simulated("Fictieve voorbeeldberichten", asOf),
@@ -458,5 +461,202 @@
     return briefing;
   }
 
-  H.briefing = { build: build, toMin: toMin, fromMin: fromMin, SCHEMA: SCHEMA, VERSION: VERSION };
+  // ---- actual household data ---------------------------------------------------
+  // The live snapshot (habiwise.morning-studio.live) already holds presentation-
+  // neutral weather, prices and advice computed by Habiwise. This layer only
+  // re-checks freshness against the clock, converts instants to local times and
+  // adds display symbols. It never fills a gap with simulated data.
+  var SYMBOL = {
+    clothing: "jacket", umbrella: "umbrella", raincoat: "raincoat", frost: "frost",
+    "dishwasher-delay": "dishwasher", "dishwasher-anytime": "dishwasher",
+    "washer-today": "washer", "washer-postpone": "washer",
+  };
+  var TIMES = ["from", "until", "at", "startAt", "finishAt", "tomorrowStartAt", "tomorrowFinishAt"];
+  var COMPASS = ["N", "NO", "O", "ZO", "Z", "ZW", "W", "NW"];
+
+  function hhmm(instant) { return instant ? instant.slice(11, 16) : null; }
+  function compass(degrees) {
+    return degrees === null || degrees === undefined ? null : COMPASS[Math.round(degrees / 45) % 8];
+  }
+  function localParts(now) {
+    var f = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "longOffset",
+    }).formatToParts(now);
+    var get = function (type) { return f.filter(function (x) { return x.type === type; })[0].value; };
+    var offset = get("timeZoneName").replace("GMT", "") || "+00:00";
+    return { date: get("year") + "-" + get("month") + "-" + get("day"), time: get("hour") + ":" + get("minute"), offset: offset };
+  }
+
+  function liveAdvice(a, windDirection) {
+    var params = Object.assign({}, a.params);
+    TIMES.forEach(function (key) { if (typeof params[key] === "string") params[key] = hhmm(params[key]); });
+    if (a.kind === "clothing") params.windDirection = windDirection;
+    if (a.kind === "frost") params.scrapeMinutes = null;
+    return Object.assign({}, a, { symbol: SYMBOL[a.kind] || "info", params: params });
+  }
+
+  // Advice that has run its course disappears; nothing replaces it.
+  function stillRelevant(a, now) {
+    var end = a.params.until || a.params.at || a.params.finishAt || a.params.tomorrowFinishAt;
+    return !end || new Date(end) > now;
+  }
+
+  function unavailable(source, reason, asOf) {
+    return { status: "unavailable", source: source, asOf: asOf || null, reason: reason || "missing-snapshot" };
+  }
+
+  function liveWeather(lw, now, solar) {
+    var nowcast = { provenance: unavailable("KNMI-neerslagverwachting", "planned"), intervalMinutes: 5, startsAt: null, intensityMmPerHour: [], anyPrecipitation: false };
+    var radar = { provenance: unavailable("KNMI-radar", "planned") };
+    var empty = function (provenance) {
+      return { provenance: provenance, current: null, developments: [], hourly: [], nowcast: nowcast, advice: [], solar: solar, radar: radar };
+    };
+    if (!lw || !lw.current) return empty(unavailable("Open-Meteo", lw ? lw.reason : "missing-snapshot", lw && lw.retrievedAt));
+    var future = lw.hourly.filter(function (h) { return new Date(h.validAt) > now; });
+    if (!future.length) return empty(unavailable("Open-Meteo", "expired", lw.retrievedAt));
+    var status = lw.provenance;
+    if (status === "real" && lw.freshUntil && now > new Date(lw.freshUntil)) status = "stale";
+    var c = lw.current;
+    var direction = compass(c.windDirectionDegrees);
+    var temps = future.slice(0, 12).map(function (h) { return h.temperatureC; }).filter(function (t) { return t !== null; });
+    var advice = status === "stale" ? [] : lw.advice
+      .filter(function (a) { return stillRelevant(a, now); })
+      .map(function (a) { return liveAdvice(a, direction); });
+    return {
+      provenance: {
+        status: status,
+        source: status === "simulated" ? "Gesimuleerde weersverwachting (Habiwise)" : lw.source.provider + " · " + lw.source.model,
+        sourceLabel: status === "simulated" ? null : "Open-Meteo",
+        asOf: lw.retrievedAt,
+        attribution: lw.source.attribution || null,
+      },
+      current: {
+        condition: c.condition || null,
+        temperatureC: c.temperatureC,
+        feelsLikeC: c.apparentTemperatureC,
+        windBft: c.windBeaufort,
+        windDirection: direction,
+        humidityPercent: c.relativeHumidityPercent,
+        minC: temps.length ? Math.min.apply(null, temps) : null,
+        maxC: temps.length ? Math.max.apply(null, temps) : null,
+        validAt: c.validAt,
+      },
+      developments: [],
+      hourly: future.slice(0, 12).map(function (h) {
+        return {
+          hour: Number(h.validAt.slice(11, 13)),
+          validAt: h.validAt,
+          temperatureC: h.temperatureC,
+          feelsLikeC: h.apparentTemperatureC,
+          condition: h.condition || null,
+          precipitationMm: h.precipitationMm,
+          precipitationProbability: null,
+        };
+      }),
+      nowcast: nowcast,
+      advice: advice,
+      solar: solar,
+      radar: radar,
+    };
+  }
+
+  function minutesOf(instant) { return toMin(hhmm(instant)); }
+
+  function liveHousehold(lh, now, nowMin, today) {
+    var empty = function (provenance) {
+      return { provenance: provenance, tariffs: null, advice: [], nowMin: nowMin };
+    };
+    if (!lh || !lh.tariffs) return empty(unavailable("Zonneplan", lh ? lh.reason : "missing-snapshot", lh && lh.fetchedAt));
+    if (now >= new Date(lh.validUntil) || lh.tariffs.today.date !== today) {
+      return empty(unavailable("Zonneplan", "no-current-prices", lh.fetchedAt));
+    }
+    return {
+      provenance: { status: lh.provenance, source: "Zonneplan · dynamische stroomtarieven", sourceLabel: "Zonneplan", asOf: lh.fetchedAt },
+      tariffs: {
+        currency: lh.currency,
+        unit: lh.unit,
+        taxIncluded: lh.taxIncluded,
+        today: {
+          status: "published",
+          slots: lh.tariffs.today.intervals.map(function (i) {
+            var end = minutesOf(i.end);
+            return { startMin: minutesOf(i.start), endMin: end === 0 ? DAY : end, price: i.price };
+          }),
+        },
+        tomorrow: { status: lh.tariffs.tomorrow.status, publishedAround: "13:00" },
+      },
+      advice: lh.advice.filter(function (a) { return stillRelevant(a, now); }).map(function (a) { return liveAdvice(a, null); }),
+      nowMin: nowMin,
+    };
+  }
+
+  function liveSolar(live, today) {
+    // Reuse the regular solar block; it never falls back to simulated times.
+    return solarBlock(null, live, today);
+  }
+
+  /**
+   * buildLive(base, live, options) -> briefing for the actual household.
+   * base: a scenario used only for the parts without a real source (mobility,
+   * news, audio), which keep their simulated or fictional labels.
+   * options.now: a Date; options.today: local date (YYYY-MM-DD).
+   */
+  function buildLive(base, live, options) {
+    var now = options.now || new Date();
+    var local = localParts(now);
+    var nowMin = toMin(local.time);
+    var asOf = iso(local.date, local.time, local.offset);
+    var demo = build(base, {});
+    var solar = liveSolar(live, options.today || local.date);
+    var weather = liveWeather(live.weather, now, solar);
+    var household = liveHousehold(live.household, now, nowMin, options.today || local.date);
+    var frost = weather.advice.filter(function (a) { return a.kind === "frost"; })[0];
+    var rain = weather.advice.filter(function (a) { return a.kind === "umbrella" || a.kind === "raincoat"; })[0];
+    var c = weather.current;
+
+    var headlineValue;
+    if (!c) headlineValue = { kind: "weather-unavailable", params: {} };
+    else if (weather.provenance.status === "stale") headlineValue = { kind: "weather-stale", params: {} };
+    else if (frost) headlineValue = { kind: "frost", params: { minC: frost.params.minC } };
+    else if (rain || c.condition === "rain" || c.condition === "heavy-rain") headlineValue = { kind: "rain", params: { dryFrom: null } };
+    else headlineValue = { kind: "calm", params: { condition: c.condition, maxC: c.maxC } };
+
+    var rise = solar.provenance.status === "unavailable" ? null : toMin(solar.sunrise);
+    var phase = rise === null ? (nowMin < 7 * 60 ? "night" : nowMin < 9 * 60 ? "dawn" : "day")
+      : nowMin < rise - 40 ? "night" : nowMin < rise + 50 ? "dawn" : "day";
+    var cond = c ? c.condition : null;
+    var sky = cond === "rain" || cond === "heavy-rain" ? "rain"
+      : cond === "clear" && c.temperatureC <= 0 ? "frost" : cond === "clear" ? "clear" : "cloudy";
+
+    // Only advice from actual data reaches the morning cards. Simulated
+    // mobility keeps its own scene and label.
+    var rank = { alert: 0, caution: 1, info: 2, good: 3 };
+    var morningAdvice = weather.advice.concat(household.advice)
+      .map(function (a, i) { return { advice: a, i: i }; })
+      .sort(function (a, b) { return rank[a.advice.tone] - rank[b.advice.tone] || a.i - b.i; })
+      .map(function (x) { return Object.assign({}, x.advice, { pinned: x.advice.tone === "alert" }); });
+
+    var briefing = Object.assign({}, demo, {
+      generatedAt: asOf,
+      context: Object.assign({}, demo.context, {
+        scenarioId: "today",
+        mode: "live",
+        date: local.date,
+        localTime: local.time,
+        now: asOf,
+        dayType: [0, 6].indexOf(new Date(local.date + "T12:00:00Z").getUTCDay()) >= 0 ? "weekend" : "workday",
+        workLocation: null,
+      }),
+      morning: { headline: headlineValue, atmosphere: { phase: phase, sky: sky, key: phase + "-" + sky }, advice: morningAdvice },
+      weather: weather,
+      household: household,
+    });
+    briefing.scenes = ["morning", "weather", "mobility", "household", "news"].filter(function (id) {
+      return briefing[id] !== null && briefing[id] !== undefined;
+    });
+    return briefing;
+  }
+
+  H.briefing = { build: build, buildLive: buildLive, toMin: toMin, fromMin: fromMin, SCHEMA: SCHEMA, VERSION: VERSION };
 })((window.Habiwise = window.Habiwise || {}));
