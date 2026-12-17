@@ -322,7 +322,7 @@
     switch (e.kind) {
       case "reported": return {
         title: cap(e.kinds.map(function (k) { return (SITUATION[k] || [k])[0]; }).join(", ")) + " gemeld op je route",
-        detail: "In jouw rijrichting" + (e.queueM ? " · file van circa " + (e.queueM >= 1000 ? String(Math.round(e.queueM / 100) / 10).replace(".", ",") + " km" : e.queueM + " m") : "") + (e.delayed ? " · mogelijke oorzaak, niet bewezen" : " · nu geen merkbare vertraging"),
+        detail: e.queueM ? "File van circa " + (e.queueM >= 1000 ? String(Math.round(e.queueM / 100) / 10).replace(".", ",") + " km" : e.queueM + " m") : e.delayed ? "Gemeld door de wegbeheerder" : "Nu geen merkbare vertraging",
       };
       case "incident": return { title: "Ongeval op de " + e.road, detail: delay + e.location };
       case "roadworks": return { title: "Werk aan de weg op de " + e.road, detail: delay + e.location };

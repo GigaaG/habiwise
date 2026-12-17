@@ -16,6 +16,7 @@
   [report](docs/integrations/here-routing.md) record the maintainer's live
   smoke test. No scheduler, database, new dependency, EV routing or Morning
   Studio change. [Commute guide](docs/commute.md)
+- Polish Morning Studio (Task 028G): incident cards are shorter (*Ongeval gemeld op je route*, the uncertainty stays in the explanation), suspected causes use a traffic icon and are omitted when not actionable, *Snelste* only labels a route when no displayed alternative is faster, *Normaal 48 min* replaces the longer comparison, and the price chart drops appliance highlighting for a *morgen* day divider.
 - Refine Morning Studio (Task 028F): the traffic screen shows journey time,
   arrival and the difference with typical first, with compact alternatives (road
   shields); later departures moved into the advice explanation; stale commute

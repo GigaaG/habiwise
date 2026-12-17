@@ -276,9 +276,9 @@ button:focus { outline: none; }
 .mob-big .v { font: 600 120px / 1 var(--font-system); letter-spacing: -4px; }
 .mob-big .u { font: var(--title-3); color: var(--label-secondary); }
 .mob-arrive { font: 500 34px / 40px var(--font-system); margin: 8px 0 14px; color: var(--label-secondary); white-space: nowrap; }
-.mob-compare { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 10px; font: var(--caption-1); color: var(--label-secondary); }
+.mob-compare { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-bottom: 10px; font: 500 28px / 34px var(--font-system); color: var(--label-secondary); }
 .mob-arrive b { color: var(--label-primary); font-weight: 600; }
-.delta { display: inline-flex; align-items: center; padding: 6px 16px; border-radius: var(--radius-control); font: var(--caption-1); font-weight: 700; white-space: nowrap; background: color-mix(in srgb, var(--tone) 22%, transparent); color: var(--tone); }
+.delta { display: inline-flex; align-items: center; padding: 6px 18px; border-radius: var(--radius-control); font: 700 32px / 38px var(--font-system); white-space: nowrap; background: color-mix(in srgb, var(--tone) 22%, transparent); color: var(--tone); }
 .delta.tone-info { --tone: var(--color-cyan); }
 .is-stale .mob-big, .is-stale .mob-arrive, .is-stale .route-row, .is-stale .route-map { opacity: 0.55; }
 .routes { display: flex; flex-direction: column; gap: 12px; min-height: 0; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--content-stroke); }
@@ -336,9 +336,8 @@ button:focus { outline: none; }
 .bars .bar { position: absolute; bottom: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; }
 .bars .bar i { display: block; margin: 0 2px; border-radius: 4px 4px 1px 1px; background: rgba(255, 255, 255, 0.34); }
 .bars .bar.past i { background: rgba(255, 255, 255, 0.12); }
-.bars .bar.window-dish i { background: var(--color-green); }
-.bars .bar.window-washer i { background: var(--color-cyan); }
 .bars .bar.now i { background: #fff; }
+.bars .midnight em { position: absolute; top: -2px; left: 10px; font: 600 22px / 26px var(--font-system); font-style: normal; color: var(--label-secondary); }
 .bars .midnight { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed rgba(255, 255, 255, 0.22); pointer-events: none; }
 .now-marker { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: #fff; border-radius: 2px; opacity: 0.9; pointer-events: none; }
 .now-marker .now-label { position: absolute; top: -6px; left: 50%; transform: translate(-50%, -100%); font: var(--caption-2); background: #fff; color: #111; padding: 2px 12px; border-radius: 999px; font-weight: 700; }

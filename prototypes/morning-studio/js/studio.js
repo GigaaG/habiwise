@@ -340,7 +340,7 @@
   // advice detail panel.
   function routeLegend(m) {
     var j = m.journey;
-    var mine = '<div class="route-row usual"><span class="rname">' + (m.live ? (m.yourRoute ? "Jouw route" : "Snelste") : "Gebruikelijk") + "</span>" + shields(j.roads) +
+    var mine = '<div class="route-row usual"><span class="rname">' + (m.live ? (m.alternatives.some(function (a) { return a.minutes < j.minutes; }) ? (m.yourRoute ? "Jouw route" : "Route") : "Snelste") : "Gebruikelijk") + "</span>" + shields(j.roads) +
       '<span class="rtime"><b>' + j.minutes + " min</b></span></div>";
     var alts = m.alternatives.slice(0, 2).map(function (a) {
       var note = arrivalNote(a.sooner);
@@ -377,7 +377,7 @@
 
   function mobilityEvents(m) {
     var stale = m.live && m.provenance.status === "stale";
-    var cards = m.events.map(function (e, i) { return eventCard(e, i, stale ? m.journey.departAt : null); });
+    var cards = m.events.map(function (e, i) { return e.kind === "suspected" && !e.delayMinutes ? "" : eventCard(e, i, stale ? m.journey.departAt : null); }).filter(Boolean);
     if (m.road) {
       var r = m.road;
       cards.unshift('<div class="card event tone-' + (r.slipperyRisk === "high" ? "alert" : "caution") + '"><span class="ei">' + icon("road") + '</span><span class="copy"><h4>Wegdek ' +
@@ -406,7 +406,7 @@
     var gap = j.delayMinutes === null ? "Geen gebruikelijke reistijd bekend"
       : j.delayMinutes >= 3 ? "+" + j.delayMinutes + " min"
       : j.delayMinutes <= -3 ? "−" + (-j.delayMinutes) + " min" : "Gelijk";
-    var versus = j.delayMinutes === null ? "" : " t.o.v. gebruikelijk " + j.normalMinutes + " min";
+    var versus = j.delayMinutes === null ? "" : "Normaal " + j.normalMinutes + " min";
     var arrival = stale ? "Toen aankomst" : "Aankomst";
     var demoNote = m.live ? "" : '<span class="map-note">' + icon("info") + "Fictieve route</span>";
     return '<div class="card map-card' + (stale ? " is-stale" : "") + '">' + H.map.render(m) +
@@ -456,19 +456,12 @@
         esc(nl.unavailableReason[h.provenance.reason] || "Er zijn geen actuele stroomprijzen.") + "</span></div></div>";
     }
     var c = h.chart;
-    var dish = h.advice.filter(function (a) { return a.id === "dishwasher"; })[0];
-    var washer = h.advice.filter(function (a) { return a.id === "washer"; })[0];
     var lo = c.minPrice;
     var hi = c.maxPrice;
     function pos(ms) { return ((ms - c.startMs) / (c.endMs - c.startMs)) * 100; }
-    function inWindow(a, x) {
-      return !!(a && a.chartWindow && x.endMs > a.chartWindow.startMs && x.startMs < a.chartWindow.endMs);
-    }
     var bars = c.slots.map(function (x) {
       var cls = ["bar"];
       if (x.startMs <= c.nowMs && c.nowMs < x.endMs) cls.push("now");
-      if (inWindow(dish, x)) cls.push("window-dish");
-      else if (inWindow(washer, x)) cls.push("window-washer");
       var left = Math.max(0, pos(x.startMs));
       var right = Math.min(100, pos(x.endMs));
       var height = 18 + ((x.price - lo) / (hi - lo || 1)) * 82;
@@ -481,16 +474,14 @@
     for (var t = Math.ceil(c.startMs / 3600000) * 3600000; t < c.endMs; t += 3600000) {
       var parts = H.briefing.zoneParts(t, c.zone);
       if (parts.m !== 0) continue;
-      if (parts.h === 0) dividers += '<span class="midnight" style="left:' + pos(t) + '%"></span>';
+      if (parts.h === 0) dividers += '<span class="midnight" style="left:' + pos(t) + '%"><em>morgen</em></span>';
       if (parts.h % 3 === 0 && pos(t) > 3) axis += '<span style="left:' + pos(t) + '%">' + String(parts.h).padStart(2, "0") + "</span>";
     }
     var range = lo === null ? "" : " · " + esc(nl.money(lo)) + " tot " + esc(nl.money(hi)) + " per kWh";
-    var legend = (dish ? '<span class="swatch" style="--sw:var(--color-green)">Vaatwasser</span>' : "") +
-      (washer && washer.kind === "washer-today" ? '<span class="swatch" style="--sw:var(--color-cyan)">Wasmachine</span>' : "");
     var gap = c.knownUntilMs !== null && c.knownUntilMs < c.endMs;
     return '<div class="h-actions" style="--n:' + h.advice.length + '">' + h.advice.map(actionCard).join("") + "</div>" +
       '<div class="card chart"><header><h3>Stroomprijs komende 24 uur' + range + "</h3>" +
-      '<div class="chart-legend">' + legend + provChip(h.provenance) + "</div></header>" +
+      '<div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
       '<div class="bars">' + dividers + bars + marker + '</div><div class="axis">' + axis + "</div>" +
       (gap ? '<div class="tariff-status"><span class="estimated">' + icon("clock") + esc(gapNote(h, c)) + "</span></div>" : "") + "</div>";
   }

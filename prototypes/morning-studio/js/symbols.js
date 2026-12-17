@@ -38,7 +38,7 @@
     reported: { sf: "exclamationmark.triangle.fill", svg: '<path d="M16 4 29 27H3z"/><path d="M16 12v7M16 23v.5"/>' },
     roadworks: { sf: "cone.fill", svg: '<path d="M13 5h6l6 20H7z"/><path d="M10.5 13h11M9 19h14M4 27h24"/>' },
     congestion: { sf: "car.2.fill", svg: '<path d="M3 17l2-5a2.5 2.5 0 0 1 2.3-1.5h6.4a2.5 2.5 0 0 1 2.3 1.5l2 5v4H3z"/><path d="M14 20l2-5a2.5 2.5 0 0 1 2.3-1.5h6.4a2.5 2.5 0 0 1 2.3 1.5l2 5v4H14z"/>' },
-    suspected: { sf: "questionmark.circle", svg: '<circle cx="16" cy="16" r="12" stroke-dasharray="3 3"/><path d="M12.5 12.5a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1.3-1.5 2.3v1M16 23v.5"/>' },
+    suspected: { sf: "car.2.fill", svg: null, alias: "congestion" },
     road: { sf: "road.lanes", svg: '<path d="M11 4 6 28M21 4l5 24M16 5v3M16 12v3M16 19v3M16 26v2"/>' },
     "home-office": { sf: "house.fill", svg: '<path d="M4 15 16 5l12 10"/><path d="M7 13v14h18V13"/><path d="M13 27v-7h6v7"/>' },
     clock: { sf: "clock.fill", svg: '<circle cx="16" cy="16" r="12"/><path d="M16 9v7l5 3"/>' },
