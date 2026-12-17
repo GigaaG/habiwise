@@ -96,8 +96,8 @@
   // ---- cards ---------------------------------------------------------------
   // Certainty is not shown as a badge: the copy says "naar verwachting" or
   // "mogelijk" where it matters, and the "Waarom" sheet gives the details.
-  function adviceCard(a, extraClass, attrs) {
-    var copy = nl.advice(a);
+  function adviceCard(a, extraClass, attrs, morning) {
+    var copy = morning ? nl.morningAdvice(a) : nl.advice(a);
     return '<button type="button" tabindex="-1" class="card advice tone-' + esc(a.tone) + " " + (extraClass || "") +
       '" data-focus data-focus-id="advice-' + esc(a.id) + '" data-action="why:' + esc(a.id) + '"' + (attrs || "") + ">" +
       '<span class="badge-icon">' + icon(a.symbol) + "</span>" +
@@ -119,16 +119,19 @@
   }
 
   // ---- rotation of advice cards and news stories ---------------------------
-  // Three advice slots. Pinned (urgent or time-critical) advice keeps its slot;
-  // the other slots take turns showing the remaining advice, one slot at a time.
+  // Up to three advice cards. Pinned (urgent) advice stays at the top; the
+  // remaining places form a queue like a notification stack: every turn the
+  // oldest card leaves at the top, the others move up one place and the next
+  // advice enters at the bottom.
   var SLOTS = 3;
+  var SHIFT_MS = 700;
 
   function initRotation() {
     var all = state.briefing.morning.advice;
     var pinned = all.filter(function (a) { return a.pinned; }).slice(0, SLOTS);
     var pool = all.filter(function (a) { return pinned.indexOf(a) < 0; });
     var free = SLOTS - pinned.length;
-    state.cards = { pinned: pinned, pool: pool, shown: pool.slice(0, free), next: free, turn: 0, at: Date.now() };
+    state.cards = { pinned: pinned, pool: pool, shown: pool.slice(0, free), next: free, at: Date.now() };
     var stories = [];
     var sections = state.briefing.news ? state.briefing.news.sections : [];
     for (var i = 0; i < 3; i++) {
@@ -147,25 +150,74 @@
     if (rotationHeld()) { state.cards.at = now; state.lead.at = now; return; }
     var c = state.cards;
     if (scene === "morning" && c.shown.length && c.pool.length > c.shown.length && now - c.at >= CARD_MS) {
-      // Replace the slot that has been visible longest with the next unseen advice.
-      var slot = c.turn % c.shown.length;
+      // The shown cards are always consecutive pool entries, so the next one
+      // in the pool is never already on screen.
       var candidate = c.pool[c.next % c.pool.length];
-      while (c.shown.indexOf(candidate) >= 0) { c.next++; candidate = c.pool[c.next % c.pool.length]; }
-      c.shown[slot] = candidate;
       c.next++;
-      c.turn++;
+      c.shown.shift();
+      c.shown.push(candidate);
       c.at = now;
-      var el = document.querySelector('[data-slot="' + slot + '"]');
-      if (el) el.outerHTML = adviceCard(candidate, "is-entering", ' data-slot="' + slot + '"');
+      advanceQueue(candidate);
       renderPager();
     }
     var l = state.lead;
     if (scene === "news" && l.stories.length > 1 && now - l.at >= CARD_MS + 1000) {
       l.index = (l.index + 1) % l.stories.length;
       l.at = now;
-      var news = document.querySelector(".scene-news");
-      if (news) news.innerHTML = renderNews(state.briefing);
+      advanceNews();
     }
+  }
+
+  // Runs a shift animation, then settles the final layout without a second
+  // transition (cards have a focus transition of their own).
+  function settle(el, cls, done) {
+    setTimeout(function () {
+      el.classList.add("is-settling");
+      el.classList.remove(cls);
+      done();
+      void el.offsetHeight;
+      el.classList.remove("is-settling");
+    }, SHIFT_MS);
+  }
+
+  function advanceQueue(candidate) {
+    var q = document.querySelector(".scene-morning .m-queue");
+    if (!q) return;
+    var html = adviceCard(candidate, "", "", true);
+    var first = q.firstElementChild;
+    if (reducedMotion() || !first) {
+      if (first) first.remove();
+      q.insertAdjacentHTML("beforeend", html);
+      return;
+    }
+    q.style.setProperty("--step", first.offsetHeight + parseFloat(getComputedStyle(q).rowGap || "0") + "px");
+    q.style.height = q.offsetHeight + "px";
+    q.insertAdjacentHTML("beforeend", html);
+    void q.offsetHeight;
+    q.classList.add("is-shifting");
+    settle(q, "is-shifting", function () {
+      first.remove();
+      q.style.height = "";
+      // Focus that arrived during the move must not stay on the card that left.
+      if (state.focus === first) setFocus(q.firstElementChild);
+    });
+  }
+
+  // The story list moves up as the lead story slides out to the left; the
+  // top story of the list becomes the new lead.
+  function advanceNews() {
+    var scene = document.querySelector(".scene-news");
+    if (!scene) return;
+    var grid = scene.querySelector(".news-grid");
+    var first = grid && grid.querySelector(".news-list .story");
+    if (reducedMotion() || !first) { scene.innerHTML = renderNews(state.briefing); return; }
+    grid.style.setProperty("--step", first.offsetHeight + parseFloat(getComputedStyle(first.parentNode).rowGap || "0") + "px");
+    grid.classList.add("is-advancing");
+    settle(grid, "is-advancing", function () {
+      var focusId = state.focus && scene.contains(state.focus) && state.focus.dataset.focusId;
+      scene.innerHTML = renderNews(state.briefing, true);
+      if (focusId) setFocus(scene.querySelector('[data-focus-id="' + focusId + '"]') || scene.querySelector('[data-focus-id="news-lead"]'));
+    });
   }
 
   function renderPager() {
@@ -181,8 +233,8 @@
   // ---- scenes --------------------------------------------------------------
   function renderMorning(b) {
     var c = state.cards;
-    var cards = c.pinned.map(function (a) { return adviceCard(a, "is-pinned"); }).join("") +
-      c.shown.map(function (a, i) { return adviceCard(a, "", ' data-slot="' + i + '"'); }).join("");
+    var cards = c.pinned.map(function (a) { return adviceCard(a, "is-pinned", "", true); }).join("") +
+      '<div class="m-queue">' + c.shown.map(function (a) { return adviceCard(a, "", "", true); }).join("") + "</div>";
     return '<div class="m-left">' +
       '<div class="m-date" data-clock="date"></div>' +
       '<div class="m-clock" data-clock="time"></div>' +
@@ -344,7 +396,6 @@
     var washer = h.advice.filter(function (a) { return a.id === "washer"; })[0];
     var lo = Math.min.apply(null, prices);
     var hi = Math.max.apply(null, prices);
-    var dinner = dish ? H.briefing.toMin(dish.params.readyBefore) : null;
     function inWindow(a, x) {
       if (!a || !a.params.startAt || a.kind === "washer-postpone") return false;
       var s = H.briefing.toMin(a.params.startAt);
@@ -352,21 +403,31 @@
       if (e <= s) e += 24 * 60;
       return x.endMin > s && x.startMin < e;
     }
+    // One time axis for bars, labels and the "nu" marker: every element is
+    // placed by its local start and end minute on the same 0-24 h domain, so
+    // missing intervals stay visible as gaps and labels cannot drift.
+    var d0 = Math.min(0, slots[0].startMin);
+    var d1 = Math.max(24 * 60, slots[slots.length - 1].endMin);
+    function pos(min) { return ((min - d0) / (d1 - d0)) * 100; }
+    var current = slots.filter(function (x) { return x.startMin <= h.nowMin && h.nowMin < x.endMin; })[0] || null;
     var bars = slots.map(function (x) {
       var cls = ["bar"];
-      var current = x.startMin <= h.nowMin && h.nowMin < x.endMin;
       if (x.endMin <= h.nowMin) cls.push("past");
-      if (current) cls.push("now");
+      if (x === current) cls.push("now");
       if (inWindow(dish, x)) cls.push("window-dish");
       else if (inWindow(washer, x)) cls.push("window-washer");
-      if (x.startMin === dinner) cls.push("dinner");
       var height = 18 + ((x.price - lo) / (hi - lo || 1)) * 82;
-      return '<div class="' + cls.join(" ") + '">' + (current ? '<span class="now-label">nu</span>' : "") +
-        (x.startMin === dinner ? '<span class="dinner-label">eten</span>' : "") + '<i style="height:' + height + '%"></i></div>';
+      return '<div class="' + cls.join(" ") + '" data-start="' + x.startMin + '" style="left:' + pos(x.startMin) + "%;width:" + (pos(x.endMin) - pos(x.startMin)) + '%">' +
+        '<i style="height:' + height + '%"></i></div>';
     }).join("");
-    var axis = slots.map(function (x) {
-      return "<span>" + (x.startMin % 180 === 0 ? String(x.startMin / 60).padStart(2, "0") : "") + "</span>";
-    }).join("");
+    var marker = current
+      ? '<span class="now-marker" data-start="' + current.startMin + '" style="left:' + pos((current.startMin + current.endMin) / 2) + '%"><span class="now-label">nu</span></span>'
+      : "";
+    var axis = "";
+    for (var m = Math.ceil(d0 / 180) * 180; m <= d1; m += 180) {
+      if (m >= 24 * 60) continue;
+      axis += '<span style="left:' + pos(m) + '%">' + String(m / 60).padStart(2, "0") + "</span>";
+    }
     var tomorrowStatus = h.tariffs.tomorrow.status;
     var tomorrowPublished = tomorrowStatus === "published";
     var legend = '<span class="swatch" style="--sw:var(--color-green)">Vaatwasser</span>' +
@@ -374,7 +435,7 @@
     return '<div class="h-actions" style="--n:' + h.advice.length + '">' + h.advice.map(actionCard).join("") + "</div>" +
       '<div class="card chart"><header><h3>Stroomprijs vandaag · ' + esc(nl.money(lo)) + " tot " + esc(nl.money(hi)) + " per kWh</h3>" +
       '<div class="chart-legend">' + legend + provChip(h.provenance) + "</div></header>" +
-      '<div class="bars">' + bars + '</div><div class="axis">' + axis + "</div>" +
+      '<div class="bars">' + bars + marker + '</div><div class="axis">' + axis + "</div>" +
       '<div class="tariff-status"><span class="known">' + icon("check") + "Vandaag gepubliceerd</span>" +
       '<span class="estimated">' + icon(tomorrowPublished ? "check" : "clock") +
       (TOMORROW[tomorrowStatus] ? esc(TOMORROW[tomorrowStatus]) : "Morgen nog niet bekend, verwacht rond " + esc(h.tariffs.tomorrow.publishedAround) + ". Adviezen voor morgen zijn verwachtingen.") +
@@ -388,7 +449,7 @@
     return esc(SECTION[s.section.id]) + " · " + esc(ago(s.item.minutesAgo));
   }
 
-  function renderNews(b) {
+  function renderNews(b, arriving) {
     var l = state.lead;
     var lead = l.stories[l.index];
     var next = [];
@@ -397,12 +458,12 @@
     return '<div class="news-head"><div class="eyebrow">' + icon("newspaper") + "Nieuws van vanochtend</div>" +
       '<span class="fiction-banner">' + icon("info") + "Fictieve voorbeelden, geen echt nieuws</span></div>" +
       '<div class="news-grid">' +
-      '<button type="button" tabindex="-1" class="card lead is-entering" data-focus data-focus-id="news-lead" data-action="news:' + esc(lead.item.id) + '">' +
+      '<button type="button" tabindex="-1" class="card lead' + (arriving ? " is-arriving" : "") + '" data-focus data-focus-id="news-lead" data-action="news:' + esc(lead.item.id) + '">' +
       H.artwork.news(lead.item.art) + '<span class="art-label">Illustratie</span>' +
       '<span class="lead-text"><span class="kicker">' + esc(lead.item.category) + "</span><h3>" + esc(lead.item.title) + "</h3>" +
       "<p>" + esc(lead.item.summary) + '</p><span class="source">Fictief · ' + esc(SECTION[lead.section.id]) + ", " + esc(FUTURE_SOURCE[lead.section.id]) +
       " · " + esc(ago(lead.item.minutesAgo)) + '</span></span><span class="pager lead-dots"><span class="dots">' + dots + "</span></span></button>" +
-      '<div class="news-list"><h3>Daarna</h3>' + next.map(function (s) {
+      '<div class="news-list' + (arriving ? " is-arriving" : "") + '"><h3>Daarna</h3>' + next.map(function (s) {
         return '<button type="button" tabindex="-1" class="card story" data-focus data-focus-id="news-' + esc(s.item.id) + '" data-action="news:' + esc(s.item.id) + '">' +
           '<span class="meta">' + storyMeta(s) + "</span><h4>" + esc(s.item.title) + "</h4></button>";
       }).join("") + "</div></div>";
@@ -792,16 +853,22 @@
         return '<i class="' + (i < Math.round(au.volume / 10) ? "on" : "") + '" style="height:' + (30 + i * 7) + '%"></i>';
       }).join("");
       var r = au.ramp;
-      var ramp = '<svg viewBox="0 0 220 70" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 64 H214" stroke-opacity=".25"/>' +
-        '<path d="M6 ' + (64 - r.fromVolume * 1.4) + " C 80 " + (64 - r.fromVolume * 1.4) + ", 120 " + (64 - r.toVolume * 1.4) + ", 214 " + (64 - r.toVolume * 1.4) + '" stroke="' + (r.enabled ? "#30d158" : "rgba(255,255,255,.35)") + '"/></svg>';
+      // The switch sits with the volume controls; only the chart and its
+      // details depend on it.
+      var rampChart = r.enabled
+        ? '<div class="ramp"><svg viewBox="0 0 1000 70" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 64 H994" stroke-opacity=".25"/>' +
+          '<path d="M6 ' + (64 - r.fromVolume * 0.6) + " C 360 " + (64 - r.fromVolume * 0.6) + ", 640 " + (64 - r.toVolume * 0.6) + ", 994 " + (64 - r.toVolume * 0.6) + '" stroke="#30d158"/></svg>' +
+          '<span class="secondary">' + r.fromVolume + "% naar " + r.toVolume + "% in " + r.minutes + " min</span></div>"
+        : "";
       return '<div class="sheet audio-sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon("music") + "Ochtendmuziek</div>" +
         '<h2>Rustig wakker worden</h2><div class="playlists">' + lists + "</div>" +
         '<div class="transport"><button type="button" tabindex="-1" class="ctl-big" data-focus data-focus-id="au-play" data-action="audio-play" data-autofocus aria-label="' + (au.playing ? "Pauzeer" : "Speel af") + '">' + icon(au.playing ? "pause" : "play") + "</button>" +
         '<div class="volume"><button type="button" tabindex="-1" class="pill" data-focus data-focus-id="au-down" data-action="audio-vol:-10" aria-label="Zachter">' + icon("volume-down") + "</button>" +
         '<span class="level">' + level + '</span><button type="button" tabindex="-1" class="pill" data-focus data-focus-id="au-up" data-action="audio-vol:10" aria-label="Harder">' + icon("volume-up") + "</button>" +
-        '<span class="secondary">' + au.volume + "%</span></div></div>" +
-        '<div class="ramp"><button type="button" tabindex="-1" class="pill" data-focus data-focus-id="au-ramp" data-action="audio-ramp"><span class="toggle' + (r.enabled ? " on" : "") + '"></span>Volume langzaam opbouwen</button>' +
-        ramp + '<span class="secondary">' + r.fromVolume + "% naar " + r.toVolume + "% in " + r.minutes + " min</span></div>" +
+        '<span class="secondary">' + au.volume + "%</span></div>" +
+        '<button type="button" tabindex="-1" class="pill ramp-switch" role="switch" aria-checked="' + r.enabled + '" data-focus data-focus-id="au-ramp" data-action="audio-ramp">' +
+        '<span class="toggle' + (r.enabled ? " on" : "") + '"></span>Langzaam opbouwen</button></div>' +
+        rampChart +
         '<p class="concept-note">' + icon("info") + "Concept: er wordt geen muziek afgespeeld en er wordt geen apparaat bediend.</p>" +
         '<div class="actions">' + closeButton("Klaar") + "</div></div>";
     }

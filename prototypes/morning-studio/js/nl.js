@@ -83,6 +83,24 @@
   var EXTRA = { gloves: "handschoenen", hat: "muts", scarf: "sjaal", waterproof: "iets waterdichts" };
 
   // Returns { title, detail, why } for one advice object.
+  // The morning cards give the practical moment to act; savings stay on the
+  // household scene and in the "Waarom" explanation.
+  var MORNING_DETAIL = {
+    "dishwasher-delay": function (p) { return "Dan klaar om " + p.finishAt + (p.beforeDinner ? ", ruim voor het eten." : "."); },
+    "dishwasher-anytime": function (p) {
+      return p.beforeDinner === false ? "Start je om " + p.startAt + ", dan is hij om " + p.finishAt + " klaar." : "Klaar vóór " + p.readyBefore + ".";
+    },
+    "washer-postpone": function (p, a) {
+      return a.certainty === "known" && p.tomorrowStartAt ? "Morgen om " + p.tomorrowStartAt + " starten." : "Morgen starten is naar verwachting voordeliger.";
+    },
+  };
+
+  function morningAdvice(a) {
+    var copy = advice(a);
+    var detail = MORNING_DETAIL[a.kind];
+    return detail ? Object.assign({}, copy, { detail: detail(a.params, a) }) : copy;
+  }
+
   function advice(a) {
     var p = a.params;
     switch (a.kind) {
@@ -286,6 +304,7 @@
     greeting: greeting,
     headline: headline,
     advice: advice,
+    morningAdvice: morningAdvice,
     condition: function (c) { return c ? CONDITION[c] || c : "Onbekend"; },
     development: function (d) { return DEVELOPMENT[d] || d; },
     certainty: CERTAINTY,
