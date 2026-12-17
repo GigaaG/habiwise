@@ -517,23 +517,35 @@
       : '<span class="source-name">' + esc(src.name) + "</span>";
   }
 
+  // When the feeds were last read: the newest retrieval of a usable source, local time.
+  function newsUpdated(n) {
+    var latest = 0;
+    (n.sources || []).forEach(function (src) {
+      if (src.provenance !== "unavailable" && src.retrievedAt) latest = Math.max(latest, Date.parse(src.retrievedAt));
+    });
+    if (!latest) return "";
+    var parts = H.briefing.zoneParts(latest, { timeZone: TZ });
+    return String(parts.h).padStart(2, "0") + ":" + String(parts.m).padStart(2, "0");
+  }
+
   function newsHead(n) {
     var note = n.missing && n.missing.length ? '<span class="news-note">' + icon("info") + esc(nl.list(n.missing)) + " niet beschikbaar</span>" : "";
-    return '<div class="news-head"><div class="eyebrow">' + icon("newspaper") + "Nieuws van vanochtend</div>" +
-      '<div class="news-status">' + note + provChip(n.provenance) + "</div></div>";
+    var updated = newsUpdated(n);
+    return '<div class="news-head"><div class="eyebrow">' + icon("newspaper") + "Laatste nieuws</div>" +
+      '<div class="news-status">' + note + (updated ? '<span class="news-updated">Bijgewerkt ' + esc(updated) + "</span>" : "") + provChip(n.provenance) + "</div></div>";
   }
 
   function liveStoryMeta(story) {
+    // Publication age only; feed freshness is shown once, in the header.
     var time = agoText(story.item.minutesAgo);
-    var stale = story.item.provenance === "stale" ? " · verouderd" : "";
-    return esc(story.item.source.name) + " · " + esc(SCOPE[story.item.scope] || story.item.scope) + (time ? " · " + esc(time) : "") + stale;
+    return esc(story.item.source.name) + (time ? " · " + esc(time) : "");
   }
 
   function renderLiveNews(b, arriving) {
     var n = b.news;
     if (!n.stories.length) {
       return newsHead(n) + '<div class="card news-empty"><h3>Geen nieuws beschikbaar</h3><p>' +
-        esc(nl.newsReason[n.provenance.reason] || "Er zijn geen recente berichten.").replace(/--[a-z-]+/g, '<span class="nowrap">$&</span>') + "</p>" + provChip(n.provenance) + "</div>";
+        esc(nl.newsReason[n.provenance.reason] || nl.newsReason.default) + "</p>" + provChip(n.provenance) + "</div>";
     }
     var l = state.lead;
     var lead = l.stories[l.index].item;
@@ -547,7 +559,7 @@
       '<span class="lead-text"><span class="kicker">' + esc(SCOPE[lead.scope] || lead.scope) + "</span><h3" + (lead.title.length > 80 ? ' class="is-long"' : "") + ">" + esc(lead.title) + "</h3>" +
       (lead.introduction ? "<p>" + esc(lead.introduction) + "</p>" : "") +
       '<span class="source">' + sourceMark(lead.source) + (time ? "<span>" + esc(time) + "</span>" : "") +
-      (lead.provenance === "stale" ? "<span>verouderd</span>" : "") + "</span></span>" +
+"</span></span>" +
       '<span class="pager lead-dots"><span class="dots">' + dots + "</span></span></button>" +
       '<div class="news-list' + (arriving ? " is-arriving" : "") + '"><h3>Daarna</h3>' + next.map(function (s) {
         return '<button type="button" tabindex="-1" class="card story" data-focus data-focus-id="news-' + esc(s.item.id) + '" data-action="news:' + esc(s.item.id) + '">' +
@@ -562,7 +574,7 @@
     var next = [];
     for (var i = 1; i <= Math.min(4, l.stories.length - 1); i++) next.push(l.stories[(l.index + i) % l.stories.length]);
     var dots = l.stories.map(function (_, i) { return "<i" + (i === l.index ? ' class="on"' : "") + "></i>"; }).join("");
-    return '<div class="news-head"><div class="eyebrow">' + icon("newspaper") + "Nieuws van vanochtend</div>" +
+    return '<div class="news-head"><div class="eyebrow">' + icon("newspaper") + "Laatste nieuws</div>" +
       '<span class="fiction-banner">' + icon("info") + "Fictieve voorbeelden, geen echt nieuws</span></div>" +
       '<div class="news-grid">' +
       '<button type="button" tabindex="-1" class="card lead' + (arriving ? " is-arriving" : "") + '" data-focus data-focus-id="news-lead" data-action="news:' + esc(lead.item.id) + '">' +

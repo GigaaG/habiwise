@@ -469,6 +469,7 @@ button:focus { outline: none; }
 
 /* ---- Real news (Task 029) -------------------------------------------------- */
 .news-status { display: flex; align-items: center; gap: 28px; }
+.news-updated { font: var(--caption-1); color: var(--label-tertiary); }
 .news-note { display: inline-flex; align-items: center; gap: 12px; font: var(--caption-1); color: var(--color-orange); }
 /* No editorial photograph is available, so the headline leads: a calm typographic card. */
 .lead-text-only { background: linear-gradient(160deg, rgba(40, 52, 92, 0.72), rgba(12, 16, 26, 0.7) 60%); }
@@ -479,12 +480,16 @@ button:focus { outline: none; }
 .lead-text-only .kicker { margin-bottom: 4px; }
 .lead .source { display: flex; align-items: center; gap: 22px; font: var(--caption-1); color: var(--label-secondary); }
 .lead .source > span + span::before { content: "·"; margin-right: 22px; color: var(--label-tertiary); }
-.source-logo { height: 40px; width: auto; max-width: 220px; object-fit: contain; display: block; }
-.source-name { font: var(--headline); letter-spacing: 0.5px; color: var(--label-primary); }
-.source-line .source-logo { height: 34px; }
+/* Attribution stays at the size of the surrounding metadata. */
+.source-logo { height: 30px; width: auto; max-width: 180px; object-fit: contain; display: block; }
+.source-name { font: var(--caption-1); font-weight: 600; color: var(--label-primary); }
+.source-line .source-logo { height: 30px; }
 .news-empty { display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 56px 64px; flex: 1; min-height: 0; }
 .news-empty h3 { margin: 0; font: var(--title-3); }
 .news-empty p { margin: 0; font: var(--subtitle); color: var(--label-secondary); max-width: 1100px; }
 .news-empty .prov { align-self: flex-start; }
 .sheet a.pill { text-decoration: none; color: inherit; }
 .lead-text-only h3.is-long { font: var(--title-2); letter-spacing: -0.5px; }
+.news-list { overflow: hidden; }
+.news-list .story { flex: none; }
+.news-list .story .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

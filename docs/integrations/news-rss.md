@@ -53,8 +53,11 @@ uv run --locked python -m habiwise.morning_studio household.local.toml --news ne
 Stored in `live.local.json`/`.js`: a stable article id (hash of source and the
 feed's `guid` or link), the original headline, the original link, the publication
 time when the feed gives a timezone-aware one, and optionally the introduction.
-Shown: headline, publisher (logo if configured, else name), scope and age, and the
-link to the original page. A time in the future is not trusted and shown as
+Shown: headline, publisher (a configured local logo at the size of the surrounding
+text, else the name), age of the article and the link to the original page. The
+header says when the feeds were last read (*Bijgewerkt HH:MM*) and carries the
+freshness label; an article is never called outdated because of its own
+publication date, only its feed can be stale. A time in the future is not trusted and shown as
 undated. Nothing is categorised, summarised, ranked by a model or invented.
 
 **Images are not stored or shown.** The feeds carry an image URL per article
@@ -99,27 +102,34 @@ no filtering is applied.
 
 ## Usage conditions
 
-- **NOS** (algemene voorwaarden, summarised on
-  [over.nos.nl](https://over.nos.nl/organisatie/algemene-voorwaarden-nos/)):
-  NOS content may be viewed and shared for personal, non-commercial use; linking
-  to NOS pages is allowed provided they are not adapted, republished or used
-  commercially; copying, editing or distributing content without permission and
-  using bots or AI to collect data automatically are not allowed *unless NOS
-  explicitly permits it*. [nos.nl/feeds](https://nos.nl/feeds) offers the feeds
-  but states no conditions for descriptions or images.
-- **NH Nieuws** ([RSS page](https://www.nhnieuws.nl/rss/)): the page lists the
-  feeds and states no conditions. The site sells image licences (*Beeldaankopen*).
+- **NOS.** The NOS terms of 2025, section 7
+  ([PDF](https://over.nos.nl/wp-content/uploads/2025/10/NOS-Algemene-Voorwaarden-2025.pdf))
+  explicitly allow personal, non-commercial use of the official RSS feeds with
+  unchanged headlines and clear attribution. The shorter summary on
+  [over.nos.nl](https://over.nos.nl/organisatie/algemene-voorwaarden-nos/) allows
+  personal, non-commercial viewing, sharing and linking, and forbids copying,
+  republishing and automated data collection by bots or AI without permission;
+  [nos.nl/feeds](https://nos.nl/feeds) lists the official feeds.
+- **NH Nieuws.** The [NH Media disclaimer](https://nhmedia.nl/disclaimer/)
+  explicitly makes an exception for headlines distributed through its official,
+  unchanged RSS feeds. NH Nieuws [offers regional feeds](https://www.nhnieuws.nl/rss/)
+  itself and sells image licences (*Beeldaankopen*).
 
-**Assumptions and open questions.** Reading a published RSS feed on demand,
-at a low rate, for a private household display, and showing the headline with a
-link and the publisher's name, is treated as within the intent of publishing the
-feed. Introductions, photographs and logos are **not** assumed to be covered, so
-introductions are off by default and images are not used. Open for the maintainer
-(and a question to the publishers if wanted): whether NOS explicitly permits
-automated retrieval of its feeds for this use; whether short introductions may be
-shown; whether logos may be used and under what conditions; and whether NH Nieuws
-images can be licensed. The studio ships no publisher logos. Noordhollands
-Dagblad (subscription) is deliberately not integrated.
+The two section 7 and disclaimer findings were supplied by the maintainer after
+reading the documents; they were not fetched in the cloud session (those hosts are
+not allowed there), so re-read them when the terms change.
+
+**What Habiwise therefore uses:** unchanged headlines, publication times, the
+publisher's name and links to the original articles, for a private household
+display. Nothing is scraped from article pages and no paywall is touched.
+
+**Still subject to permission, so optional and off by default:** short
+introductions (`introductions = true`), editorial photographs (not implemented,
+the studio renders offline) and publisher logos (only a local file you supply).
+The terms found cover headlines, not these. They are tracked in
+[issue #87](https://github.com/GigaaG/habiwise/issues/87). The studio ships no
+publisher logos. Noordhollands Dagblad (subscription) is deliberately not
+integrated.
 
 ## Smoke test on Windows
 

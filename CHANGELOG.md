@@ -14,8 +14,9 @@
   in priority order. The **Nieuws** scene keeps the lead-and-list carousel with a
   typography-led lead, optional local logo, status chip and a real link to the
   publisher's page; a configured news file never falls back to fictional news.
-  Introductions are opt-in and photographs are not used because reuse rights are
-  not established; the feeds' descriptions often hold the complete article and
+  Headlines, times, publisher names and links are used under the publishers'
+  RSS terms; introductions, photographs and logos stay optional pending
+  permission (issue #87) and photographs are not used; the feeds' descriptions often hold the complete article and
   are never stored in full. `scripts/news_discovery.py` gives a bounded look at
   feeds. Verified feed findings and usage conditions:
   [News feeds](docs/integrations/news-rss.md). No database, scheduler or new

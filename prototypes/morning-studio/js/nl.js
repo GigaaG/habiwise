@@ -354,11 +354,10 @@
   };
 
   var NEWS_REASON = {
-    "not-refreshed": "Nog geen nieuws opgehaald. Maak een momentopname met --news en --refresh-news.",
-    "sources-unavailable": "De nieuwsbronnen zijn niet bereikbaar of verouderd. Er worden geen voorbeeldberichten getoond. Probeer --refresh-news opnieuw.",
-    "no-recent-articles": "De bronnen bevatten geen recente berichten.",
-    expired: "Het opgeslagen nieuws is verlopen. Vernieuw het met --refresh-news.",
-    clock: "De klok staat vóór het tijdstip van het opgeslagen nieuws.",
+    default: "Het nieuws is nu niet beschikbaar. Er worden geen voorbeeldberichten getoond.",
+    "not-refreshed": "Er is nog geen nieuws opgehaald.",
+    "no-recent-articles": "Er zijn geen recente berichten.",
+    expired: "Het laatst opgehaalde nieuws is te oud om te tonen.",
   };
 
   var MOBILITY_REASON = {
