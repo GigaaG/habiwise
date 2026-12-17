@@ -6,6 +6,7 @@ import pytest
 from habiwise.weather_briefing import (
     advice,
     beaufort,
+    condition,
     demonstration_forecast,
     forecast_record,
     weather_block,
@@ -116,3 +117,24 @@ def test_records_and_blocks_keep_only_presentation_neutral_values() -> None:
         "provenance": "unavailable",
         "reason": "missing-home",
     }
+
+
+@pytest.mark.parametrize(
+    ("code", "rain", "expected"),
+    [
+        (None, None, None),
+        (1, 0.0, "clear"),
+        (2, 0.0, "partly-cloudy"),
+        (3, 0.0, "cloudy"),
+        (45, 0.0, "fog"),
+        (61, 1.0, "rain"),
+        (61, 4.0, "heavy-rain"),
+        (82, 1.0, "heavy-rain"),
+        (73, 0.5, "snow"),
+        (123, 0.0, None),
+    ],
+)
+def test_weather_codes_map_to_coarse_conditions(
+    code: int | None, rain: float | None, expected: str | None
+) -> None:
+    assert condition(code, rain) == expected

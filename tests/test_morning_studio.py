@@ -5,6 +5,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 import pytest
+from _energy_support import SELECTION, TODAY, quarters, state
 
 from habiwise.home import Coordinates
 from habiwise.morning_studio import main
@@ -17,6 +18,7 @@ from habiwise.weather import (
     WeatherValues,
     WeatherVariable,
 )
+from habiwise.zonneplan_cache import StateFile
 
 PREFIX = "window.HABIWISE_LIVE = "
 NOW = datetime(2026, 12, 15, 6, 30, tzinfo=UTC)
@@ -151,8 +153,9 @@ def _run(
     config = tmp_path / "household.local.toml"
     if not config.exists():
         config = _config(tmp_path, COORDINATES)
+    cache = ["--zonneplan-cache", str(tmp_path / "zonneplan.local.json")]
     return main(
-        [str(config), "--output-dir", str(tmp_path / "data"), *flags],
+        [str(config), "--output-dir", str(tmp_path / "data"), *cache, *flags],
         now=now,
         fetch=provider or _Provider(),
     )
@@ -354,3 +357,30 @@ def test_another_home_never_shows_the_previous_forecast(
     for path in (tmp_path / "data").iterdir():
         text = path.read_text(encoding="utf-8")
         assert "52.12" not in text and "51.5" not in text and "1234" not in text
+
+
+def test_cached_zonneplan_prices_feed_the_household_block_offline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _offline(monkeypatch)
+    cache = tmp_path / "zonneplan.local.json"
+    StateFile(cache).save(state(*quarters(TODAY), fetched_at=NOW))
+    before = cache.read_text(encoding="utf-8")
+    now = NOW + timedelta(days=1)
+    assert _run(tmp_path, now=now) == 0
+
+    stored = json.loads((tmp_path / "data" / "live.local.json").read_text("utf-8"))
+    household = stored["household"]
+    assert household["provenance"] == "real"
+    assert {item["id"] for item in household["advice"]} == {"dishwasher", "washer"}
+    assert SELECTION.address_group not in json.dumps(stored)
+    assert cache.read_text(encoding="utf-8") == before
+
+    cache.write_text("{broken", encoding="utf-8")
+    assert _run(tmp_path, now=now) == 0
+    stored = json.loads((tmp_path / "data" / "live.local.json").read_text("utf-8"))
+    assert stored["household"] == {
+        "provenance": "unavailable",
+        "reason": "cache-invalid",
+    }
+    assert cache.read_text(encoding="utf-8") == "{broken"
