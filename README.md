@@ -27,8 +27,10 @@ privacy-focused home intelligence.
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)
 - **Morning Studio prototype:** Explore a calm, TV-style Dutch morning briefing
-  in Edge with seven demonstration scenarios. It runs on simulated data; only
-  sunrise and sunset can come from your home, calculated offline.
+  in Edge with seven demonstration scenarios. The studio still shows simulated
+  data. A local snapshot for it and future clients now holds your home's sunrise
+  and sunset, plus an explicitly refreshed forecast with clothing, rain and frost
+  advice, each labelled real, stale, unavailable or simulated.
   [Morning Studio](docs/morning-studio.md)
 - **Capability Discovery:** Explore temperature, relative humidity and sensor
   availability with a fictional household simulator. No physical devices

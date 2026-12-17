@@ -23,7 +23,7 @@ repeating it.
 | Zonneplan energy integration: login with OTP, token refresh and rotation, selection, normalization, fair-use caching and the CLI ([guide](integrations/zonneplan.md)) | Offline tests with simulated responses modelled on public community fixtures. No live request, real credential or OTP challenge. A maintainer live smoke test is pending ([#77](https://github.com/GigaaG/habiwise/issues/77)) |
 | Optional credential file (`.local.env`): loading, KNMI compatibility, atomic private updates ([guide](configuration.md#local-credentials)) | Offline tests on Linux; Windows runs in CI. Permissions are not verified on Windows |
 | Group confirmation, credential protection at exception and output boundaries, one message limit | Offline tests only. Awaiting independent review |
-| [Morning Studio](morning-studio.md) prototype and its solar snapshot | Snapshot covered by offline tests. The prototype runs on simulated data and was checked by hand in Edge on Windows at 1920 × 1080; not on TV hardware, and the kiosk-mode command was not run |
+| [Morning Studio](morning-studio.md) prototype and its live-data snapshot | Snapshot, weather refresh and advice covered by offline tests with a fake provider; the live `--refresh` against Open-Meteo is not yet run by the maintainer. The prototype runs on simulated data and was checked by hand in Edge on Windows at 1920 × 1080; not on TV hardware, and the kiosk-mode command was not run |
 
 ## Not verified
 

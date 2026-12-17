@@ -29,6 +29,11 @@ a daylight saving transition remain distinct. The CLI writes fixed diagnostics
 to stderr and exits with status 2 for configuration errors or 1 for provider
 failures. An HTTP 400 can indicate that the location is outside model coverage.
 
+The [Morning Studio snapshot](../morning-studio.md#local-data-snapshot) reuses
+the same adapter through `python -m habiwise.morning_studio household.local.toml --refresh`.
+It stores the forecast locally for offline reuse and makes no request within
+15 minutes of its previous attempt.
+
 ## Variables and units
 
 Instant values apply at the valid timestamp. Preceding intervals end at that
