@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an NDW traffic data discovery report (Task 028A):
+  [docs/integrations/ndw-traffic.md](docs/integrations/ndw-traffic.md) and the
+  offline analysis script `scripts/ndw_discovery.py`. Exploratory only: no
+  integration, no polling, no new dependency and no user-facing change.
 - Connect the Morning Studio to actual household data (Task 027). The
   **Vandaag (lokaal)** mode now shows the snapshot's Open-Meteo forecast
   (temperature, feels-like, condition, wind, hourly strip), clothing, umbrella
