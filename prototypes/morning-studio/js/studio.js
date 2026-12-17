@@ -855,9 +855,10 @@
       var r = au.ramp;
       // The switch sits with the volume controls; only the chart and its
       // details depend on it.
+      var curve = "M6 " + (64 - r.fromVolume * 0.6) + " C 360 " + (64 - r.fromVolume * 0.6) + ", 640 " + (64 - r.toVolume * 0.6) + ", 994 " + (64 - r.toVolume * 0.6);
       var rampChart = r.enabled
         ? '<div class="ramp"><svg viewBox="0 0 1000 70" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 64 H994" stroke-opacity=".25"/>' +
-          '<path d="M6 ' + (64 - r.fromVolume * 0.6) + " C 360 " + (64 - r.fromVolume * 0.6) + ", 640 " + (64 - r.toVolume * 0.6) + ", 994 " + (64 - r.toVolume * 0.6) + '" stroke="#30d158"/></svg>' +
+          '<path d="' + curve + ' V64 H6 Z" fill="#30d158" fill-opacity=".14" stroke="none"/><path d="' + curve + '" stroke="#30d158"/></svg>' +
           '<span class="secondary">' + r.fromVolume + "% naar " + r.toVolume + "% in " + r.minutes + " min</span></div>"
         : "";
       return '<div class="sheet audio-sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon("music") + "Ochtendmuziek</div>" +
