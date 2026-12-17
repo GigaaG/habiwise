@@ -802,6 +802,56 @@
     };
   }
 
+  // ---- real news --------------------------------------------------------------
+  // Each source is labelled from its own retrieval time, so one slow feed does
+  // not hide the others. Expired sources and their articles are dropped.
+  function newsSourceStatus(src, n, now) {
+    if (!src.retrievedAt) return "unavailable";
+    var age = (now.getTime() - Date.parse(src.retrievedAt)) / 60000;
+    if (age < -2 || age > n.staleMinutes) return "unavailable";
+    return age > n.freshMinutes ? "stale" : "real";
+  }
+
+  function liveNews(n, now) {
+    var unavailable = function (reason, sources) {
+      return { live: true, provenance: { status: "unavailable", source: "RSS", asOf: null, reason: reason }, sources: sources || [], stories: [] };
+    };
+    if (!n || n.provenance === "unavailable" && !n.sources) return unavailable(n ? n.reason : "not-refreshed");
+    var sources = (n.sources || []).map(function (src) {
+      return Object.assign({}, src, { provenance: newsSourceStatus(src, n, now) });
+    });
+    var status = {};
+    sources.forEach(function (src) { status[src.id] = src; });
+    var stories = (n.articles || []).filter(function (a) {
+      return status[a.source] && status[a.source].provenance !== "unavailable";
+    }).map(function (a) {
+      var src = status[a.source];
+      var published = a.publishedAt ? Date.parse(a.publishedAt) : NaN;
+      return {
+        id: a.id, title: a.headline, url: a.url, introduction: a.introduction || null,
+        source: { id: src.id, name: src.name, logo: src.logo || null }, scope: src.scope,
+        minutesAgo: isNaN(published) ? null : Math.max(0, Math.round((now.getTime() - published) / 60000)),
+        provenance: src.provenance,
+      };
+    });
+    if (!stories.length) {
+      return unavailable(sources.some(function (src) { return src.provenance !== "unavailable"; }) ? "no-recent-articles" : (n.reason || "sources-unavailable"), sources);
+    }
+    var usable = sources.filter(function (src) { return src.provenance !== "unavailable"; });
+    var anyReal = usable.some(function (src) { return src.provenance === "real"; });
+    return {
+      live: true,
+      provenance: {
+        status: anyReal ? "real" : "stale", source: "RSS", asOf: null,
+        // A stale label stays plain: publisher names are not lower-cased into it.
+        sourceLabel: anyReal ? usable.map(function (src) { return src.name; }).join(" · ") : null,
+      },
+      missing: sources.filter(function (src) { return src.provenance === "unavailable"; }).map(function (src) { return src.name; }),
+      sources: sources,
+      stories: stories,
+    };
+  }
+
   function liveSolar(live, today) {
     // Reuse the regular solar block; it never falls back to simulated times.
     return solarBlock(null, live, today);
@@ -878,6 +928,10 @@
       weather: weather,
       mobility: mobilityValue,
       household: household,
+      // Configured real news is real, stale or unavailable, never fictional.
+      // Without a news configuration the labelled fictional examples remain.
+      news: live.news && !(live.news.provenance === "unavailable" && live.news.reason === "not-configured")
+        ? liveNews(live.news, now) : demo.news,
     });
     briefing.scenes = ["morning", "weather", "mobility", "household", "news"].filter(function (id) {
       return briefing[id] !== null && briefing[id] !== undefined;

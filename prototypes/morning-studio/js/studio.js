@@ -134,9 +134,15 @@
     var free = SLOTS - pinned.length;
     state.cards = { pinned: pinned, pool: pool, shown: pool.slice(0, free), next: free, at: Date.now() };
     var stories = [];
-    var sections = state.briefing.news ? state.briefing.news.sections : [];
-    for (var i = 0; i < 3; i++) {
-      sections.forEach(function (sec) { if (sec.items[i]) stories.push({ item: sec.items[i], section: sec }); });
+    var news = state.briefing.news;
+    if (news && news.live) {
+      // Real news arrives already selected and balanced by the snapshot builder.
+      stories = news.stories.map(function (story) { return { item: story, section: null }; });
+    } else {
+      var sections = news ? news.sections : [];
+      for (var i = 0; i < 3; i++) {
+        sections.forEach(function (sec) { if (sec.items[i]) stories.push({ item: sec.items[i], section: sec }); });
+      }
     }
     state.lead = { stories: stories, index: 0, at: Date.now() };
   }
@@ -493,7 +499,64 @@
     return esc(SECTION[s.section.id]) + " · " + esc(ago(s.item.minutesAgo));
   }
 
+  var SCOPE = { national: "Landelijk", regional: "Regionaal", local: "Lokaal" };
+
+  function agoText(minutes) {
+    if (minutes === null || minutes === undefined) return "";
+    if (minutes < 1) return "zojuist";
+    if (minutes < 60) return minutes + " min geleden";
+    if (minutes < 24 * 60) return Math.floor(minutes / 60) + " uur geleden";
+    var days = Math.floor(minutes / 1440);
+    return days === 1 ? "gisteren" : days + " dagen geleden";
+  }
+
+  function sourceMark(src) {
+    // An authorised logo the user supplied locally, else the publisher's name.
+    return src.logo
+      ? '<img class="source-logo" src="' + esc(src.logo) + '" alt="' + esc(src.name) + '">'
+      : '<span class="source-name">' + esc(src.name) + "</span>";
+  }
+
+  function newsHead(n) {
+    var note = n.missing && n.missing.length ? '<span class="news-note">' + icon("info") + esc(nl.list(n.missing)) + " niet beschikbaar</span>" : "";
+    return '<div class="news-head"><div class="eyebrow">' + icon("newspaper") + "Nieuws van vanochtend</div>" +
+      '<div class="news-status">' + note + provChip(n.provenance) + "</div></div>";
+  }
+
+  function liveStoryMeta(story) {
+    var time = agoText(story.item.minutesAgo);
+    var stale = story.item.provenance === "stale" ? " · verouderd" : "";
+    return esc(story.item.source.name) + " · " + esc(SCOPE[story.item.scope] || story.item.scope) + (time ? " · " + esc(time) : "") + stale;
+  }
+
+  function renderLiveNews(b, arriving) {
+    var n = b.news;
+    if (!n.stories.length) {
+      return newsHead(n) + '<div class="card news-empty"><h3>Geen nieuws beschikbaar</h3><p>' +
+        esc(nl.newsReason[n.provenance.reason] || "Er zijn geen recente berichten.").replace(/--[a-z-]+/g, '<span class="nowrap">$&</span>') + "</p>" + provChip(n.provenance) + "</div>";
+    }
+    var l = state.lead;
+    var lead = l.stories[l.index].item;
+    var next = [];
+    for (var i = 1; i <= Math.min(4, l.stories.length - 1); i++) next.push(l.stories[(l.index + i) % l.stories.length]);
+    var dots = l.stories.map(function (_, i) { return "<i" + (i === l.index ? ' class="on"' : "") + "></i>"; }).join("");
+    var time = agoText(lead.minutesAgo);
+    return newsHead(n) + '<div class="news-grid">' +
+      '<button type="button" tabindex="-1" class="card lead lead-text-only' + (arriving ? " is-arriving" : "") + '" data-focus data-focus-id="news-lead" data-action="news:' + esc(lead.id) + '"' +
+      ' aria-label="' + esc(lead.source.name + ": " + lead.title) + '">' +
+      '<span class="lead-text"><span class="kicker">' + esc(SCOPE[lead.scope] || lead.scope) + "</span><h3" + (lead.title.length > 80 ? ' class="is-long"' : "") + ">" + esc(lead.title) + "</h3>" +
+      (lead.introduction ? "<p>" + esc(lead.introduction) + "</p>" : "") +
+      '<span class="source">' + sourceMark(lead.source) + (time ? "<span>" + esc(time) + "</span>" : "") +
+      (lead.provenance === "stale" ? "<span>verouderd</span>" : "") + "</span></span>" +
+      '<span class="pager lead-dots"><span class="dots">' + dots + "</span></span></button>" +
+      '<div class="news-list' + (arriving ? " is-arriving" : "") + '"><h3>Daarna</h3>' + next.map(function (s) {
+        return '<button type="button" tabindex="-1" class="card story" data-focus data-focus-id="news-' + esc(s.item.id) + '" data-action="news:' + esc(s.item.id) + '">' +
+          '<span class="meta">' + liveStoryMeta(s) + "</span><h4>" + esc(s.item.title) + "</h4></button>";
+      }).join("") + "</div></div>";
+  }
+
   function renderNews(b, arriving) {
+    if (b.news.live) return renderLiveNews(b, arriving);
     var l = state.lead;
     var lead = l.stories[l.index];
     var next = [];
@@ -544,7 +607,12 @@
 
   function renderFooter() {
     var b = state.briefing;
-    var label = state.scenarioId === "today" ? (state.briefing.mobility && state.briefing.mobility.live ? "Vandaag · nieuws gesimuleerd" : state.briefing.mobility && state.briefing.mobility.unavailable ? "Vandaag · reistijd niet beschikbaar, nieuws gesimuleerd" : "Vandaag · verkeer en nieuws gesimuleerd") : "Demo: " + scenario(state.scenarioId).label + " · gesimuleerde gegevens";
+    var simulated = [];
+    if (!(b.mobility && (b.mobility.live || b.mobility.unavailable))) simulated.push("verkeer");
+    if (!(b.news && b.news.live)) simulated.push("nieuws");
+    var travel = b.mobility && b.mobility.unavailable ? "reistijd niet beschikbaar" : "";
+    var parts = [travel, simulated.length ? nl.list(simulated) + " gesimuleerd" : ""].filter(Boolean);
+    var label = state.scenarioId === "today" ? "Vandaag" + (parts.length ? " · " + parts.join(", ") : "") : "Demo: " + scenario(state.scenarioId).label + " · gesimuleerde gegevens";
     var status = state.paused ? "Rotatie gepauzeerd" : inContent() ? "Rotatie wacht terwijl je rondkijkt" : "";
     document.getElementById("footer").innerHTML =
       '<span class="scenario">' + icon("sliders") + esc(label) + "</span>" +
@@ -773,6 +841,7 @@
       case "why": openSheet("why:" + arg); break;
       case "news": openSheet("news:" + arg); break;
       case "event": openSheet("event:" + arg); break;
+      case "link": el.click(); break;
       case "close": closeSheet(); break;
       case "scenario": closeSheet(); switchScenario(arg); break;
       case "audio-play": state.audio.playing = !state.audio.playing; refreshAudio(); break;
@@ -880,6 +949,19 @@
         "<dt>Gegevens</dt><dd>" + provChip(b.mobility.provenance) + "</dd></dl>" +
         '<div class="actions">' + closeButton() + "</div></div>";
     }
+    if (parts[0] === "news" && b.news.live) {
+      var story = b.news.stories.filter(function (x) { return x.id === parts[1]; })[0];
+      if (!story) return "";
+      var when = agoText(story.minutesAgo);
+      return '<div class="sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon("newspaper") + esc(SCOPE[story.scope] || story.scope) + "</div>" +
+        "<h2>" + esc(story.title) + "</h2>" +
+        (story.introduction ? "<p>" + esc(story.introduction) + "</p>" : "") +
+        '<dl class="why-grid"><dt>Bron</dt><dd class="source-line">' + sourceMark(story.source) + "</dd>" +
+        (when ? "<dt>Gepubliceerd</dt><dd>" + esc(when) + "</dd>" : "") +
+        "<dt>Gegevens</dt><dd>" + provChip({ status: story.provenance, sourceLabel: "Via RSS van " + story.source.name }) + "</dd></dl>" +
+        '<div class="actions"><a class="pill" tabindex="-1" data-focus data-focus-id="news-open" data-autofocus data-action="link" href="' + esc(story.url) + '" target="_blank" rel="noopener noreferrer">' +
+        icon("newspaper") + "Lees het volledige artikel bij " + esc(story.source.name) + "</a>" + closeButton() + "</div></div>";
+    }
     if (parts[0] === "news") {
       var item = null;
       b.news.sections.forEach(function (s) { s.items.forEach(function (i) { if (i.id === parts[1]) item = i; }); });
@@ -918,7 +1000,7 @@
     }
     if (parts[0] === "scenario") {
       var options = H.scenarios.map(function (s) { return { id: s.id, label: s.label, description: s.description }; });
-      if (live) options.unshift({ id: "today", label: "Vandaag (lokaal)", description: "Echte klok, zon, weer, stroomprijzen en reistijd (als ingesteld); nieuws gesimuleerd" });
+      if (live) options.unshift({ id: "today", label: "Vandaag (lokaal)", description: "Echte klok, zon, weer, stroomprijzen, reistijd en nieuws (als ingesteld)" });
       return '<div class="sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon("sliders") + "Demonstratie</div>" +
         '<h2>Kies een scenario</h2><p class="lead">De demonstratiescenario\'s gebruiken fictieve, gesimuleerde gegevens.</p><div class="options">' +
         options.map(function (o) {
@@ -954,7 +1036,8 @@
     var el = event.target.closest("[data-focus]");
     if (!el) return;
     setFocus(el);
-    activate(el);
+    // A link opens the publisher's page itself; activating it too would open it twice.
+    if (el.tagName !== "A") activate(el);
   });
 
   // ---- boot ----------------------------------------------------------------
@@ -978,7 +1061,8 @@
       h.tariffs && h.tariffs.tomorrow.status,
       // The rolling price window and its "nu" marker move every quarter-hour.
       h.chart && [h.chart.startMs, h.chart.slots.length],
-      b.mobility && b.mobility.provenance ? b.mobility.provenance.status : null]);
+      b.mobility && b.mobility.provenance ? b.mobility.provenance.status : null,
+      b.news && b.news.live ? [b.news.provenance.status, b.news.stories.map(function (x) { return x.id + x.provenance; })] : null]);
   }
   setInterval(function () {
     if (state.scenarioId !== "today" || state.sheet) return;

@@ -353,6 +353,14 @@
     "clock-before-cache": "De klok staat vóór het tijdstip van de opgeslagen prijzen.",
   };
 
+  var NEWS_REASON = {
+    "not-refreshed": "Nog geen nieuws opgehaald. Maak een momentopname met --news en --refresh-news.",
+    "sources-unavailable": "De nieuwsbronnen zijn niet bereikbaar of verouderd. Er worden geen voorbeeldberichten getoond. Probeer --refresh-news opnieuw.",
+    "no-recent-articles": "De bronnen bevatten geen recente berichten.",
+    expired: "Het opgeslagen nieuws is verlopen. Vernieuw het met --refresh-news.",
+    clock: "De klok staat vóór het tijdstip van het opgeslagen nieuws.",
+  };
+
   var MOBILITY_REASON = {
     "not-configured": "Er is geen woon-werkroute ingesteld. Zie docs/commute.md.",
     "not-refreshed": "Nog geen reistijd opgehaald. Maak een momentopname met --commute en --refresh-commute.",
@@ -382,6 +390,7 @@
     duration: duration,
     signedMinutes: signedMinutes,
     cap: cap,
+    list: list,
     greeting: greeting,
     headline: headline,
     advice: advice,
@@ -397,6 +406,7 @@
     provenance: PROVENANCE,
     unavailableReason: UNAVAILABLE_REASON,
     mobilityReason: MOBILITY_REASON,
+    newsReason: NEWS_REASON,
     scenes: SCENES,
     driver: DRIVER,
   };
