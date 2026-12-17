@@ -7,15 +7,39 @@ minutes, 65534 for missing data, one `image_datetime_valid` per image.
 
 import io
 import json
+import os
+import platform
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.error import HTTPError
 
-import h5py
 import numpy as np
 
 from habiwise.knmi_radar import API
+
+
+def _import_h5py() -> Any:
+    """Import h5py without its platform probe spawning `uname`.
+
+    h5py reads `platform.uname()`, whose lazy processor field runs `uname -p` in a
+    child process on Linux. The network-isolation harness allows only Python
+    children, so the import supplies the five fields from `os.uname()` instead.
+    """
+    if not hasattr(os, "uname"):
+        import h5py
+
+        return h5py
+    original = platform.uname
+    platform.uname = lambda: tuple(os.uname()[:5])  # type: ignore[assignment,return-value]
+    try:
+        import h5py
+    finally:
+        platform.uname = original
+    return h5py
+
+
+h5py = _import_h5py()
 
 NOW = datetime(2026, 12, 17, 8, 3, tzinfo=UTC)
 BASE = datetime(2026, 12, 17, 8, 0, tzinfo=UTC)
