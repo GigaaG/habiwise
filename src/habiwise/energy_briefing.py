@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from decimal import Decimal
 
 from habiwise.energy import Commodity, TariffInterval, Unit
-from habiwise.zonneplan_cache import ClockError, State, is_due
+from habiwise.zonneplan_cache import TOMORROW_FROM_HOUR, ClockError, State, is_due
 
 SECTION = "electricity_tariffs"
 STEP = timedelta(minutes=15)
@@ -96,6 +96,11 @@ def household_block(
             "tomorrow": {
                 "date": tomorrow.isoformat(),
                 "status": tomorrow_status,
+                # From here on, a missing tomorrow may simply not be fetched yet.
+                "expectedFrom": _instant(
+                    datetime.combine(today, time(TOMORROW_FROM_HOUR), timezone),
+                    timezone,
+                ),
                 "intervals": _intervals(tomorrow_prices, timezone),
             },
         },
@@ -171,10 +176,13 @@ def appliance_advice(
     if today is not None and later is not None:
         benefit = today.cost - later.cost
         params["benefitEur"] = round(max(benefit, 0.0), 2)
+    # The relative saving is only meaningful against a positive cost. A run
+    # today that costs nothing, or earns money, is never postponed.
     postpone = later is not None and (
         today is None
         or (
-            benefit is not None
+            today.cost > 0
+            and benefit is not None
             and benefit >= WASHER_SAVING_EUR
             and benefit / today.cost >= WASHER_SAVING_SHARE
         )

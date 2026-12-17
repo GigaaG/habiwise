@@ -43,6 +43,7 @@ def test_published_prices_time_the_appliances_without_guessing_tomorrow() -> Non
     assert tariffs["tomorrow"] == {
         "date": "2026-12-17",
         "status": "not-published",
+        "expectedFrom": "2026-12-16T13:00:00+01:00",
         "intervals": [],
     }
     items = advice(block)
@@ -88,3 +89,15 @@ def test_a_stale_cache_does_not_claim_tomorrow_is_unpublished() -> None:
     assert block["provenance"] == "stale"
     assert block["tariffs"]["tomorrow"]["status"] == "unknown"  # type: ignore[index]
     assert advice(block)["washer"]["params"]["tomorrowStatus"] == "unknown"  # type: ignore[index]
+
+
+@pytest.mark.parametrize("today_price", [0.0, -0.05])
+def test_a_free_or_paid_run_today_is_never_postponed(today_price: float) -> None:
+    afternoon = datetime(2026, 12, 16, 13, 30, tzinfo=UTC)
+    today = quarters(TODAY, lambda _: today_price)
+    paid = quarters(TODAY + timedelta(days=1), lambda _: -0.50)
+    block = household_block(state(*today, *paid, fetched_at=afternoon), afternoon, AMS)
+    washer = advice(block)["washer"]
+    assert washer["kind"] == "washer-today"
+    assert washer["params"]["benefitEur"] > 0.2  # type: ignore[index]
+    assert advice(block)["dishwasher"]["kind"] == "dishwasher-anytime"
