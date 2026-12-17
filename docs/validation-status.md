@@ -20,12 +20,16 @@ repeating it.
 | --- | --- |
 | Reconnect backoff and session-loss reconciliation in `collect-knmi` | Offline tests only |
 | Time integrity: fail-closed clock trust, transactional enforcement, scan-cursor holds ([guide](time-integrity.md)) | Offline tests with injected clocks and kernel readings, including a decision at every dispatch and a commit-time recheck. Awaiting independent targeted review. The Linux probe layout is tested and read-only checked on x86-64 only, not on ARM64 or a Raspberry Pi (#50) |
+| Zonneplan energy integration: login with OTP, token refresh and rotation, selection, normalization, fair-use caching and the CLI ([guide](integrations/zonneplan.md)) | Offline tests with simulated responses modelled on public community fixtures. No live request, real credential or OTP challenge. A maintainer live smoke test is pending ([#77](https://github.com/GigaaG/habiwise/issues/77)) |
+| Optional credential file (`.local.env`): loading, KNMI compatibility, atomic private updates ([guide](configuration.md#local-credentials)) | Offline tests on Linux; Windows runs in CI. Permissions are not verified on Windows |
 | Group confirmation, credential protection at exception and output boundaries, one message limit | Offline tests only. Awaiting independent review |
 | [Morning Studio](morning-studio.md) prototype and its solar snapshot | Snapshot covered by offline tests. The prototype runs on simulated data and was checked by hand in Edge on Windows at 1920 × 1080; not on TV hardware, and the kiosk-mode command was not run |
 
 ## Not verified
 
-Broker redelivery, expired-session recovery, provider rate limits and Raspberry Pi
+Zonneplan: live behavior of the unofficial App API, its field semantics (meter
+window meaning, net power sign), its usage conditions and rate limits. Broker
+redelivery, expired-session recovery, provider rate limits and Raspberry Pi
 operation ([#50](https://github.com/GigaaG/habiwise/issues/50)). Windows
 validation does not establish Raspberry Pi reliability.
 
@@ -41,7 +45,10 @@ provider-capable code outside it.
 - **Credentials.** `tests/conftest.py` removes any real
   `HABIWISE_KNMI_EDR_API_KEY` and `HABIWISE_KNMI_NOTIFICATION_API_KEY` from the
   test process, and every child interpreter starts with dummy values instead,
-  even if the parent tried to pass real ones.
+  even if the parent tried to pass real ones. The Zonneplan token variables are
+  removed too, and the optional credential file is disabled
+  (`HABIWISE_CREDENTIALS_FILE` is empty), so a developer's `.local.env` is never
+  read. Zonneplan tests use fictional tokens and a scripted transport.
 - **Network.** The guard blocks DNS lookups, socket connects and datagram or
   message sends and fails the test. A violation is a `BaseException`, so
   `except Exception` cannot swallow it, and every violation is also written to a

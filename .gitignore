@@ -222,10 +222,13 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Private household configuration
+# Private household configuration and credentials
 *.local.toml
 *.local.json
 *.local.js
+.local.env
+*.local.env
+!.local.env.example
 
 # Local SQLite archives and sidecar files
 *.sqlite
