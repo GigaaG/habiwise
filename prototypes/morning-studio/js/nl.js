@@ -158,14 +158,19 @@
       case "dishwasher-delay":
         return {
           title: "Vaatwasser om " + p.startAt + " starten",
-          detail: "Klaar om " + p.finishAt + (p.beforeDinner ? ", ruim voor het eten" : "") + ". Bespaart " + money(p.savingsEur) + ".",
-          why: "Dit is het goedkoopste moment van vandaag waarop hij voor " + p.readyBefore + " klaar is. Op basis van de gepubliceerde tarieven van vandaag. Gebruik de uitgestelde start.",
+          detail: "Dan klaar om " + p.finishAt + (p.beforeDinner ? ", ruim voor het eten" : "") + ". Bespaart " + money(p.savingsEur) + ".",
+          why: (p.beforeDinner
+            ? "Dit is het goedkoopste moment van vandaag waarop hij voor " + p.readyBefore + " klaar is."
+            : "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. Dit is het goedkoopste moment waarop hij vandaag nog klaar is.") +
+            " Op basis van de gepubliceerde tarieven van vandaag. Gebruik de uitgestelde start.",
         };
       case "dishwasher-anytime":
         return {
           title: "Vaatwasser: start wanneer het uitkomt",
-          detail: "Klaar vóór " + p.readyBefore + ". Wachten scheelt minder dan " + money(0.05) + ".",
-          why: "De gepubliceerde tarieven van vandaag liggen dicht bij elkaar.",
+          detail: (p.beforeDinner === false ? "Start je om " + p.startAt + ", dan is hij om " + p.finishAt + " klaar." : "Klaar vóór " + p.readyBefore + ".") +
+            " Wachten scheelt minder dan " + money(0.05) + ".",
+          why: (p.beforeDinner === false ? "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. " : "") +
+            "De gepubliceerde tarieven van vandaag liggen dicht bij elkaar.",
         };
       case "washer-postpone":
         if (a.certainty === "known") {
@@ -188,7 +193,7 @@
         }[p.tomorrowStatus];
         return {
           title: "Wasmachine vandaag om " + p.startAt,
-          detail: "Klaar om " + p.finishAt + "." + (whyTomorrow ? "" : " Wachten op morgen loont nauwelijks."),
+          detail: "Dan klaar om " + p.finishAt + "." + (whyTomorrow ? "" : " Wachten op morgen loont nauwelijks."),
           why: whyTomorrow || "Uitstellen tot morgen levert naar verwachting hooguit " + money(p.benefitEur || 0) + " op. Dat is te weinig om de was te laten liggen. De tarieven van morgen zijn nog niet gepubliceerd.",
         };
       }

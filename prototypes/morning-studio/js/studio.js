@@ -314,8 +314,8 @@
     var copy = nl.advice(a);
     var p = a.params;
     var context = {
-      "dishwasher-delay": "Vaatwasser · klaar vóór " + p.readyBefore,
-      "dishwasher-anytime": "Vaatwasser · klaar vóór " + p.readyBefore,
+      "dishwasher-delay": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
+      "dishwasher-anytime": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
       "washer-today": "Wasmachine · vandaag",
       "washer-postpone": "Wasmachine · kan wachten",
       "waste-out": "Afval · vóór " + p.outBy,
@@ -863,7 +863,13 @@
   function signature(b) {
     return JSON.stringify([b.weather.provenance.status, b.household.provenance.status,
       b.morning.advice.map(function (a) { return a.id + a.kind; }), b.weather.hourly.length && b.weather.hourly[0].hour,
-      b.household.tariffs && b.household.tariffs.tomorrow.status]);
+      b.household.tariffs && b.household.tariffs.tomorrow.status, currentSlot(b.household)]);
+  }
+  // The price chart's "nu" marker moves with the clock.
+  function currentSlot(h) {
+    if (!h.tariffs) return null;
+    var slot = h.tariffs.today.slots.filter(function (x) { return x.startMin <= h.nowMin && h.nowMin < x.endMin; })[0];
+    return slot ? slot.startMin : null;
   }
   setInterval(function () {
     if (state.scenarioId !== "today" || state.sheet) return;

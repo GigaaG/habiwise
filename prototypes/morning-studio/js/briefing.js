@@ -496,10 +496,25 @@
     return Object.assign({}, a, { symbol: SYMBOL[a.kind] || "info", params: params });
   }
 
-  // Advice that has run its course disappears; nothing replaces it.
+  // Advice disappears once its moment has passed; nothing replaces it. An
+  // appliance start is only advice until that start: Habiwise cannot know
+  // whether it was followed, so it never assumes the appliance is running.
+  function adviceDeadline(a) {
+    var p = a.params;
+    if (a.kind === "washer-postpone") return p.tomorrowStartAt;
+    if (p.startAt) return p.startAt;
+    return p.until || p.at || null;
+  }
   function stillRelevant(a, now) {
-    var end = a.params.until || a.params.at || a.params.finishAt || a.params.tomorrowFinishAt;
+    var end = adviceDeadline(a);
     return !end || new Date(end) > now;
+  }
+
+  // Tomorrow's prices are reported unpublished only until they are expected;
+  // after that, a snapshot that lacks them cannot tell.
+  function tomorrowStatus(tomorrow, now) {
+    if (tomorrow.status === "not-published" && tomorrow.expectedFrom && now >= new Date(tomorrow.expectedFrom)) return "unknown";
+    return tomorrow.status;
   }
 
   function unavailable(source, reason, asOf) {
@@ -571,6 +586,7 @@
     if (now >= new Date(lh.validUntil) || lh.tariffs.today.date !== today) {
       return empty(unavailable("Zonneplan", "no-current-prices", lh.fetchedAt));
     }
+    var tomorrow = tomorrowStatus(lh.tariffs.tomorrow, now);
     return {
       provenance: { status: lh.provenance, source: "Zonneplan · dynamische stroomtarieven", sourceLabel: "Zonneplan", asOf: lh.fetchedAt },
       tariffs: {
@@ -584,9 +600,13 @@
             return { startMin: minutesOf(i.start), endMin: end === 0 ? DAY : end, price: i.price };
           }),
         },
-        tomorrow: { status: lh.tariffs.tomorrow.status, publishedAround: "13:00" },
+        tomorrow: { status: tomorrow, publishedAround: "13:00" },
       },
-      advice: lh.advice.filter(function (a) { return stillRelevant(a, now); }).map(function (a) { return liveAdvice(a, null); }),
+      advice: lh.advice.filter(function (a) { return stillRelevant(a, now); }).map(function (a) {
+        var mapped = liveAdvice(a, null);
+        if (a.kind === "washer-today") mapped.params.tomorrowStatus = tomorrow;
+        return mapped;
+      }),
       nowMin: nowMin,
     };
   }
