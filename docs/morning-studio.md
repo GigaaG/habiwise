@@ -271,9 +271,9 @@ tariff data.
 
 ### Next: Zonneplan tariffs
 
-The [Zonneplan integration](https://github.com/GigaaG/habiwise/pull/78) is not
-merged yet, so the snapshot has no tariff block. Once it is, the minimal path
-reuses it without a second client or cache:
+The snapshot has no tariff block yet. The minimal path reuses the
+[Zonneplan integration](integrations/zonneplan.md) without a second client or
+cache:
 
 1. Keep all Zonneplan requests in `python -m habiwise.zonneplan refresh`, with
    its own minimum intervals, shared cache and `Retry-After` pause. The snapshot

@@ -7,11 +7,11 @@
   forecast offline. `--refresh` makes at most one Open-Meteo request, and none
   within 15 minutes of the previous attempt, also across `--simulate`, which
   stores a labelled demonstration forecast. A forecast stored for other home
-  coordinates is never shown as current. The presentation-neutral weather block carries current
-  conditions, a 12-hour outlook, future hourly points, clothing, rain and frost
-  advice and a real, stale, unavailable or simulated provenance. `--output` is
-  replaced by `--output-dir` (unstable contract). The studio's presentation is
-  unchanged. Documents the Zonneplan tariff path for after #78.
+  coordinates is never shown as current. The presentation-neutral weather block
+  carries current conditions, a 12-hour outlook, future hourly points, clothing,
+  rain and frost advice and a real, stale, unavailable or simulated provenance.
+  `--output` is replaced by `--output-dir` (unstable contract). The studio's
+  presentation is unchanged. Documents the minimal Zonneplan tariff path.
   [Local data snapshot](docs/morning-studio.md#local-data-snapshot)
 
 - Add the Morning Studio prototype (Task 025): a Dutch, TV-style morning
