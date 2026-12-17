@@ -22,7 +22,14 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from habiwise import commute_briefing, here_routing, local_credentials, news_briefing
+from habiwise import (
+    commute_briefing,
+    here_routing,
+    knmi_radar,
+    local_credentials,
+    news_briefing,
+    precipitation_briefing,
+)
 from habiwise._cli import SafeArgumentParser
 from habiwise.commute import Commute, load_commute
 from habiwise.energy_briefing import household_block
@@ -44,6 +51,8 @@ VERSION = "0.1.0"
 DEFAULT_OUTPUT_DIR = Path("prototypes/morning-studio/data")
 SNAPSHOT_NAME = "live.local.json"
 SCRIPT_NAME = "live.local.js"
+RADAR_VIEW_NAME = "live.radar.local.json"
+"""Local only, never for clients: which household and settings the stored radar fits."""
 HOME_NAME = "live.home.local.json"
 """Local only, never for clients: which home the stored forecast belongs to."""
 MIN_REFRESH_INTERVAL = timedelta(minutes=15)
@@ -71,6 +80,9 @@ def build_snapshot(
     commute_missing: str = "not-configured",
     news: Sequence[Mapping[str, object]] = (),
     news_missing: str = "not-configured",
+    radar: Mapping[str, object] | None = None,
+    radar_last_refresh: Mapping[str, object] | None = None,
+    radar_missing: str = "not-refreshed",
 ) -> dict[str, object]:
     """Describe the solar day, stored weather and cached prices at `now`."""
     profile = load_home_profile(config)
@@ -102,6 +114,12 @@ def build_snapshot(
     if news:
         news_block["stored"] = list(news)
     snapshot["news"] = news_block
+    precipitation_block = precipitation_briefing.evaluate(
+        radar, now, timezone, missing=radar_missing
+    )
+    if radar_last_refresh is not None:
+        precipitation_block["lastRefresh"] = dict(radar_last_refresh)
+    snapshot["precipitation"] = precipitation_block
     return snapshot
 
 
@@ -157,6 +175,44 @@ def load_stored_commute(
             if key not in record:
                 raise IncompatibleSnapshot
         datetime.fromisoformat(record["retrievedAt"])
+        return record, last
+    except (ValueError, KeyError, TypeError):
+        raise IncompatibleSnapshot from None
+
+
+def load_stored_radar(
+    path: Path,
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
+    """Read the stored precipitation record and its last request attempt, if any.
+
+    A damaged block raises `IncompatibleSnapshot`. Expiry is judged by the caller.
+    """
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, None
+    except (OSError, ValueError):
+        raise IncompatibleSnapshot from None
+    block = document.get("precipitation") if isinstance(document, dict) else None
+    if block is None:
+        return None, None
+    try:
+        if not isinstance(block, dict):
+            raise IncompatibleSnapshot
+        last = block.get("lastRefresh")
+        if last is not None:
+            if not isinstance(last, dict):
+                raise IncompatibleSnapshot
+            _next_refresh(last, precipitation_briefing.MIN_REFRESH_INTERVAL)
+        if block.get("provenance") not in ("real", "stale"):
+            return None, last
+        record = {
+            key: value
+            for key, value in block.items()
+            if key
+            not in ("provenance", "freshUntil", "validUntil", "advice", "lastRefresh")
+        }
+        precipitation_briefing.validate_record(record)
         return record, last
     except (ValueError, KeyError, TypeError):
         raise IncompatibleSnapshot from None
@@ -226,6 +282,7 @@ def main(
     opener: Callable[..., object] | None = None,
     ndw_opener: Callable[..., object] | None = None,
     news_opener: Callable[..., object] | None = None,
+    radar_opener: Callable[..., object] | None = None,
 ) -> int:
     parser = SafeArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path, help="Local household TOML configuration")
@@ -293,6 +350,19 @@ def main(
         help="Request each enabled news feed once, at most every 30 minutes per feed",
     )
     parser.add_argument(
+        "--radar",
+        type=Path,
+        default=None,
+        help="Optional private radar TOML file: radius and place names (see "
+        "docs/integrations/knmi-radar.md)",
+    )
+    parser.add_argument(
+        "--refresh-radar",
+        action="store_true",
+        help="Request the KNMI two-hour radar nowcast once (a file listing and one "
+        "download), at most every 5 minutes",
+    )
+    parser.add_argument(
         "--credentials", type=Path, help="credential file (default .local.env)"
     )
     args = parser.parse_args(argv)
@@ -314,6 +384,12 @@ def main(
         commute = load_commute(args.commute) if args.commute else None
         news_records = load_stored_news(args.output_dir / SNAPSHOT_NAME)
         news_sources = load_sources(args.news) if args.news else None
+        radar_config = (
+            precipitation_briefing.load_config(args.radar)
+            if args.radar
+            else precipitation_briefing.DEFAULT_CONFIG
+        )
+        radar_record, radar_last = load_stored_radar(args.output_dir / SNAPSHOT_NAME)
     except (ConfigurationError, ValueError) as error:
         if isinstance(error, IncompatibleSnapshot):
             print(
@@ -410,6 +486,39 @@ def main(
     elif news_records:
         news_missing = "not-refreshed"
 
+    radar_missing = "not-refreshed"
+    coordinates = profile.coordinates if profile else None
+    radar_point = (coordinates.latitude, coordinates.longitude) if coordinates else None
+    radar_view = (
+        precipitation_briefing.view_key(radar_point, radar_config)
+        if radar_point
+        else None
+    )
+    stored_view = _stored_radar_view(args.output_dir)
+    if radar_record is not None and (radar_view is None or stored_view != radar_view):
+        # Never present another household's or setting's radar.
+        radar_record = None
+        radar_missing = "home-changed"
+    if args.refresh_radar:
+        outcome_status, radar_record, radar_last = _refresh_radar(
+            args,
+            radar_point,
+            radar_config,
+            radar_record,
+            radar_last,
+            radar_view,
+            stored_view,
+            started,
+            timezone,
+            radar_opener,
+        )
+        status = max(status, outcome_status)
+        if outcome_status == 2:
+            return 2
+        radar_view_to_store = radar_view if radar_record is not None else None
+    else:
+        radar_view_to_store = None
+
     energy, energy_missing = _energy(args.zonneplan_cache or state_file_path())
     # Evaluate after any request: the provider stamps its retrieval afterwards.
     snapshot = build_snapshot(
@@ -425,9 +534,17 @@ def main(
         commute_missing=commute_missing,
         news=news_records,
         news_missing=news_missing,
+        radar=radar_record,
+        radar_last_refresh=radar_last,
+        radar_missing=radar_missing,
     )
     try:
         write_snapshot(args.output_dir, snapshot)
+        if radar_view_to_store is not None:
+            _replace(
+                args.output_dir / RADAR_VIEW_NAME,
+                json.dumps({"view": radar_view_to_store}) + "\n",
+            )
         if fetched and home is not None:
             _replace(args.output_dir / HOME_NAME, json.dumps({"home": home}) + "\n")
     except OSError:
@@ -439,10 +556,13 @@ def main(
     news_block = snapshot["news"]
     assert isinstance(weather, dict) and isinstance(household, dict)
     assert isinstance(commute_block, dict) and isinstance(news_block, dict)
+    radar_block = snapshot["precipitation"]
+    assert isinstance(radar_block, dict)
     print(
         "Morning Studio snapshot written "
         f"(weather: {weather['provenance']}, prices: {household['provenance']}, "
-        f"commute: {commute_block['provenance']}, news: {news_block['provenance']})."
+        f"commute: {commute_block['provenance']}, news: {news_block['provenance']}, "
+        f"radar: {radar_block['provenance']})."
     )
     print("Reload the studio to use it.")
     return status
@@ -511,6 +631,83 @@ def _refresh_commute(
         return stored, attempt, 1
     attempt["result"] = "stored" if not collected.problems else "partial"
     return collected.block, attempt, 1 if collected.problems else 0
+
+
+def _stored_radar_view(directory: Path) -> str | None:
+    try:
+        document = json.loads((directory / RADAR_VIEW_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    view = document.get("view") if isinstance(document, dict) else None
+    return view if isinstance(view, str) else None
+
+
+def _refresh_radar(
+    args: argparse.Namespace,
+    point: tuple[float, float] | None,
+    config: precipitation_briefing.RadarConfig,
+    record: dict[str, object] | None,
+    last: dict[str, object] | None,
+    view: str | None,
+    stored_view: str | None,
+    started: datetime,
+    timezone: tzinfo,
+    opener: Callable[..., object] | None,
+) -> tuple[int, dict[str, object] | None, dict[str, object] | None]:
+    """One bounded radar request set; status 2 means a usage error."""
+    if point is None:
+        print(
+            "Configuration error: The radar needs manual home coordinates or a "
+            "cached address resolution.",
+            file=sys.stderr,
+        )
+        return 2, record, last
+    allowed_at = _next_refresh(last, precipitation_briefing.MIN_REFRESH_INTERVAL)
+    if allowed_at is not None and started < allowed_at:
+        print(
+            "The radar was requested less than 5 minutes ago; using the stored "
+            f"nowcast. Next request allowed after {_local(allowed_at, timezone)}."
+        )
+        return 0, record, last
+    try:
+        key = knmi_radar.load_api_key(args.credentials)
+    except local_credentials.CredentialFileError as error:
+        print(error, file=sys.stderr)
+        return 2, record, last
+    if not key:
+        print(
+            f"Set {knmi_radar.API_KEY_ENV} in the environment or the credential "
+            "file. The KNMI EDR and Notification keys do not work for this API.",
+            file=sys.stderr,
+        )
+        return 2, record, last
+    attempt: dict[str, object] = {"attemptedAt": _local(started, timezone)}
+    result = precipitation_briefing.refresh(
+        point,
+        config,
+        key,
+        record,
+        view is not None and view == stored_view,
+        started,
+        timezone,
+        opener=opener,
+    )
+    attempt["requests"] = result.requests
+    if result.problem is not None:
+        attempt["result"] = result.problem
+        print(
+            f"Radar: {result.problem}. The previous nowcast was kept.",
+            file=sys.stderr,
+        )
+        return 1, dict(result.record) if result.record else None, attempt
+    attempt["result"] = "stored"
+    record = dict(result.record) if result.record else None
+    if record is not None:
+        print(
+            f"Radar: {len(record['series'])} steps from {record['file']}, "  # type: ignore[arg-type]
+            f"{result.requests} request(s)."
+        )
+    return 0, record, attempt
 
 
 def _energy(path: Path) -> tuple[State | None, str]:
