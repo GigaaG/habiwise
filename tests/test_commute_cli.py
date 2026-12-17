@@ -17,6 +17,7 @@ from _here_support import (
 from _ndw_support import document, line, point, record
 
 from habiwise import commute_cli, here_routing
+from habiwise.commute import parse_arrive_by
 
 ALONG = [ROUTE[8], ROUTE[9], ROUTE[10], ROUTE[11]]
 
@@ -196,10 +197,6 @@ def test_arrive_by_is_validated_before_any_request_and_shown_in_the_advice(
 
 
 def test_arrive_by_stays_on_today_so_a_missed_deadline_is_not_hidden() -> None:
-    assert (
-        commute_cli.parse_arrive_by("08:30", NOW)
-        .isoformat()
-        .startswith("2026-12-17T08:30")
-    )
-    past = commute_cli.parse_arrive_by("07:30", NOW)  # before NOW: already missed
+    assert parse_arrive_by("08:30", NOW).isoformat().startswith("2026-12-17T08:30")
+    past = parse_arrive_by("07:30", NOW)  # before NOW: already missed
     assert past.isoformat().startswith("2026-12-17T07:30") and past < NOW

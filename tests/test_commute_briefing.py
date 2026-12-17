@@ -119,6 +119,7 @@ def test_a_missed_deadline_is_reported_not_moved_to_tomorrow(tmp_path: Path) -> 
         opener=Opener(),
         ndw_opener=Feed(events()),
     ).block
+    assert block is not None
     assert block["advice"]["latestArrival"].startswith("2026-12-17T07:30")
     assert block["advice"]["lateBySeconds"] > 0
 
