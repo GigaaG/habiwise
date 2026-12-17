@@ -297,3 +297,60 @@ def test_incompatible_stored_snapshot_is_left_intact(
     assert _run(tmp_path, "--refresh", provider=provider) == 2
     assert provider.calls == []
     assert stored.read_text(encoding="utf-8") == content
+
+
+def test_a_forecast_retrieved_after_the_attempt_is_real(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _offline(monkeypatch)
+    times = iter([NOW, NOW + timedelta(seconds=3)])
+    provider = _Provider(_forecast(NOW + timedelta(seconds=2), rain=0.6))
+    config = _config(tmp_path, COORDINATES)
+    output = tmp_path / "data"
+    flags = [str(config), "--output-dir", str(output), "--refresh"]
+    assert main(flags, clock=lambda: next(times), fetch=provider) == 0
+
+    weather = _weather(tmp_path)
+    assert weather["provenance"] == "real"
+    assert weather["advice"]
+    assert weather["lastRefresh"]["attemptedAt"] == "2026-12-15T07:30:00+01:00"  # type: ignore[index]
+
+
+@pytest.mark.parametrize(
+    "first", [_forecast(NOW), WeatherProviderError("Open-Meteo is unavailable.")]
+)
+def test_simulation_keeps_the_refresh_cooldown(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    first: WeatherForecast | Exception,
+) -> None:
+    _offline(monkeypatch)
+    provider = _Provider(first, _forecast(NOW))
+    _run(tmp_path, "--refresh", provider=provider)
+    later = NOW + timedelta(minutes=5)
+    assert _run(tmp_path, "--simulate", now=later, provider=provider) == 0
+    assert _weather(tmp_path)["provenance"] == "simulated"
+    assert _run(tmp_path, "--refresh", now=later, provider=provider) == 0
+    assert len(provider.calls) == 1
+
+
+def test_another_home_never_shows_the_previous_forecast(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _offline(monkeypatch)
+    assert _run(tmp_path, "--refresh", provider=_Provider(_forecast(NOW))) == 0
+    assert _weather(tmp_path)["provenance"] == "real"
+
+    _config(tmp_path, "[home.coordinates]\nlatitude = 51.5\nlongitude = 3.6\n")
+    assert _run(tmp_path) == 0
+    weather = _weather(tmp_path)
+    assert weather["reason"] == "home-changed"
+    assert weather["lastRefresh"]["result"] == "stored"  # type: ignore[index]
+
+    _config(tmp_path, '[home.address]\npostal_code = "1234 ZZ"\nhouse_number = 9\n')
+    assert _run(tmp_path) == 0
+    assert _weather(tmp_path)["reason"] == "missing-coordinates"
+
+    for path in (tmp_path / "data").iterdir():
+        text = path.read_text(encoding="utf-8")
+        assert "52.12" not in text and "51.5" not in text and "1234" not in text

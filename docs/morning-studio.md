@@ -203,13 +203,18 @@ forecast into the weather block and its advice without any I/O.
 | --- | --- |
 | `python -m habiwise.morning_studio household.local.toml` | None. Solar times are calculated; the stored forecast is re-evaluated. |
 | `… --refresh` | At most one Open-Meteo forecast request, and none when the previous attempt, successful or not, was less than 15 minutes ago. |
-| `… --simulate` | None. Stores a fixed demonstration forecast, labelled `simulated`. |
+| `… --simulate` | None. Stores a fixed demonstration forecast, labelled `simulated`. The refresh cooldown is kept, so switching between simulated and real weather never adds a request. |
 | `… --output-dir DIR` | Writes to `DIR` instead of `prototypes/morning-studio/data`. |
 
 The command writes two Git-ignored files with the same content:
 `live.local.json`, which is also the store for the next run, and
 `live.local.js`, which wraps it as `window.HABIWISE_LIVE` so the studio can load
-it from `file://`. Writes replace each file atomically. The snapshot holds
+it from `file://`. Writes replace each file atomically. After a successful
+refresh it also writes `live.home.local.json`, a local-only SHA-256 fingerprint
+of the coordinates used; it is not part of the client contract and should not
+be served. When the profile's coordinates no longer match, or are missing, the
+stored forecast is not shown and the weather reads `home-changed` or
+`missing-coordinates` until the next refresh. The cooldown still applies. The snapshot holds
 local times and model values only, never coordinates, the grid cell or an
 address. A stored file of another schema, version or shape is refused with
 exit status 2 and left unchanged. Exit status 1 means the provider failed: the
@@ -244,8 +249,8 @@ precipitation covers 15 minutes. The outlook covers the next 12 forecast hours.
 | Provenance | When |
 | --- | --- |
 | `real` | Retrieved from Open-Meteo at most two hours ago. |
-| `stale` | Retrieved longer ago, or the clock is earlier than the retrieval. Kept for reference without advice. |
-| `unavailable` | `missing-home`, `missing-coordinates`, `not-refreshed`, or `expired` once every forecast hour has passed. |
+| `stale` | Retrieved longer ago, or the clock is earlier than the retrieval. Kept for reference without advice. A snapshot is evaluated after its own request, so a new forecast is not stale. |
+| `unavailable` | `missing-home`, `missing-coordinates`, `not-refreshed`, `home-changed`, or `expired` once every forecast hour has passed. |
 | `simulated` | Written by `--simulate`; it stays simulated, never real. |
 
 ### Weather advice

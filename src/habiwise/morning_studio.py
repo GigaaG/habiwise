@@ -9,6 +9,7 @@ values only, never coordinates or an address.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -33,6 +34,8 @@ VERSION = "0.1.0"
 DEFAULT_OUTPUT_DIR = Path("prototypes/morning-studio/data")
 SNAPSHOT_NAME = "live.local.json"
 SCRIPT_NAME = "live.local.js"
+HOME_NAME = "live.home.local.json"
+"""Local only, never for clients: which home the stored forecast belongs to."""
 MIN_REFRESH_INTERVAL = timedelta(minutes=15)
 """At most one forecast request per interval, whatever the previous outcome."""
 
@@ -49,6 +52,7 @@ def build_snapshot(
     *,
     weather: Mapping[str, object] | None = None,
     last_refresh: Mapping[str, object] | None = None,
+    missing: str | None = None,
 ) -> dict[str, object]:
     """Describe today's solar day and the stored weather as they apply at `now`."""
     profile = load_home_profile(config)
@@ -65,7 +69,7 @@ def build_snapshot(
     snapshot["weather"] = weather_block(
         weather,
         now,
-        missing=_missing_weather(profile),
+        missing=missing or _missing_weather(profile),
         last_refresh=last_refresh,
     )
     return snapshot
@@ -130,6 +134,7 @@ def main(
     argv: list[str] | None = None,
     *,
     now: datetime | None = None,
+    clock: Callable[[], datetime] | None = None,
     fetch: Fetch = fetch_forecast,
 ) -> int:
     parser = SafeArgumentParser(description=__doc__)
@@ -152,10 +157,12 @@ def main(
         help="Directory for live.local.json and live.local.js (default: %(default)s)",
     )
     args = parser.parse_args(argv)
-    now = now or datetime.now(UTC)
+    if clock is None:
+        clock = (lambda: now) if now else (lambda: datetime.now(UTC))
+    started = clock()
     try:
         profile = load_home_profile(args.config)
-        record, last_refresh = load_stored(args.output_dir / SNAPSHOT_NAME, now)
+        record, last_refresh = load_stored(args.output_dir / SNAPSHOT_NAME, started)
     except (ConfigurationError, ValueError) as error:
         if isinstance(error, IncompatibleSnapshot):
             print(
@@ -169,9 +176,22 @@ def main(
 
     status = 0
     timezone: tzinfo = profile.timezone if profile else UTC
+    home = _home_key(profile)
+    missing = None
+    fetched = False
+    if (
+        record is not None
+        and record["provenance"] != "simulated"
+        and (home is None or _stored_home(args.output_dir) != home)
+    ):
+        # Never present another home's forecast; the refresh cooldown still holds.
+        record = None
+        missing = "home-changed" if home else None
     if args.simulate:
-        record = forecast_record(demonstration_forecast(now), timezone, simulated=True)
-        last_refresh = None
+        # The refresh cooldown is kept so that simulation never enables a request.
+        record = forecast_record(
+            demonstration_forecast(started), timezone, simulated=True
+        )
     elif args.refresh:
         coordinates = profile.coordinates if profile else None
         if coordinates is None:
@@ -182,26 +202,31 @@ def main(
             )
             return 2
         allowed_at = _next_refresh(last_refresh)
-        if allowed_at is not None and now < allowed_at:
+        if allowed_at is not None and started < allowed_at:
             print(
                 "Weather was requested less than 15 minutes ago; using the stored "
                 f"forecast. Next request allowed after {_local(allowed_at, timezone)}."
             )
         else:
-            last_refresh = {"attemptedAt": _local(now, timezone)}
+            last_refresh = {"attemptedAt": _local(started, timezone)}
             try:
                 record = forecast_record(fetch(coordinates), timezone)
                 last_refresh["result"] = "stored"
+                fetched = True
+                missing = None
             except WeatherProviderError as error:
                 print(f"{error} The previous forecast was kept.", file=sys.stderr)
                 last_refresh["result"] = "provider-error"
                 status = 1
 
+    # Evaluate after any request: the provider stamps its retrieval afterwards.
     snapshot = build_snapshot(
-        args.config, now, weather=record, last_refresh=last_refresh
+        args.config, clock(), weather=record, last_refresh=last_refresh, missing=missing
     )
     try:
         write_snapshot(args.output_dir, snapshot)
+        if fetched and home is not None:
+            _replace(args.output_dir / HOME_NAME, json.dumps({"home": home}) + "\n")
     except OSError:
         print("Could not write the snapshot to the output directory.", file=sys.stderr)
         return 1
@@ -227,6 +252,23 @@ def _solar(profile: HomeProfile, now: datetime) -> dict[str, object]:
         "daylightSeconds": round(day.daylight_duration.total_seconds()),
         "daylightChangeSeconds": round(day.daylight_change.total_seconds()),
     }
+
+
+def _home_key(profile: HomeProfile | None) -> str | None:
+    coordinates = profile.coordinates if profile else None
+    if coordinates is None:
+        return None
+    text = f"{coordinates.latitude!r},{coordinates.longitude!r}"
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _stored_home(directory: Path) -> str | None:
+    try:
+        document = json.loads((directory / HOME_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    home = document.get("home") if isinstance(document, dict) else None
+    return home if isinstance(home, str) else None
 
 
 def _missing_weather(profile: HomeProfile | None) -> str:
