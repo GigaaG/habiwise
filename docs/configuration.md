@@ -91,7 +91,9 @@ cp .local.env.example .local.env
 
 Fill in only the values you use. [`.local.env.example`](../.local.env.example)
 lists them: the two KNMI API keys (`HABIWISE_KNMI_EDR_API_KEY`,
-`HABIWISE_KNMI_NOTIFICATION_API_KEY`) and the Zonneplan session
+`HABIWISE_KNMI_NOTIFICATION_API_KEY`), the HERE key for the
+[routing discovery script](integrations/here-routing.md)
+(`HABIWISE_HERE_API_KEY`) and the Zonneplan session
 (`HABIWISE_ZONNEPLAN_ACCESS_TOKEN`, `HABIWISE_ZONNEPLAN_REFRESH_TOKEN`,
 `HABIWISE_ZONNEPLAN_TOKEN_EXPIRES_AT`). The Zonneplan tokens are written by
 `python -m habiwise.zonneplan login`; do not type them.

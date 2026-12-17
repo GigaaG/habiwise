@@ -1,0 +1,193 @@
+# HERE Routing API v8: commute discovery (Task 028B)
+
+Status: **exploratory, not implemented.** Nothing in Habiwise calls HERE yet.
+The script [`scripts/here_routing_discovery.py`](../../scripts/here_routing_discovery.py)
+exists for the maintainer's local smoke test. It complements the
+[NDW report](ndw-traffic.md): NDW explains *why* a road is disrupted, HERE
+estimates *how long* the drive takes.
+
+Legend: **[D]** documented by HERE (linked), **[V]** verified by the smoke test,
+**[?]** open. At the time of writing nothing is **[V]**: no live HERE request
+was made during development, in CI or in this report. Fill in the
+[smoke test results](#smoke-test-results) after running the script.
+
+## What the script does
+
+- One explicit run sends **at most four requests** and never retries. A fifth
+  request is refused in code. Without `--live` it prints the plan only.
+- It reads your origin, destination and optional waypoints from a private
+  `commute.local.toml` (Git ignores `*.local.toml`) and the key
+  `HABIWISE_HERE_API_KEY` from the environment or the
+  [private credential file](../configuration.md#local-credentials).
+- It never prints, logs or stores the key or any coordinate. The console shows a
+  **shareable summary** (durations, road numbers, counts). A **private detail
+  file** (`here-discovery.local.json`, ignored by Git) adds road names and the
+  response headers. Review it before sharing.
+- Requests, in order:
+
+| # | Request | Purpose |
+| --- | --- | --- |
+| 1 | Departure now, `alternatives=2`, polyline, spans, route labels, incidents | Current, free-flow and typical duration; alternatives; road numbers, names and direction; jam factor per span |
+| 2 | Departure in 30 minutes | Time-dependent prediction |
+| 3 | Departure in 60 minutes | Time-dependent prediction |
+| 4 | With `via` configured: departure now through your waypoints (`passThrough=true`). Without `via`: the HERE Traffic API v7 incidents in a 50 m corridor around the route of request 1 | Whether waypoints reproduce your preferred corridor, or what HERE Traffic adds over NDW |
+
+With `--ndw actueel_beeld.xml.gz` it also matches an NDW snapshot to the
+polyline of request 1 and prints anonymous counts (see
+[correlation](#correlating-ndw-events-with-the-route)). With the NDW snapshot
+it costs no further HERE requests.
+
+## Windows PowerShell instructions
+
+Run these from the repository root. All values below are fictional.
+
+```powershell
+# 1. Install the pinned dependencies once.
+uv sync --locked
+
+# 2. Put the key in the private credential file (skip if it is already there).
+if (-not (Test-Path .local.env)) { Copy-Item .local.env.example .local.env }
+notepad .local.env        # set HABIWISE_HERE_API_KEY=<your key>, save, close
+
+# 3. Describe the commute in a private file. Replace the fictional coordinates
+#    with your own; `via` is optional and may hold several points.
+@'
+origin = "52.00000,5.00000"
+destination = "52.10000,5.10000"
+via = ["52.05000,5.04000"]
+timezone = "Europe/Amsterdam"
+'@ | Set-Content -Encoding utf8 commute.local.toml
+
+# 4. Dry run: prints the plan, sends nothing, needs no key.
+uv run python scripts/here_routing_discovery.py --commute commute.local.toml
+
+# 5. Optional: one NDW snapshot to correlate (about 230 KB).
+Invoke-WebRequest https://opendata.ndw.nu/actueel_beeld.xml.gz -OutFile ndw.local.xml.gz
+
+# 6. Smoke test: sends up to four requests, once. Do not repeat it needlessly.
+uv run python scripts/here_routing_discovery.py --commute commute.local.toml --live --ndw ndw.local.xml.gz
+```
+
+Run it once on a weekday morning shortly before you leave, so the three
+departure times fall inside the commute. If the first request fails with `401`
+or `403` the script stops after that request. A `429` stops it too. Do not
+rerun it in a loop. To check the transaction count (see below), note your HERE
+usage in the dashboard before and after the run.
+
+Share the "Shareable summary" block from the console. Keep
+`here-discovery.local.json`, `commute.local.toml` and `ndw.local.xml.gz`
+private.
+
+## Capabilities
+
+| Question | Documented behaviour | Script reports |
+| --- | --- | --- |
+| Current, typical and free-flow duration | **[D]** [`duration`, `baseDuration`, `typicalDuration`](https://docs.here.com/routing/docs/routing-v8-duration): `duration` uses live traffic, history and free-flow, `typicalDuration` the time-of-day pattern, `baseDuration` free-flow speeds. `return=summary` gives per-section totals (add `typicalDuration` explicitly). `baseDuration` can exceed `duration`, so a "delay" can be negative. | All three totals, delay (`duration - baseDuration`) and the difference with typical |
+| Departure now vs 30 and 60 minutes | **[D]** [`departureTime`](https://docs.here.com/routing/docs/routing-v8-time-dependent-routing) projects the route forward in time; traffic is on by default. `departureTime=any` ("planning mode") ignores live and predicted traffic. | Requests 2 and 3; how far ahead HERE differentiates is **[?]** |
+| Alternative routes | **[D]** `alternatives` is 0 to 6; `return=routeLabels` names the two roads that differentiate a route ([guide](https://docs.here.com/routing/docs/routing-v8-get-alternative-routes)). Avoid options do not guarantee alternatives. | Up to two alternatives with labels, durations and road numbers |
+| Geometry | **[D]** `return=polyline` returns a [flexible polyline](https://docs.here.com/traffic-api/docs/filter-geospatial-here-traffic-api-v7-tutorials) per section. | Point count only; the script decodes it for correlation |
+| Road numbers, names, direction | **[D]** [`spans`](https://docs.here.com/routing/docs/routing-v8-span) `names` and `routeNumbers` (a route number has `value`, `language`, optional cardinal `direction` and level), plus `length`, `dynamicSpeedInfo` and `segmentRef`. Spans need the polyline and are indexed by polyline offset. | Metres per road number and direction, top road names (private file), metres with jam factor of 4 or more |
+| Corridor via waypoints | **[D]** `via=...!passThrough=true` passes a point without stopping, splitting the route or reversing; `passThrough` is unsupported on origin and destination. | Request 4: compares duration and road numbers against request 1 |
+| Incidents on the route | **[D]** `return=incidents` lists incidents per section. | Count by type and criticality only (descriptions are not kept) |
+| HERE Traffic corridor query | **[D]** [`/v7/incidents` and `/v7/flow`](https://docs.here.com/traffic-api/docs/filter-geospatial-here-traffic-api-v7-tutorials) accept `in=corridor:<flexible polyline>;r=<metres>` and require `locationReferencing`. | Request 4 when no `via` is configured; incident count |
+
+Field names inside `dynamicSpeedInfo` (`jamFactor`) and the Traffic response
+(`results[].incidentDetails`) are read defensively and are **[?]** until the
+smoke test. A missing field appears as zero, never as an error.
+
+## Correlating NDW events with the route
+
+No HERE request is needed to *test* the idea, only the route polyline of
+request 1 and an NDW snapshot:
+
+- **Position**: the script finds the nearest route segment for every NDW
+  vertex. Within 40 m counts as on the route; 40 to 150 m is reported as a
+  *near miss*, the signal for a parallel road or service lane.
+- **Opposite carriageway**: NDW point events carry a bearing and linear events a
+  polyline order. Comparing it with the route heading classifies *same*
+  (below 45 degrees), *opposite* (above 135) and *other*. The thresholds are
+  starting values **[?]**.
+- **Road references**: HERE `routeNumbers` and NDW AlertC codes (resolved to
+  road numbers through VILD, see the [NDW report](ndw-traffic.md)) use different
+  identifiers; HERE `segmentRef` points to HERE topology and cannot be joined
+  with NDW. Road number plus bearing is the practical link **[A]**.
+
+Result to expect **[A]**: geometry and direction filter well on motorways with
+separate carriageways, and are weakest at interchanges, slip roads and where a
+parallel road is closer than the GPS-like precision of the NDW point.
+
+## Cost, caching and fair use
+
+**Not verified.** Official pricing pages are rendered by script and could not be
+read in this discovery; third-party summaries disagree, so no figure below is
+relied on.
+
+- **Transaction counting [?]**: HERE meters Routing v8 per request. How
+  `alternatives`, `via` or `spans` change the count is not documented in the
+  pages read. The Waypoints Sequence API is documented as one transaction per
+  100 waypoints. Compare your dashboard before and after the smoke test.
+- **Free allowance [?]**: sources quote anywhere from 2,500 to 30,000
+  transactions a month and mention a payment method on file. Check your own
+  plan on the [HERE pricing page](https://www.here.com/get-started/pricing).
+- **Caching [?]**: the HERE Platform Terms are said to forbid caching beyond
+  what HTTP cache headers allow and to cap storage at 30 days (24 hours for
+  Japan). The script records `Cache-Control` and similar headers of each
+  response, so the smoke test shows what HERE allows. Read the current
+  [Platform Terms](https://www.here.com/terms/here-platform-terms) before
+  storing any HERE result.
+- **Fair use**: no polling rate is published in the pages read. Habiwise should
+  query on demand: only inside the configured commute window, a few departure
+  times, never per page view, with a short in-memory cache. This is a design
+  rule, not a HERE requirement **[A]**.
+
+## HERE Traffic corridor versus NDW
+
+Hypothesis **[A]**, to be tested with request 4 and `--ndw`: HERE adds a
+continuous *speed-based* signal (jam factor, delay in seconds) and
+queue/slowdown information on every road including municipal ones, while NDW
+names the cause (accident, closure, roadworks) with validity periods and is
+open data (CC0). HERE's value is the duration estimate for *your* route and
+departure time; its incident list probably overlaps NDW on motorways. Judge
+the overlap from the shareable summary: HERE incident count in the corridor
+against NDW events matched on the route.
+
+## EV routing (documentation only)
+
+**[D]** The same `routes` endpoint takes `ev[...]` parameters (consumption
+model, initial and maximum charge, charging curve, connector types). It can
+return consumption per section, state of charge and automatically added
+charging stops, see [EV routing](https://docs.here.com/routing/docs/routing-v8-ev-routing).
+`arrivalTime` is not supported with EV routing. Requests with `ev` count as
+"Routing EV" only when the EV fields are set, per the HERE SDK documentation
+(third-party summary **[?]**). Nothing here prevents adding it later: the
+request builder takes plain parameters, the response summary already totals
+per section, and no Habiwise contract depends on a car type. Habiwise
+does not implement EV routing.
+
+## Smoke test results
+
+To be completed by the maintainer. Paste only the shareable summary.
+
+| Item | Result |
+| --- | --- |
+| Requests sent, statuses | |
+| Duration now / free-flow / typical | |
+| Duration at +30 and +60 min | |
+| Alternatives returned and how they differ | |
+| Road numbers and directions in spans | |
+| `via` corridor equals the preferred route? | |
+| `Cache-Control` and rate-limit headers | |
+| Transactions counted in the HERE dashboard | |
+| HERE Traffic incidents vs NDW matches | |
+| NDW matches: same / opposite / near miss | |
+
+## Recommendation
+
+Decide after the smoke test. Provisionally **[A]**, the smallest useful next
+step (Task 028C) is a read-only, on-demand commute estimate: one route request
+for "leave now" and two later departures inside a commute window, shown as
+"about N minutes, M more than usual", with NDW events on the route explaining
+the delay. Keep waypoints (not alternatives) as the way to pin the preferred
+corridor if request 4 reproduces it, skip the HERE Traffic API unless it adds
+incidents NDW lacks, and store no HERE result beyond what the cache headers and
+terms allow.

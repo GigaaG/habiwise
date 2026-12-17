@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add a HERE Routing API v8 commute discovery (Task 028B):
+  `scripts/here_routing_discovery.py` and
+  [docs/integrations/here-routing.md](docs/integrations/here-routing.md). The
+  script sends at most four requests per explicit `--live` run, never retries,
+  reads the key `HABIWISE_HERE_API_KEY` from the private credential file and keeps
+  keys and coordinates out of its output. Exploratory only: no adapter,
+  scheduler or Morning Studio change, no new dependency, no live request in
+  tests. Smoke-test results are still to be recorded.
 - Add an NDW traffic data discovery report (Task 028A):
   [docs/integrations/ndw-traffic.md](docs/integrations/ndw-traffic.md) and the
   offline analysis script `scripts/ndw_discovery.py`. Exploratory only: no
