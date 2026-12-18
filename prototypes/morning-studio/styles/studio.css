@@ -222,7 +222,7 @@ button:focus { outline: none; }
 /* ---- Scene: Weather ------------------------------------------------------ */
 /* Left: now, 8-hour strip, two-hour precipitation and the day. Right: the radar. */
 .scene-weather { display: grid; grid-template-columns: minmax(0, 1fr) 640px; gap: 40px; }
-.w-left { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 150px 128px minmax(0, 1fr) 62px; gap: 24px; min-height: 0; min-width: 0; }
+.w-left { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 140px 144px minmax(0, 1fr) 62px; gap: 24px; min-height: 0; min-width: 0; }
 .w-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center; min-width: 0; }
 .w-now { display: flex; align-items: center; gap: 24px; }
 .w-now .w-icon { font-size: 96px; color: #fff; display: flex; }
@@ -238,7 +238,7 @@ button:focus { outline: none; }
 .w-side .advice h3 { font: 500 24px / 28px var(--font-system); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .w-side .advice p { display: none; }
 .w-side .advice .copy { min-width: 0; overflow: hidden; }
-.w-hourly { display: grid; grid-template-columns: repeat(8, 1fr); align-items: center; padding: 6px 12px; }
+.w-hourly { display: grid; grid-template-columns: repeat(8, 1fr); align-items: center; padding: 14px 20px; }
 .hour { display: grid; grid-template-rows: 22px 34px 30px 24px; justify-items: center; align-items: center; row-gap: 2px; }
 .hour .t { font: var(--caption-2); color: var(--label-secondary); }
 .hour.is-now .t { color: var(--label-primary); font-weight: 700; }
