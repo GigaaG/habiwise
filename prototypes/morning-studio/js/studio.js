@@ -263,7 +263,7 @@
   }
 
   // Sun times and expected developments as one chronological line.
-  function dayStrip(w) {
+  function dayStrip(w, solarHtml) {
     var s = w.solar;
     var rows = w.developments.map(function (d) { return { at: d.at, sym: "clock", text: nl.development(d.kind) }; });
     if (s.provenance.status !== "unavailable") {
@@ -275,9 +275,106 @@
     var daylight = s.provenance.status === "unavailable"
       ? esc(nl.unavailableReason[s.provenance.reason] || "Zonnetijden niet beschikbaar.")
       : "Daglicht " + esc(nl.duration(s.daylightSeconds)) + " (" + (change === 0 ? "gelijk" : (change > 0 ? "+" : "−") + Math.abs(change) + " min") + ")";
-    return '<div class="card w-day"><ul class="day-line">' + rows.map(function (r) {
+    return '<div class="card w-day' + (solarHtml ? " has-solar" : "") + (solarHtml && rows.length <= 2 ? " stack" : "") + '"><ul class="day-line">' + rows.map(function (r) {
       return '<li class="' + (r.sun ? "sun" : "") + '"><b>' + esc(r.at) + "</b>" + icon(r.sym) + "<span>" + esc(r.text) + "</span></li>";
-    }).join("") + (rows.length > 4 ? "" : '<li class="daylight">' + daylight + "</li>") + "</ul></div>";
+    }).join("") + (solarHtml || rows.length > 4 ? "" : '<li class="daylight">' + daylight + "</li>") + "</ul>" + (solarHtml || "") + "</div>";
+  }
+
+
+  // ---- solar production (modelled, gross) -----------------------------------
+  // Python models the production; these panels only draw what the snapshot holds.
+  function solarZone() { return { timeZone: (live && live.timezone) || TZ }; }
+  function solarChip(p) {
+    return p.status === "stale" ? '<span class="prov prov-stale">' + esc(nl.provenance.stale) + "</span>" : "";
+  }
+  var SUN = H.solar;
+
+  // Weer: no card of its own (the precipitation card needs the room). Each of the
+  // eight hours of the weather strip gets its expected output underneath, and the
+  // day strip carries the Dutch statements.
+  function solarCells(w) {
+    var p = w.production;
+    if (!p || p.status === "unavailable") return null;
+    var shown = w.hourly.slice(0, 8).map(function (h) {
+      var ms = Date.parse(h.validAt);
+      return p.hours.filter(function (x) { return x.startMs === ms; })[0] || null;
+    });
+    // One honest scale: the clear-sky power of these hours, so a grey day looks small.
+    var top = SUN.niceMax(Math.max.apply(null, shown.map(function (x) { return x && x.state !== "unknown" ? Math.max(x.powerW || 0, x.clearW) : 0; }).concat([1])));
+    return shown.map(function (x) {
+      if (!x || x.state === "unknown") return '<span class="sol is-unknown"><em></em></span>';
+      var on = x.powerW >= 0.5;
+      return '<span class="sol' + (p.status === "stale" ? " is-stale" : "") + '"><b>' + (on ? esc(SUN.power(x.powerW)) : "") + "</b><i style=\"width:" +
+        (on ? Math.max(4, (x.powerW / top) * 100) : 0) + '%"></i></span>';
+    });
+  }
+  function solarSay(w) {
+    var p = w.production;
+    if (!p) return "";
+    var tail = '<span class="sol-chip">' + solarChip(p) + "</span>";
+    if (p.status === "unavailable") {
+      return '<div class="solar-say is-off">' + icon("sun") + "<span><b>Zonneopbrengst</b><span>" + esc(SUN.reasonText(p.reason)) + "</span></span></div>";
+    }
+    var lines = SUN.summary(p, solarZone());
+    return '<div class="solar-say">' + icon("sun") + "<span><span class=\"l1\"><b>" + esc(lines[0]) + "</b>" + tail + "</span><span>" + esc(lines.slice(1).map(function (l, i) { return i && /^Hele dag/.test(l) ? "hele dag" + l.slice(17) : l; }).join(" · ")) + "</span></span></div>";
+  }
+
+  // Thuis: hourly production on exactly the time axis of the price chart.
+  function solarChart(p, c) {
+    if (!p) return "";
+    var zone = c.zone;
+    function pos(ms) { return ((ms - c.startMs) / (c.endMs - c.startMs)) * 100; }
+    if (p.status === "unavailable") {
+      return '<div class="card chart solar-chart is-off"><header><h3>Zonneopbrengst komende 24 uur</h3></header>' +
+        '<div class="tariff-status"><span class="estimated">' + icon("info") + esc(SUN.reasonText(p.reason)) + "</span></div></div>";
+    }
+    var g = SUN.chart(p, c.startMs, c.endMs, zone);
+    var bars = g.bars.map(function (x) {
+      var left = Math.max(0, pos(x.startMs));
+      var right = Math.min(100, pos(x.endMs));
+      var height = x.powerW >= 0.5 ? Math.max(2, (x.powerW / g.scaleW) * 100) : 0;
+      var cls = "bar" + (x.endMs <= c.nowMs ? " past" : "") + (x.startMs <= c.nowMs && c.nowMs < x.endMs ? " now" : "");
+      return '<div class="' + cls + '" style="left:' + left + "%;width:" + (right - left) + '%"><i style="height:' + height + '%"></i></div>';
+    }).join("");
+    // Unknown hours are left empty and hatched; the first block says why.
+    var spans = [];
+    g.unknown.forEach(function (x) {
+      var last = spans[spans.length - 1];
+      if (last && last.endMs === x.startMs) last.endMs = x.endMs; else spans.push({ startMs: x.startMs, endMs: x.endMs });
+    });
+    var gaps = spans.map(function (x, i) {
+      var left = Math.max(0, pos(x.startMs));
+      var right = Math.min(100, pos(x.endMs));
+      var label = i === 0 && right - left > 14 ? "<em>geen weersverwachting</em>" : "";
+      return '<div class="gap" style="left:' + left + "%;width:" + (right - left) + '%">' + label + "</div>";
+    }).join("");
+    // Clear-sky reference: a dashed stepped line over the hours that have one.
+    var path = "";
+    g.bars.forEach(function (x) {
+      if (!(x.clearW > 0.5)) return;
+      var y = 100 - (x.clearW / g.scaleW) * 100;
+      path += "M" + Math.max(0, pos(x.startMs)).toFixed(3) + " " + y.toFixed(3) + "H" + Math.min(100, pos(x.endMs)).toFixed(3);
+    });
+    var ref = path ? '<svg class="clear-ref" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="' + path + '"/></svg>' : "";
+    var dividers = "";
+    var ticks = "";
+    var axis = "";
+    for (var t = Math.ceil(c.startMs / 3600000) * 3600000; t < c.endMs; t += 3600000) {
+      var parts = H.briefing.zoneParts(t, zone);
+      if (parts.m !== 0) continue;
+      if (parts.h === 0) dividers += '<span class="midnight" style="left:' + pos(t) + '%"></span>';
+      if (parts.h % 3 === 0 && pos(t) > 3) {
+        ticks += '<span class="tick" style="left:' + pos(t) + '%"></span>';
+        axis += '<span style="left:' + pos(t) + '%">' + String(parts.h).padStart(2, "0") + "</span>";
+      }
+    }
+    var marker = '<span class="now-marker" style="left:' + pos(c.nowMs) + '%"></span>';
+    var scale = SUN.power(g.scaleW);
+    var note = "";
+    if (!g.anyPower && !g.unknown.length) note = '<div class="solar-empty">Geen zonneopbrengst verwacht</div>';
+    return '<div class="card chart solar-chart' + (p.status === "stale" ? " is-stale" : "") + '"><header><h3>Zonneopbrengst komende 24 uur · 0 tot ' + esc(scale) + "</h3>" +
+      '<div class="chart-legend">' + solarChip(p) + '<span class="swatch solar-sw">Verwacht</span><span class="swatch solar-ref-sw">Onbewolkt</span></div></header>' +
+      '<div class="bars solar">' + ticks + dividers + gaps + bars + ref + note + marker + '</div><div class="axis">' + axis + "</div>" + "</div>";
   }
 
   function renderWeather(b) {
@@ -294,21 +391,23 @@
         '<div class="card w-hourly"><p class="w-empty">' + esc(nl.unavailableReason[w.provenance.reason] || "Weergegevens zijn niet beschikbaar.") + "</p></div>" +
         rainCard + dayStrip(w) + "</div>" + radar;
     }
+    var cells = solarCells(w);
+    var say = solarSay(w);
     var hours = w.hourly.slice(0, 8).map(function (h, i) {
       var label = h.hour === Math.floor(nowHour) && i === 0 ? "Nu" : String(h.hour).padStart(2, "0") + ":00";
       var pp = h.precipitationMm > 0 ? nl.decimal(Math.round(h.precipitationMm * 10) / 10) + " mm" : h.precipitationProbability >= 20 ? h.precipitationProbability + "%" : "";
       return '<div class="hour' + (i === 0 ? " is-now" : "") + '"><span class="t">' + label + "</span>" +
-        icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.deg(h.temperatureC) + '</span><span class="pp">' + esc(pp) + "</span></div>";
+        icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.deg(h.temperatureC) + '</span><span class="pp">' + esc(pp) + "</span>" + (cells ? cells[i] || "" : "") + "</div>";
     }).join("");
     var wind = c.windBft === null ? "" : "<span>" + icon("wind") + esc(c.windDirection || "") + " " + c.windBft + " Bft</span>";
-    return '<div class="w-left"><div class="w-top"><div class="w-now"><span class="w-icon">' + icon(weatherSymbol(c.condition, Math.floor(nowHour), w.solar)) + "</span>" +
+    return '<div class="w-left' + (say ? " has-solar" : "") + (cells ? " has-cells" : "") + '"><div class="w-top"><div class="w-now"><span class="w-icon">' + icon(weatherSymbol(c.condition, Math.floor(nowHour), w.solar)) + "</span>" +
       '<div class="w-temp">' + nl.deg(c.temperatureC) + "</div>" +
       '<div class="w-text"><div class="w-cond">' + esc(nl.condition(c.condition)) + "</div>" +
       '<div class="w-meta"><span>Voelt als ' + nl.deg(c.feelsLikeC) + "</span>" + wind +
       "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span>" + (b.context.mode === "live" ? provChip(w.provenance) || weatherCredit(w.provenance) : "") + "</div></div></div>" +
       '<div class="w-side">' + w.advice.slice(0, 2).map(function (a) { return adviceCard(a); }).join("") + "</div></div>" +
       '<div class="card w-hourly">' + hours + "</div>" +
-      rainCard + dayStrip(w) + "</div>" + radar;
+      rainCard + dayStrip(w, say) + "</div>" + radar;
   }
 
   // Arrival, not drive length, decides whether an option is better. `sooner` is
@@ -442,9 +541,15 @@
   function renderHousehold(b) {
     var h = b.household;
     if (!h.chart) {
-      return '<div class="card chart"><header><h3>Stroomprijs komende 24 uur</h3><div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
+      var noPrices = '<div class="card chart"><header><h3>Stroomprijs komende 24 uur</h3><div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
         '<div class="tariff-status"><span class="estimated">' + icon("info") +
         esc(nl.unavailableReason[h.provenance.reason] || "Er zijn geen actuele stroomprijzen.") + "</span></div></div>";
+      if (!h.production) return noPrices;
+      // Same 24-hour window as the price chart would use, so the axis stays the same.
+      var at = now().getTime();
+      var from = Math.floor(at / 900000) * 900000;
+      var alone = { startMs: from, endMs: from + 24 * 3600000, nowMs: at, zone: solarZone() };
+      return '<div class="h-charts solar-only">' + noPrices + solarChart(h.production, alone) + "</div>";
     }
     var c = h.chart;
     var lo = c.minPrice;
@@ -461,20 +566,27 @@
     var marker = '<span class="now-marker" style="left:' + pos(c.nowMs) + '%"><span class="now-label">nu</span></span>';
     // Axis labels at every third local hour; midnight is drawn as a divider.
     var axis = "";
+    var ticks = "";
     var dividers = "";
     for (var t = Math.ceil(c.startMs / 3600000) * 3600000; t < c.endMs; t += 3600000) {
       var parts = H.briefing.zoneParts(t, c.zone);
       if (parts.m !== 0) continue;
       if (parts.h === 0) dividers += '<span class="midnight" style="left:' + pos(t) + '%"><em>morgen</em></span>';
-      if (parts.h % 3 === 0 && pos(t) > 3) axis += '<span style="left:' + pos(t) + '%">' + String(parts.h).padStart(2, "0") + "</span>";
+      if (parts.h % 3 === 0 && pos(t) > 3) {
+        axis += '<span style="left:' + pos(t) + '%">' + String(parts.h).padStart(2, "0") + "</span>";
+        ticks += '<span class="tick" style="left:' + pos(t) + '%"></span>';
+      }
     }
     var range = lo === null ? "" : " · " + esc(nl.money(lo)) + " tot " + esc(nl.money(hi)) + " per kWh";
     var gap = c.knownUntilMs !== null && c.knownUntilMs < c.endMs;
-    return '<div class="h-actions" style="--n:' + h.advice.length + '">' + h.advice.map(actionCard).join("") + "</div>" +
-      '<div class="card chart"><header><h3>Stroomprijs komende 24 uur' + range + "</h3>" +
+    var solarBlock = h.production ? solarChart(h.production, c) : "";
+    var priceCard = '<div class="card chart"><header><h3>Stroomprijs komende 24 uur' + range + "</h3>" +
       '<div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
-      '<div class="bars">' + dividers + bars + marker + '</div><div class="axis">' + axis + "</div>" +
+      '<div class="bars">' + (h.production ? ticks : "") + dividers + bars + marker + "</div>" +
+      (h.production ? "" : '<div class="axis">' + axis + "</div>") +
       (gap ? '<div class="tariff-status"><span class="estimated">' + icon("clock") + esc(gapNote(h, c)) + "</span></div>" : "") + "</div>";
+    return '<div class="h-actions" style="--n:' + h.advice.length + '">' + h.advice.map(actionCard).join("") + "</div>" +
+      (solarBlock ? '<div class="h-charts' + (h.production.status === "unavailable" ? " solar-off" : "") + '">' + priceCard + solarBlock + "</div>" : priceCard);
   }
 
   var SECTION = { national: "Landelijk", regional: "Regio Schagen", local: "Dichtbij" };
@@ -1047,6 +1159,7 @@
   // HERE, news publishers); details live here (docs/morning-studio.md#sources).
   var SOURCES = [
     { name: "Open-Meteo", what: "Weersverwachting.", terms: "Licentie CC BY 4.0.", changes: "Tijden en adviezen zijn lokaal omgerekend.", link: "open-meteo.com" },
+    { name: "Zonneopbrengst (berekend)", what: "Verwachte bruto opbrengst van jouw installatie, lokaal berekend uit de straling en temperatuur van Open-Meteo.", terms: "Open-Meteo: licentie CC BY 4.0. Modelschatting, geen meting en niet goedgekeurd door Open-Meteo of KNMI.", changes: "Uren van vandaag die al voorbij zijn zijn ook modelschattingen.", link: "open-meteo.com" },
     { name: "KNMI", what: "Neerslagradar (radar_forecast 2.0, KNMI Data Platform).", terms: "Licentie CC BY 4.0.", changes: "Omgerekend naar mm/u en herschaald rond je woning; niet goedgekeurd door KNMI.", link: "dataplatform.knmi.nl" },
     { name: "Kadaster (BRT)", what: "Kaartgegevens, Achtergrondkaart via PDOK.", terms: "Licentie CC BY 4.0.", changes: "Vereenvoudigd en opnieuw vormgegeven.", link: "pdok.nl" },
     { name: "HERE", what: "Reistijden en routes.", terms: "\u00a9 HERE, gebruikt volgens de HERE Platform Terms.", changes: "Maximaal twee uur lokaal bewaard.", link: "here.com" },
@@ -1104,6 +1217,9 @@
       nc.provenance.status, nc.advice ? nc.advice.code + nc.advice.computedAt : null, nc.steps.length && nc.steps[0].validAtMs,
       b.morning.advice.map(function (a) { return a.id + a.kind; }), b.weather.hourly.length && b.weather.hourly[0].hour,
       h.tariffs && h.tariffs.tomorrow.status,
+      // Solar: status and a coarse remaining-energy figure, so the panels follow the clock.
+      b.weather.production && [b.weather.production.status, b.weather.production.reason || null,
+        Math.round((b.weather.production.remainingWh || 0) / 50), b.weather.production.peak && b.weather.production.peak.atMs],
       // The rolling price window and its "nu" marker move every quarter-hour.
       h.chart && [h.chart.startMs, h.chart.slots.length],
       b.mobility && b.mobility.provenance ? b.mobility.provenance.status : null,
