@@ -1,9 +1,9 @@
 """The `solarProduction` block of the Morning Studio snapshot."""
 
 import json
-from typing import Any
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from _solar_support import DECEMBER, JUNE, clear, forecast, household
 
@@ -39,7 +39,10 @@ def _snapshot(
         fetch=lambda _: weather,
     )
     assert status == 0
-    return json.loads((directory / "live.local.json").read_text(encoding="utf-8"))
+    stored: dict[str, Any] = json.loads(
+        (directory / "live.local.json").read_text(encoding="utf-8")
+    )
+    return stored
 
 
 def _weather(tmp_path: Path, **options: int) -> WeatherForecast:
