@@ -98,7 +98,7 @@ it makes no request. Open `?scene=weather` and check the statement, the chart an
 animated map against a weather source of your choice.
 
 In step 4, check that the temperature, condition, wind and hourly strip match
-the forecast, that the chips read *Open-Meteo* and *Zonneplan*, that the price
+the forecast, that the weather shows the compact credit *Weerdata: Open-Meteo.com* (fresh data carries no other status label), that the price
 chart shows the next 24 hours from the current quarter hour (including tomorrow's
 prices once published), and that
 intervals without published prices stay empty. Press
@@ -259,6 +259,27 @@ it. Every data block says where it came from:
 | `stale` | Verouderd | Real, but older than its freshness window or for an earlier date. |
 | `unavailable` | Niet beschikbaar | Not configured or not built yet; the reason is shown. |
 | `simulated` | Gesimuleerd | Demonstration data. |
+
+Status and freshness stay in the snapshot, but the screens show a label only when
+something needs attention: fresh (`real`) data carries no green dot or provider
+label, while *Verouderd*, *Niet beschikbaar* and *Gesimuleerd* are always flagged.
+The "why" sheets still name the source in full. Screens never show command-line
+instructions: unavailable states read as short Dutch messages (for example *De radar
+is nog niet beschikbaar.*); how to refresh is in the guides. One unavailable provider
+leaves the other sections unaffected.
+
+### Sources and licences
+
+The settings sheet (sliders button, or `S`) has **Bronnen & licenties**: one central
+list of every source with its licence, a link and what Habiwise changed (Open-Meteo CC
+BY 4.0, KNMI CC BY 4.0, Kadaster BRT via PDOK CC BY 4.0, HERE Platform Terms, NDW CC0,
+Zonneplan, NOS/NH Nieuws RSS). Non-commercial use is not treated as an exemption from
+attribution. Compact attributions stay on the screens that need them: *Weerdata:
+Open-Meteo.com* (linked) beside the weather, *Bron: KNMI · Kaartgegevens: Kadaster
+(BRT), via PDOK* under the radar, *Route: © HERE · Kaartgegevens: Kadaster (BRT), via
+PDOK* on the route map, and the publisher on every news item. The Zonneplan terms
+check is still open (issue #77), so its attribution wording is unverified. The list
+lives in `js/studio.js` (`SOURCES`).
 
 The briefing contract (`habiwise.morning-briefing`, version `0.1.0`) is
 **unstable** and evolves directly while this is a prototype. Its shape:
@@ -475,7 +496,7 @@ The first row and the demonstration traffic screen use simulated scenarios. The 
 | ![Rain now: observed intensity, chart and radar.](assets/morning-studio/radar-raining.jpg) | ![Rain expected: statement, chart and forecast frame.](assets/morning-studio/radar-rain-expected.jpg) |
 | ![Dry, from a real KNMI file with a fictional household.](assets/morning-studio/radar-dry.jpg) | ![Stale radar: no advice.](assets/morning-studio/radar-stale.jpg) |
 | ![Incomplete data: only what the complete steps support.](assets/morning-studio/radar-missing-data.jpg) | ![Radar unavailable with reason.](assets/morning-studio/radar-unavailable.jpg) |
-| ![Onderweg on the shared PDOK basemap, fictional route, alternative and incident.](assets/morning-studio/onderweg-map.jpg) | |
+| ![Onderweg on the shared PDOK basemap, fictional route, alternative and incident.](assets/morning-studio/onderweg-map.jpg) | ![Bronnen & licenties sheet listing every source, licence and modification.](assets/morning-studio/bronnen-licenties.jpg) |
 | ![Morning scene with the departure advice first and pinned.](assets/morning-studio/commute-live-morning.jpg) | ![Traffic screen 40 minutes after the request: marked stale, the advice replaced by a note that the travel time is outdated.](assets/morning-studio/commute-live-stale.jpg) |
 | ![Traffic screen when the stored estimate has expired: no numbers, only the reason.](assets/morning-studio/commute-live-unavailable.jpg) | ![News scene with a rotating fictional lead story, its illustration, summary and source, and the next stories.](assets/morning-studio/news.jpg) |
 | ![News scene with a photo-led lead from fictional feeds and an original fixture photograph: a dark translucent panel over the lower part holds the headline, publisher and age.](assets/morning-studio/news-live.jpg) | ![News scene without a photograph: the intentional typography-led lead, the next stories from a national and a regional source and a status chip.](assets/morning-studio/news-text-only.jpg) |

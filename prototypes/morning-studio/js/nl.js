@@ -295,7 +295,7 @@
           why: "Geen andere route of latere start levert een merkbaar eerdere aankomst op. " + tail };
       case "commute-stale":
         return { title: "Reistijd verouderd", detail: "Berekend om " + p.calculatedAt + ": toen " + p.minutes + " min voor vertrek " + p.departAt + ".",
-          why: "Een vertrekadvies geldt voor het moment van berekenen. Vernieuw de momentopname met --refresh-commute voor een actueel advies." };
+          why: "Een vertrekadvies geldt voor het moment van berekenen. Het advies wordt weer actueel zodra de reistijd is ververst." };
       default:
         return { title: a.kind, detail: "", why: "" };
     }
@@ -339,28 +339,28 @@
   };
 
   var UNAVAILABLE_REASON = {
-    "missing-coordinates": "Stel coördinaten in of los je adres op om zonnetijden te berekenen.",
-    "missing-home": "Er is geen woning geconfigureerd.",
-    "missing-snapshot": "Er is nog geen lokale momentopname gemaakt.",
+    "missing-coordinates": "Zonnetijden zijn nog niet beschikbaar.",
+    "missing-home": "Er is nog geen woning ingesteld.",
+    "missing-snapshot": "Er zijn nog geen gegevens beschikbaar.",
     planned: "Komt in een volgende versie.",
-    "not-refreshed": "Nog geen weersverwachting opgehaald. Maak een momentopname met --refresh.",
-    expired: "De opgeslagen weersverwachting is verlopen. Maak een nieuwe momentopname met --refresh.",
-    "home-changed": "De opgeslagen verwachting hoort bij een andere woning. Haal een nieuwe op met --refresh.",
-    "no-cache": "Nog geen stroomprijzen. Haal ze op met python -m habiwise.zonneplan refresh --section prices.",
+    "not-refreshed": "De weersverwachting is nog niet beschikbaar.",
+    expired: "De weersverwachting is verlopen en wordt nog niet ververst.",
+    "home-changed": "De weersverwachting hoort bij een andere woning en wordt niet getoond.",
+    "no-cache": "De stroomprijzen zijn nog niet beschikbaar.",
     "not-selected": "Er is nog geen Zonneplan-huishouden gekozen.",
-    "no-current-prices": "De opgeslagen stroomprijzen gelden niet meer. Ververs ze en maak een nieuwe momentopname.",
+    "no-current-prices": "De stroomprijzen zijn verouderd en gelden niet meer.",
     "cache-invalid": "Het Zonneplan-bestand is onleesbaar en is ongewijzigd gelaten.",
     "clock-before-cache": "De klok staat vóór het tijdstip van de opgeslagen prijzen.",
   };
 
   // Precipitation and radar: reasons and the practical statement.
   var RADAR_REASON = {
-    "missing-snapshot": "Er is nog geen lokale momentopname gemaakt.",
-    "not-refreshed": "Nog geen radar opgehaald. Gebruik --refresh-radar.",
-    expired: "De laatste radarverwachting is verlopen. Haal een nieuwe op met --refresh-radar.",
+    "missing-snapshot": "De radar is nog niet beschikbaar.",
+    "not-refreshed": "De radar is nog niet beschikbaar.",
+    expired: "De laatste radarverwachting is verlopen.",
     clock: "De klok klopt niet met de opgeslagen radargegevens.",
-    "home-changed": "De opgeslagen radar hoort bij een andere woning of instelling. Haal hem opnieuw op met --refresh-radar.",
-    demo: "De radar toont alleen echte gegevens: start met --refresh-radar.",
+    "home-changed": "De radar hoort bij een andere woning of instelling en wordt niet getoond.",
+    demo: "De radar toont alleen echte gegevens en is in dit scenario niet beschikbaar.",
   };
 
   function clock(iso) { return iso ? iso.slice(11, 16) : null; }
@@ -409,9 +409,9 @@
   };
 
   var MOBILITY_REASON = {
-    "not-configured": "Er is geen woon-werkroute ingesteld. Zie docs/commute.md.",
-    "not-refreshed": "Nog geen reistijd opgehaald. Maak een momentopname met --commute en --refresh-commute.",
-    expired: "De opgeslagen reistijd is verlopen. Vraag een nieuwe aan met --refresh-commute.",
+    "not-configured": "Er is nog geen woon-werkroute ingesteld.",
+    "not-refreshed": "De reistijd is nog niet beschikbaar.",
+    expired: "De reistijd is verlopen en wordt nog niet ververst.",
     clock: "De klok staat vóór het tijdstip van de opgeslagen reistijd.",
   };
 

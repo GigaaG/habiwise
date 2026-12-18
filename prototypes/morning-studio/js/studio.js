@@ -56,7 +56,19 @@
   function scenario(id) {
     return H.scenarios.filter(function (s) { return s.id === id; })[0];
   }
+  // Normal, fresh data carries no status label: provenance and freshness stay
+  // in the snapshot. Only stale, unavailable and simulated data are flagged.
   function provChip(p) {
+    if (!p || p.status === "real") return "";
+    return provDetail(p);
+  }
+  // Open-Meteo requires attribution with a link next to its data.
+  function weatherCredit(p) {
+    if (!p || p.status !== "real" || p.sourceLabel !== "Open-Meteo") return "";
+    return '<a class="credit" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" tabindex="-1">Weerdata: Open-Meteo.com</a>';
+  }
+  // The "why" sheets name the source in full, without a status dot when fresh.
+  function provDetail(p) {
     if (!p) return "";
     var label = p.status === "real" && p.sourceLabel ? p.sourceLabel : nl.provenance[p.status];
     if (p.status === "stale" && p.sourceLabel) label += " · " + (/^[A-Z][a-z]/.test(p.sourceLabel) ? p.sourceLabel.charAt(0).toLowerCase() + p.sourceLabel.slice(1) : p.sourceLabel);
@@ -293,7 +305,7 @@
       '<div class="w-temp">' + nl.deg(c.temperatureC) + "</div>" +
       '<div class="w-text"><div class="w-cond">' + esc(nl.condition(c.condition)) + "</div>" +
       '<div class="w-meta"><span>Voelt als ' + nl.deg(c.feelsLikeC) + "</span>" + wind +
-      "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span>" + (b.context.mode === "live" ? provChip(w.provenance) : "") + "</div></div></div>" +
+      "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span>" + (b.context.mode === "live" ? provChip(w.provenance) || weatherCredit(w.provenance) : "") + "</div></div></div>" +
       '<div class="w-side">' + w.advice.slice(0, 2).map(function (a) { return adviceCard(a); }).join("") + "</div></div>" +
       '<div class="card w-hourly">' + hours + "</div>" +
       rainCard + dayStrip(w) + "</div>" + radar;
@@ -934,7 +946,7 @@
         "<h2>" + esc(copy.title) + '</h2><p class="lead">' + esc(copy.detail) + "</p>" +
         '<dl class="why-grid"><dt>Uitleg</dt><dd>' + esc(copy.why) + "</dd>" +
         (a.id === "departure" && b.mobility && b.mobility.live ? "" : "<dt>Zekerheid</dt><dd>" + esc(nl.certainty[a.certainty]) + "</dd>") +
-        "<dt>Gegevens</dt><dd>" + provChip(adviceProvenance(a)) + "</dd></dl>" +
+        "<dt>Gegevens</dt><dd>" + provDetail(adviceProvenance(a)) + "</dd></dl>" +
         (a.id === "departure" && b.mobility && b.mobility.journey && a.kind !== "commute-stale" ? "<h3 class=\"compare-title\">Vergelijking op aankomsttijd</h3>" + comparisonRows(b.mobility) : "") +
         '<div class="actions">' + closeButton() + "</div></div>";
     }
@@ -951,7 +963,7 @@
       return '<div class="sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon(e.kind) + esc(nl.event[e.kind]) + "</div>" +
         "<h2>" + esc(ev.title) + '</h2><p class="lead">' + esc(ev.detail) + "</p>" +
         '<dl class="why-grid"><dt>Situatie</dt><dd>' + esc(e.detail || ev.title) + "</dd><dt>Betekenis</dt><dd>" + esc(meaning) + "</dd>" +
-        "<dt>Gegevens</dt><dd>" + provChip(b.mobility.provenance) + "</dd></dl>" +
+        "<dt>Gegevens</dt><dd>" + provDetail(b.mobility.provenance) + "</dd></dl>" +
         '<div class="actions">' + closeButton() + "</div></div>";
     }
     if (parts[0] === "news" && b.news.live) {
@@ -963,7 +975,7 @@
         (story.introduction ? "<p>" + esc(story.introduction) + "</p>" : "") +
         '<dl class="why-grid"><dt>Bron</dt><dd class="source-line">' + sourceMark(story.source) + "</dd>" +
         (when ? "<dt>Gepubliceerd</dt><dd>" + esc(when) + "</dd>" : "") +
-        "<dt>Gegevens</dt><dd>" + provChip({ status: story.provenance, sourceLabel: "Via RSS van " + story.source.name }) + "</dd></dl>" +
+        "<dt>Gegevens</dt><dd>" + provDetail({ status: story.provenance, sourceLabel: "Via RSS van " + story.source.name }) + "</dd></dl>" +
         '<div class="actions"><a class="pill" tabindex="-1" data-focus data-focus-id="news-open" data-autofocus data-action="link" href="' + esc(story.url) + '" target="_blank" rel="noopener noreferrer">' +
         icon("newspaper") + "Lees het volledige artikel bij " + esc(story.source.name) + "</a>" + closeButton() + "</div></div>";
     }
@@ -1006,16 +1018,42 @@
     if (parts[0] === "scenario") {
       var options = H.scenarios.map(function (s) { return { id: s.id, label: s.label, description: s.description }; });
       if (live) options.unshift({ id: "today", label: "Vandaag (lokaal)", description: "Echte klok, zon, weer, stroomprijzen, reistijd en nieuws (als ingesteld)" });
-      return '<div class="sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon("sliders") + "Demonstratie</div>" +
+      return '<div class="sheet scenario-sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon("sliders") + "Demonstratie</div>" +
         '<h2>Kies een scenario</h2><p class="lead">De demonstratiescenario\'s gebruiken fictieve, gesimuleerde gegevens.</p><div class="options">' +
         options.map(function (o) {
           var selected = o.id === state.scenarioId;
           return '<button type="button" tabindex="-1" class="option' + (selected ? " is-selected" : "") + '" data-focus data-focus-id="sc-' + o.id + '" data-action="scenario:' + o.id + '"' + (selected ? " data-autofocus" : "") + ">" +
             "<span><b>" + esc(o.label) + "</b><span>" + esc(o.description) + "</span></span>" + icon("check") + "</button>";
-        }).join("") + "</div></div>";
+        }).join("") + '</div><div class="actions">' +
+        '<button type="button" tabindex="-1" class="pill" data-focus data-focus-id="sc-sources" data-action="sheet:sources">' + icon("info") + "Bronnen &amp; licenties</button>" +
+        closeButton() + "</div></div>";
+    }
+    if (parts[0] === "sources") {
+      var rows = SOURCES.map(function (s) {
+        return "<dt>" + esc(s.name) + "</dt><dd><b>" + esc(s.what) + "</b> " + esc(s.terms) + (s.changes ? " <span class=\"src-note\">" + esc(s.changes) + "</span>" : "") +
+          ' <span class="src-link">' + esc(s.link) + "</span></dd>";
+      }).join("");
+      return '<div class="sheet sources-sheet" role="dialog" aria-modal="true" aria-labelledby="sources-title"><div class="eyebrow">' + icon("info") + "Bronnen &amp; licenties</div>" +
+        '<h2 id="sources-title">Waar de gegevens vandaan komen</h2>' +
+        '<p class="lead">Ook bij persoonlijk, niet-commercieel gebruik noemt Habiwise de bronnen en de voorwaarden. Gegevens worden lokaal bewerkt; de bewerkingen staan erbij.</p>' +
+        '<dl class="src-grid">' + rows + "</dl>" +
+        '<div class="actions">' + closeButton() + "</div></div>";
     }
     return "";
   }
+
+  // Central source register for the "Bronnen & licenties" sheet. Compact
+  // attributions stay on the screens that need them (Open-Meteo, KNMI, Kadaster,
+  // HERE, news publishers); details live here (docs/morning-studio.md#sources).
+  var SOURCES = [
+    { name: "Open-Meteo", what: "Weersverwachting.", terms: "Licentie CC BY 4.0.", changes: "Tijden en adviezen zijn lokaal omgerekend.", link: "open-meteo.com" },
+    { name: "KNMI", what: "Neerslagradar (radar_forecast 2.0, KNMI Data Platform).", terms: "Licentie CC BY 4.0.", changes: "Omgerekend naar mm/u en herschaald rond je woning; niet goedgekeurd door KNMI.", link: "dataplatform.knmi.nl" },
+    { name: "Kadaster (BRT)", what: "Kaartgegevens, Achtergrondkaart via PDOK.", terms: "Licentie CC BY 4.0.", changes: "Vereenvoudigd en opnieuw vormgegeven.", link: "pdok.nl" },
+    { name: "HERE", what: "Reistijden en routes.", terms: "\u00a9 HERE, gebruikt volgens de HERE Platform Terms.", changes: "Maximaal twee uur lokaal bewaard.", link: "here.com" },
+    { name: "NDW", what: "Meldingen op de weg.", terms: "Open data, CC0 1.0.", changes: "Gefilterd op jouw route.", link: "opendata.ndw.nu" },
+    { name: "Zonneplan", what: "Dynamische stroomprijzen.", terms: "Voorwaarden van Zonneplan; controle van het gebruik loopt nog.", changes: "", link: "zonneplan.nl" },
+    { name: "NOS en NH Nieuws", what: "Koppen via officiële RSS-feeds.", terms: "Ongewijzigd, met naam van de uitgever en link naar het artikel.", changes: "", link: "nos.nl, nhnieuws.nl" },
+  ];
 
   // ---- input ---------------------------------------------------------------
   var KEYS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };

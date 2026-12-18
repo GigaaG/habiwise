@@ -38,7 +38,7 @@ privacy-focused home intelligence.
   scene shows the real KNMI rain radar for your household: the intensity now, a
   two-hour forecast, a practical statement such as "Over 20 minuten regen." and
   an animated regional map on a dark PDOK basemap (coastline, IJsselmeer, motorways
-  and place names; the same map carries the **Onderweg** route), after an explicit
+  and place names; the same map carries the **Onderweg** route; a **Bronnen & licenties** sheet lists every source and licence), after an explicit
   `--refresh-radar` (needs its own
   KNMI Open Data API key; checked offline and once against a real file, not yet
   smoke-tested live). Seven demonstration scenarios run on fictional data. News is early: photographs are off

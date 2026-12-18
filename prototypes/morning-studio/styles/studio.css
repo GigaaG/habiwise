@@ -198,6 +198,9 @@ button:focus { outline: none; }
 .prov-unavailable { --dot: transparent; }
 .prov-unavailable::before { border: 2px dashed var(--prov-unavailable); width: 10px; height: 10px; }
 .prov-simulated { --dot: var(--prov-simulated); }
+.sheet .prov-real::before { display: none; }
+.credit { font: var(--caption-2); color: var(--label-secondary); text-decoration: none; }
+.credit:hover { text-decoration: underline; }
 
 /* ---- Scene: Morning ------------------------------------------------------ */
 .scene-morning { display: grid; grid-template-columns: 1fr 820px; grid-template-rows: minmax(0, 1fr); column-gap: 80px; }
@@ -294,11 +297,11 @@ button:focus { outline: none; }
 .rm svg, .rm canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .rm-rain { filter: blur(2px); }
 /* The shared base map (basemap.js): restrained, so rain and routes stay the focus. */
-.bm-sea { fill: #0a1422; }
-.bm-land { fill: #20324a; }
-.bm-wood { fill: #1f3840; }
-.bm-urban { fill: #2a3f5c; }
-.bm-water { fill: #0a1422; stroke: rgba(150, 185, 225, 0.22); stroke-width: 1; stroke-linejoin: round; }
+.bm-sea { fill: #06101f; }
+.bm-land { fill: #2a3e58; }
+.bm-wood { fill: #29413f; }
+.bm-urban { fill: #364d6b; }
+.bm-water { fill: #06101f; stroke: rgba(150, 185, 225, 0.22); stroke-width: 1; stroke-linejoin: round; }
 .bm-rail { fill: none; stroke: rgba(190, 210, 240, 0.12); stroke-width: 1; stroke-dasharray: 5 4; }
 .bm-road { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .bm-regional { stroke: rgba(200, 215, 240, 0.1); stroke-width: 1; }
@@ -582,3 +585,15 @@ button:focus { outline: none; }
 @keyframes photo-in { from { opacity: 0; } }
 
 .flag { white-space: nowrap; }
+
+/* Bronnen & licenties */
+.scenario-sheet { padding: 32px 64px; }
+.scenario-sheet .lead { font: var(--body); margin: 0 0 20px; }
+.scenario-sheet .option { padding: 14px 32px; }
+.sources-sheet { padding: 32px 56px; }
+.sources-sheet .lead { font: var(--body); margin: 0 0 16px; }
+.src-grid { display: grid; grid-template-columns: 220px 1fr; row-gap: 10px; column-gap: 28px; margin: 0; font: 400 22px / 28px var(--font-system); }
+.src-grid dt { color: var(--label-primary); font-weight: 600; }
+.src-grid dd { margin: 0; color: var(--label-secondary); }
+.src-grid b { font-weight: 600; color: var(--label-primary); }
+.src-link, .src-note { color: var(--label-tertiary); }

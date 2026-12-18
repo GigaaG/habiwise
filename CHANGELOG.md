@@ -12,7 +12,12 @@
   Terms section 2(a)(iii) with attribution; `base_map = false` in `commute.local.toml`
   keeps the route-only drawing. The precipitation chart now shows measured or forecast
   zero precipitation (green, legend "Droog") distinctly from missing data (hatched), and
-  the two-line umbrella advice card no longer truncates. See the
+  the two-line umbrella advice card no longer truncates. The map has more land/water
+  contrast. Fresh data no longer shows green dots or provider labels (stale,
+  unavailable and simulated data are still flagged), screens show short Dutch messages
+  instead of command-line instructions, and a new **Bronnen & licenties** sheet in the
+  settings lists every source, licence and modification, while compact attributions
+  (Open-Meteo link, KNMI, Kadaster, HERE, publishers) stay where required. See the
   [guide](docs/integrations/pdok-basemap.md).
 
 - Add real rain radar to Morning Studio (Task 030): a provider-neutral precipitation

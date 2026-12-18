@@ -113,9 +113,7 @@
     out += '<g class="scale"><polyline points="30,' + (HEIGHT - 34) + " 30," + (HEIGHT - 24) + " " + (30 + bar).toFixed(1) + "," + (HEIGHT - 24) + " " + (30 + bar).toFixed(1) + "," + (HEIGHT - 34) +
       '" fill="none" stroke="#fff" stroke-width="3"/><text x="' + (30 + bar / 2).toFixed(1) + '" y="' + (HEIGHT - 44) + '" text-anchor="middle" font-size="22" fill="#fff">' + kilometres(step) + "</text></g>";
     out += '<g class="north"><polygon points="' + (W - 40) + ",32 " + (W - 52) + ",62 " + (W - 28) + ',62" fill="#fff"/><text x="' + (W - 40) + '" y="92" text-anchor="middle" font-size="22" fill="#fff">N</text></g>';
-    if (base) {
-      out += '<text class="bm-attr" x="' + (W - 14) + '" y="' + (HEIGHT - 12) + '" text-anchor="end">Route: © HERE · ' + esc(H.basemap.attribution(base)) + "</text>";
-    }
+    out += '<text class="bm-attr" x="' + (W - 14) + '" y="' + (HEIGHT - 12) + '" text-anchor="end">Route: © HERE' + (base ? " · " + esc(H.basemap.attribution(base)) : "") + "</text>";
     return '<svg class="route-map" viewBox="0 0 ' + W + " " + HEIGHT + '" role="img" aria-label="' + esc(label) + '">' + out + "</svg>";
   }
 

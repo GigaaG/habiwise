@@ -56,7 +56,7 @@
     }
     if (!nc.advice) {
       return '<div class="rain-statement"><div class="rs-title muted">' + (st === "stale" ? "Radargegevens zijn verouderd" : "Advies verouderd") +
-        '</div><div class="rs-detail">Een praktisch advies vraagt verse gegevens: gebruik --refresh-radar.</div></div>';
+        '</div><div class="rs-detail">Een praktisch advies vraagt verse radargegevens.</div></div>';
     }
     var r = nl.rain(nc.advice, nowMs);
     return '<div class="rain-statement tone-' + esc(r.tone) + '"><div class="rs-title">' + esc(r.title) + '</div><div class="rs-detail">' + esc(r.detail) + "</div></div>";
@@ -158,7 +158,7 @@
       head + '<div class="rm" style="--size:' + radar.size + '">' + baseSvg(radar) + '<canvas class="rm-rain" width="' + radar.size * UP + '" height="' + radar.size * UP + '"></canvas>' + overlaySvg(radar) +
       '<div class="rm-badge"><b data-rm="kind"></b><span data-rm="time"></span></div></div>' +
       '<div class="rm-track" aria-hidden="true">' + dots + "</div>" + legendHtml() +
-      '<footer class="rm-foot">' + "Bron: KNMI" + (p.licence ? " · " + esc(p.licence) : "") + (radar.map ? " · " + H.basemap.attribution(radar.map) : " · kaart niet geladen") + "</footer></button>";
+      '<footer class="rm-foot">' + "Bron: KNMI" + (radar.map ? " · " + H.basemap.attribution(radar.map) : " · kaart niet beschikbaar") + "</footer></button>";
   }
 
   // ---- animation ---------------------------------------------------------------

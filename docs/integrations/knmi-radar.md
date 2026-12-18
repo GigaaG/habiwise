@@ -85,7 +85,7 @@ uv run --locked python -m habiwise.morning_studio household.local.toml --radar r
   maintain) to keep the data fresh.
 - Redirects are refused, the file is capped at 8 MiB, and requests send a
   descriptive User-Agent.
-- Attribution is shown in the studio: **Bron: KNMI**, derived and not endorsed by KNMI, and *Kaartgegevens: Kadaster (BRT), via PDOK*.
+- Attribution in the studio: **Bron: KNMI** and *Kaartgegevens: Kadaster (BRT), via PDOK* under the radar; the licence (CC BY 4.0), the dataset and the modifications (converted to mm/h, resampled, not endorsed by KNMI) are in **Bronnen & licenties** in the settings sheet.
 
 ## Windows smoke test
 
@@ -150,7 +150,7 @@ What to check:
   *Verwachting* with minutes ahead; the animation loops calmly and pauses with
   Enter; with reduced motion in Windows it shows one still frame.
 - Arrow keys reach the radar card; nothing overlaps at 1920 × 1080.
-- After more than 15 minutes without a refresh the chips read *verouderd* and the
+- After more than 15 minutes without a refresh the radar shows *Verouderd* and the
   statement says the advice is outdated; the studio never asks KNMI for anything.
 - Onderweg: the route follows the real motorways on the map, alternatives are
   dotted, the attribution reads *Route: © HERE · Kaartgegevens: Kadaster (BRT),
