@@ -657,3 +657,7 @@ button:focus { outline: none; }
 /* Sun times keep their single line; the solar statements sit on a second line of the same card. */
 .w-day.has-solar { flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; padding: 12px 30px; }
 .w-day.has-solar .solar-say { justify-content: flex-start; }
+.solar-say .l1 > span:not(.sol-chip) { color: var(--label-secondary); font-weight: 500; font-size: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.solar-say .l1 { flex-wrap: nowrap; }
+.solar-say > span.l1 { flex-direction: row; align-items: baseline; gap: 6px 18px; }
+.w-day.has-solar { padding: 10px 30px 12px; gap: 6px; }

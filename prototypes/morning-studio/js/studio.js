@@ -258,7 +258,7 @@
   }
 
   // Sun times and expected developments as one chronological line.
-  function dayStrip(w, solarHtml) {
+  function dayStrip(w, solarHtml, chipHtml) {
     var s = w.solar;
     var rows = w.developments.map(function (d) { return { at: d.at, sym: "clock", text: nl.development(d.kind) }; });
     if (s.provenance.status !== "unavailable") {
@@ -266,13 +266,9 @@
       rows.push({ at: s.sunset, sym: "sunset", text: "Zon onder", sun: true });
     }
     rows.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
-    var change = Math.round((s.daylightChangeSeconds || 0) / 60);
-    var daylight = s.provenance.status === "unavailable"
-      ? esc(nl.unavailableReason[s.provenance.reason] || "Zonnetijden niet beschikbaar.")
-      : "Daglicht " + esc(nl.duration(s.daylightSeconds)) + " (" + (change === 0 ? "gelijk" : (change > 0 ? "+" : "−") + Math.abs(change) + " min") + ")";
     return '<div class="card w-day' + (solarHtml ? " has-solar" : "") + '"><ul class="day-line">' + rows.map(function (r) {
       return '<li class="' + (r.sun ? "sun" : "") + '"><b>' + esc(r.at) + "</b>" + icon(r.sym) + "<span>" + esc(r.text) + "</span></li>";
-    }).join("") + (rows.length > 4 ? "" : '<li class="daylight">' + daylight + "</li>") + "</ul>" + (solarHtml || "") + "</div>";
+    }).join("") + (s.provenance.status === "unavailable" ? '<li class="daylight">' + esc(nl.unavailableReason[s.provenance.reason] || "Zonnetijden niet beschikbaar.") + "</li>" : "") + (chipHtml ? '<li class="daylight">' + chipHtml + "</li>" : "") + "</ul>" + (solarHtml || "") + "</div>";
   }
 
 
@@ -308,12 +304,11 @@
   function solarSay(w) {
     var p = w.production;
     if (!p) return "";
-    var tail = '<span class="sol-chip">' + solarChip(p) + "</span>";
     if (p.status === "unavailable") {
       return '<div class="solar-say is-off">' + icon("sun") + "<span><b>Zonneopbrengst</b><span>" + esc(SUN.reasonText(p.reason)) + "</span></span></div>";
     }
     var lines = SUN.summary(p, solarZone());
-    return '<div class="solar-say">' + icon("sun") + "<span><span class=\"l1\"><b>" + esc(lines[0]) + "</b>" + tail + "</span><span>" + esc(lines.slice(1).map(function (l, i) { return i && /^Hele dag/.test(l) ? "hele dag" + l.slice(17) : l; }).join(" · ")) + "</span></span></div>";
+    return '<div class="solar-say">' + icon("sun") + '<span class="l1"><b>' + esc(lines[0]) + "</b>" + (lines[1] ? "<span>" + esc(lines[1]) + "</span>" : "") + "</span></div>";
   }
 
   // Thuis: hourly production on exactly the time axis of the price chart.
@@ -399,7 +394,7 @@
       "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span>" + (b.context.mode === "live" ? provChip(Object.assign({}, w.provenance, { sourceLabel: null })) : "") + "</div></div></div>" +
       '<div class="w-side">' + w.advice.slice(0, 2).map(function (a) { return adviceCard(a); }).join("") + "</div></div>" +
       '<div class="card w-hourly' + (anyPp ? " has-pp" : "") + (cells ? " has-sol" : "") + '">' + hours + "</div>" +
-      rainCard + dayStrip(w, say) + "</div>" + radar;
+      rainCard + dayStrip(w, say, w.production && w.production.status === "stale" ? solarChip(w.production) : "") + "</div>" + radar;
   }
 
   // Arrival, not drive length, decides whether an option is better. `sooner` is
