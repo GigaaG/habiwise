@@ -63,7 +63,7 @@ def _today(result: SolarForecast) -> DayForecast:
 
 
 def _energy(result: SolarForecast, day: int = 0) -> float:
-    value = result.days[day].energy_wh
+    value = result.days[day].covered_energy_wh
     assert value is not None
     return value
 
@@ -129,7 +129,7 @@ def test_weather_series_equals_clear_sky_series_under_clear_weather_and_referenc
     )
     for day in result.days:
         # Equal up to the hour-mean smoothing in the sunrise and sunset hours.
-        assert day.energy_wh == pytest.approx(day.clear_sky_energy_wh, rel=0.01)
+        assert day.covered_energy_wh == pytest.approx(day.clear_sky_energy_wh, rel=0.01)
     assert _today(result).peak is not None
     clear_sky_peak, peak = _today(result).clear_sky_peak, _today(result).peak
     assert (
@@ -188,7 +188,7 @@ def test_night_is_zero_with_or_without_weather_and_daylight_without_weather_is_u
     assert all(i.expected is None for i in daylight)
     assert without.availability.status is AvailabilityStatus.UNAVAILABLE
     assert without.availability.reason == "not-refreshed"
-    assert _today(without).energy_wh is None
+    assert _today(without).covered_energy_wh is None
     # The clear-sky reference never needs weather.
     assert (
         _today(without).clear_sky_energy_wh == _today(with_weather).clear_sky_energy_wh
@@ -289,9 +289,9 @@ def test_energy_is_power_times_elapsed_time_and_sums_consistently() -> None:
         output = item.expected
         assert output is not None
         assert output.ac_energy_wh == pytest.approx(output.ac_power_w * 1.0)
-        assert sum(output.sub_interval_ac_energy_wh) == pytest.approx(
-            output.ac_energy_wh
-        )
+        assert sum(
+            step.ac_power_w * step.hours for step in output.sub_steps
+        ) == pytest.approx(output.ac_energy_wh)
         assert sum(a.ac_energy_wh for a in output.arrays) == pytest.approx(
             output.ac_energy_wh
         )
@@ -302,11 +302,11 @@ def test_energy_is_power_times_elapsed_time_and_sums_consistently() -> None:
             if (i.start + HOUR / 2).astimezone(AMSTERDAM.timezone).date()
             == day.local_date
         ]
-        assert day.energy_wh == pytest.approx(
+        assert day.covered_energy_wh == pytest.approx(
             sum(i.expected.ac_energy_wh for i in members if i.expected)
         )
         assert sum(a.ac_energy_wh for a in day.arrays) == pytest.approx(
-            day.energy_wh or 0
+            day.covered_energy_wh or 0
         )
 
 
@@ -320,7 +320,7 @@ def test_remaining_production_counts_only_energy_after_now() -> None:
     assert item.remaining_ac_energy_wh(item.start) == item.expected.ac_energy_wh
     assert item.remaining_ac_energy_wh(item.end) == 0.0
     assert item.remaining_ac_energy_wh(now) == pytest.approx(
-        sum(item.expected.sub_interval_ac_energy_wh[3:])
+        sum(step.ac_power_w * step.hours for step in item.expected.sub_steps[3:])
     )
     after = sum(
         i.expected.ac_energy_wh
@@ -336,9 +336,7 @@ def test_remaining_production_counts_only_energy_after_now() -> None:
     assert _today(result).remaining_complete
 
 
-def test_missing_irradiance_is_unknown_not_zero_and_totals_become_lower_bounds() -> (
-    None
-):
+def test_missing_irradiance_is_unknown_not_zero_and_the_day_is_partial() -> None:
     install = _install(_array(180, 35))
     data = forecast(JUNE, AMSTERDAM, clear())
     weather = weather_from_forecast(data)
@@ -373,8 +371,10 @@ def test_missing_irradiance_is_unknown_not_zero_and_totals_become_lower_bounds()
     assert unknown[0].expected is None and unknown[0].clear_sky.ac_energy_wh > 0
     today, reference = _today(result), _today(whole)
     assert not today.complete and today.unknown_intervals == 1
-    assert today.energy_wh is not None and reference.energy_wh is not None
-    assert today.energy_wh < reference.energy_wh
+    assert (
+        today.covered_energy_wh is not None and reference.covered_energy_wh is not None
+    )
+    assert today.covered_energy_wh < reference.covered_energy_wh
     assert not today.remaining_complete
     assert result.days[1].complete
     assert result.availability.status is AvailabilityStatus.PARTIAL
@@ -386,7 +386,7 @@ def test_missing_temperature_or_wind_makes_daylight_unknown() -> None:
     daylight = [i for i in result.intervals if i.state is IntervalState.UNKNOWN]
     assert daylight
     assert {i.unknown_reason for i in daylight} == {UnknownReason.MISSING_AMBIENT}
-    assert _today(result).energy_wh is None
+    assert _today(result).covered_energy_wh is None
 
 
 def test_a_short_forecast_window_leaves_the_later_day_incomplete() -> None:
@@ -395,8 +395,8 @@ def test_a_short_forecast_window_leaves_the_later_day_incomplete() -> None:
     tomorrow = result.days[1]
     assert not tomorrow.complete and tomorrow.unknown_intervals > 0
     assert (
-        tomorrow.energy_wh is not None
-        and tomorrow.energy_wh < tomorrow.clear_sky_energy_wh
+        tomorrow.covered_energy_wh is not None
+        and tomorrow.covered_energy_wh < tomorrow.clear_sky_energy_wh
     )
     unknown = [i for i in result.intervals if i.state is IntervalState.UNKNOWN]
     assert {i.unknown_reason for i in unknown} == {UnknownReason.NOT_IN_FORECAST}
@@ -412,8 +412,8 @@ def test_elapsed_daylight_outside_the_stored_forecast_is_incomplete_not_zero() -
     today = _today(result)
     assert not today.complete and today.remaining_complete
     assert result.availability.status is AvailabilityStatus.AVAILABLE
-    assert today.energy_wh is not None
-    assert today.energy_wh < today.clear_sky_energy_wh
+    assert today.covered_energy_wh is not None
+    assert today.covered_energy_wh < today.clear_sky_energy_wh
 
 
 @pytest.mark.parametrize(

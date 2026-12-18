@@ -152,43 +152,51 @@ def _print(
 
 def _print_day(label: str, day: DayForecast, forecast: SolarForecast) -> None:
     if day.complete:
-        note = "complete"
-    elif day.energy_wh is None:
-        note = "unknown"
+        note = "forecast covers every daylight hour"
+    elif day.covered_energy_wh is None:
+        note = "no daylight hour has forecast data"
     else:
         note = (
-            f"partial: {day.unknown_intervals} daylight hour(s) without forecast data"
+            f"partial coverage: {day.unknown_intervals} daylight hour(s) "
+            "without forecast data"
         )
     print(f"\n{label} {day.local_date} · {note}")
-    if day.energy_wh is None:
-        print("  Expected energy: unknown")
-    else:
-        bound = "" if day.complete else "at least "
-        print(f"  Expected energy: {bound}{_kwh(day.energy_wh)}")
-    if label == "Today":
-        remaining = (
-            "unknown"
-            if day.remaining_energy_wh is None
-            else ("" if day.remaining_complete else "at least ")
-            + _kwh(day.remaining_energy_wh)
-        )
-        print(f"  Remaining today: {remaining}")
-    if day.peak is not None:
+    if day.full_day_energy_wh is not None:
+        print(f"  Full-day estimate: {_kwh(day.full_day_energy_wh)}")
+    elif day.covered_energy_wh is not None:
         print(
-            f"  Peak: {day.peak.ac_power_w / 1000:.2f} kW AC, "
-            f"{_time(day.peak.start, forecast)[11:16]}-"
-            f"{_time(day.peak.end, forecast)[11:16]}"
+            "  Full-day estimate: unavailable. Covered hours only: "
+            f"{_kwh(day.covered_energy_wh)} (not a bound on the day's output)"
         )
+    else:
+        print("  Full-day estimate: unavailable")
+    if label == "Today":
+        if day.remaining_energy_wh is None:
+            print("  Estimate from now: unavailable")
+        else:
+            suffix = "" if day.remaining_complete else " (some later hours unknown)"
+            print(
+                f"  Estimate from now to midnight: {_kwh(day.remaining_energy_wh)}{suffix}"
+            )
+    for name, peak in (("Next peak", day.remaining_peak), ("Peak", day.peak)):
+        if peak is not None and (name == "Peak" or label == "Today"):
+            print(
+                f"  {name}: {peak.ac_power_w / 1000:.2f} kW AC (hourly mean), "
+                f"{_time(peak.start, forecast)[11:16]}-{_time(peak.end, forecast)[11:16]}"
+            )
     print(f"  Clear-sky reference: {_kwh(day.clear_sky_energy_wh)} (comparison only)")
     for array in day.arrays:
-        energy = (
-            "unknown"
-            if day.energy_wh is None
-            else ("" if day.complete else "at least ") + _kwh(array.ac_energy_wh)
-        )
-        print(
-            f"    {array.array_id}: {energy}, clear-sky {_kwh(array.clear_sky_ac_energy_wh)}"
-        )
+        if day.covered_energy_wh is None:
+            print(
+                f"    {array.array_id}: unavailable, clear-sky {_kwh(array.clear_sky_ac_energy_wh)}"
+            )
+        else:
+            print(
+                f"    {array.array_id}: {_kwh(array.ac_energy_wh)} "
+                f"({'full day' if day.complete else 'covered hours'}), "
+                f"clear-sky {_kwh(array.clear_sky_ac_energy_wh)}"
+            )
+    print("  Modelled, not measured: no measured production is available yet.")
 
 
 def _print_hours(forecast: SolarForecast) -> None:

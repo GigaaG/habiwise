@@ -12,8 +12,8 @@ that hourly interval. Inside an interval the sun position is sampled at six
 sub-steps (10 minutes) so the sun's motion and inverter clipping are not
 smeared across the hour; the hourly mean irradiance is held constant over the
 sunlit sub-steps. This subdivision does not add weather information and is
-exposed only as `sub_interval_ac_energy_wh`, for exact "remaining today"
-sums. Energy is power times elapsed time: Wh = W × hours of the actual
+exposed only as `sub_steps`, so day boundaries inside an hour and "after
+now" are exact. Energy is power times elapsed time: Wh = W × hours of the actual
 interval duration, and local days are formed from timezone-aware instants, so
 23- and 25-hour days need no special case.
 """
@@ -145,6 +145,29 @@ class InverterOutput:
 
 
 @dataclass(frozen=True, slots=True)
+class SubStep:
+    """One equal slice of an interval (10 minutes per hour), in watts."""
+
+    start: datetime
+    end: datetime
+    sun_up: bool
+    dc_power_w: float
+    ac_power_w: float
+    clipped_power_w: float
+    array_dc_w: tuple[float, ...]
+    array_ac_w: tuple[float, ...]
+    """Per array, in installation order."""
+
+    @property
+    def hours(self) -> float:
+        return (self.end - self.start) / timedelta(hours=1)
+
+    @property
+    def midpoint(self) -> datetime:
+        return self.start + (self.end - self.start) / 2
+
+
+@dataclass(frozen=True, slots=True)
 class ModelledOutput:
     """Gross output of the whole installation over one interval."""
 
@@ -155,8 +178,10 @@ class ModelledOutput:
     clipped_energy_wh: float
     arrays: tuple[ArrayOutput, ...]
     inverters: tuple[InverterOutput, ...]
-    sub_interval_ac_energy_wh: tuple[float, ...]
-    """AC energy per equal sub-interval (6 per hour), in order."""
+    sub_steps: tuple[SubStep, ...]
+    """The equal slices the interval is computed from. They add no weather
+    information; they exist so day boundaries inside an interval and "after
+    now" are exact."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,18 +203,10 @@ class IntervalForecast:
         """Expected AC energy after `now`; None when the interval is unknown."""
         if self.expected is None:
             return None
-        if now <= self.start:
-            return self.expected.ac_energy_wh
-        if now >= self.end:
-            return 0.0
-        step = self.duration / SUB_STEPS
-        total = 0.0
-        for index, energy in enumerate(self.expected.sub_interval_ac_energy_wh):
-            begin = self.start + index * step
-            overlap = min(self.end, begin + step) - max(now, begin)
-            if overlap > timedelta(0):
-                total += energy * (overlap / step)
-        return total
+        return sum(
+            step.ac_power_w * _overlap_hours(step, now)
+            for step in self.expected.sub_steps
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,24 +221,40 @@ class Peak:
 class ArrayDay:
     array_id: str
     dc_energy_wh: float
+    """DC energy of the covered part of the day."""
     ac_energy_wh: float
+    """Allocated AC energy of the covered part of the day."""
     clear_sky_ac_energy_wh: float
+    """Clear-sky AC energy of the whole day."""
 
 
 @dataclass(frozen=True, slots=True)
 class DayForecast:
+    """Separate quantities for one local date. None of them is measured output.
+
+    * `full_day_energy_wh`: the estimate for the whole local day; present only
+      when every daylight hour of the day has a forecast (`complete`).
+    * `covered_energy_wh`: the sum over the hours that do have a forecast. With
+      partial coverage it is not a bound on the day's actual production.
+    * `remaining_energy_wh`: the estimate from `now` to the end of the day.
+    * `clear_sky_energy_wh`: the cloud-free reference for the whole day.
+    """
+
     local_date: date
     complete: bool
-    """False when any daylight interval of the day is unknown."""
+    """True when no daylight hour of the day lacks forecast data."""
     unknown_intervals: int
-    energy_wh: float | None
-    """AC energy of all known intervals. A lower bound unless `complete`;
-    None when no daylight interval of the day is known."""
+    full_day_energy_wh: float | None
+    covered_energy_wh: float | None
+    """None when no daylight hour of the day is covered."""
     remaining_energy_wh: float | None
-    """Expected AC energy from now to the end of the day (None: nothing known)."""
     remaining_complete: bool
+    """True when no daylight hour after `now` lacks forecast data."""
     peak: Peak | None
-    """Highest mean-power estimated interval among the known ones."""
+    """Highest mean-power covered hour of the whole day; it may be in the past."""
+    remaining_peak: Peak | None
+    """Highest mean-power covered hour that has not ended at `now`. Use this,
+    not `peak`, for anything that looks ahead."""
     clear_sky_energy_wh: float
     clear_sky_peak: Peak | None
     arrays: tuple[ArrayDay, ...]
@@ -380,7 +413,6 @@ def forecast_solar(
     )
     days = tuple(
         _day(
-            chain,
             installation,
             intervals,
             timezone,
@@ -514,6 +546,7 @@ class _Step:
     inverter_dc: tuple[float, ...]
     inverter_ac: tuple[float, ...]
     inverter_unclipped: tuple[float, ...]
+    up: bool = False
 
 
 class _Chain:
@@ -549,6 +582,7 @@ class _Chain:
                 inverters,
                 inverters,
                 inverters,
+                sun.up,
             )
         poa, cell, dc = [], [], []
         for array in arrays:
@@ -600,9 +634,12 @@ class _Chain:
             tuple(inverter_dc),
             tuple(inverter_ac),
             tuple(inverter_unclipped),
+            True,
         )
 
-    def combine(self, steps: Sequence[_Step], duration: timedelta) -> ModelledOutput:
+    def combine(
+        self, steps: Sequence[_Step], start: datetime, duration: timedelta
+    ) -> ModelledOutput:
         """Average power and integrate energy over equal sub-intervals."""
         count = len(steps)
         hours = duration / timedelta(hours=1)
@@ -648,7 +685,25 @@ class _Chain:
             )
         ac_power = sum(item.ac_power_w for item in inverters)
         dc_power = sum(item.dc_power_w for item in arrays)
-        sub_hours = hours / count
+        width = duration / count
+        sub_steps = tuple(
+            SubStep(
+                start + index * width,
+                start + (index + 1) * width,
+                step.up,
+                sum(step.dc),
+                sum(step.inverter_ac),
+                sum(
+                    unclipped - ac
+                    for unclipped, ac in zip(
+                        step.inverter_unclipped, step.inverter_ac, strict=True
+                    )
+                ),
+                step.dc,
+                step.ac,
+            )
+            for index, step in enumerate(steps)
+        )
         return ModelledOutput(
             dc_power,
             ac_power,
@@ -657,18 +712,22 @@ class _Chain:
             sum(item.clipped_energy_wh for item in inverters),
             tuple(arrays),
             tuple(inverters),
-            tuple(sum(step.inverter_ac) * sub_hours for step in steps),
+            sub_steps,
         )
 
 
 def _grid(today: date, timezone: tzinfo) -> list[datetime]:
-    """Hourly UTC-aligned intervals whose midpoint falls on today or tomorrow."""
+    """Hourly UTC-aligned intervals that overlap today or tomorrow (local dates).
+
+    The first and last interval may start before local midnight or end after it,
+    also in zones with non-whole-hour offsets; days are formed from sub-steps.
+    """
     start = datetime.combine(today, time(), tzinfo=timezone)
     end = datetime.combine(today + timedelta(days=2), time(), tzinfo=timezone)
     first = start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
     grid = []
-    while first + INTERVAL / 2 < end:
-        if first + INTERVAL / 2 >= start:
+    while first < end:
+        if first + INTERVAL > start:
             grid.append(first)
         first += INTERVAL
     return grid
@@ -690,18 +749,15 @@ def _interval(
             )
             for sun in suns
         ],
+        start,
         INTERVAL,
     )
     end = start + INTERVAL
     if not up:
-        return IntervalForecast(
-            start,
-            end,
-            IntervalState.NIGHT,
-            None,
-            chain.combine([chain.step(sun, None, 0.0, 0.0) for sun in suns], INTERVAL),
-            clear,
+        dark = chain.combine(
+            [chain.step(sun, None, 0.0, 0.0) for sun in suns], start, INTERVAL
         )
+        return IntervalForecast(start, end, IntervalState.NIGHT, None, dark, clear)
     reason = _unknown(hour, absent)
     if reason is not None or hour is None:
         return IntervalForecast(start, end, IntervalState.UNKNOWN, reason, None, clear)
@@ -720,7 +776,12 @@ def _interval(
         for sun in suns
     ]
     return IntervalForecast(
-        start, end, IntervalState.ESTIMATED, None, chain.combine(steps, INTERVAL), clear
+        start,
+        end,
+        IntervalState.ESTIMATED,
+        None,
+        chain.combine(steps, start, INTERVAL),
+        clear,
     )
 
 
@@ -749,11 +810,22 @@ def _clear_sky(chain: _Chain, sun: _Sun) -> model.Irradiance | None:
 
 
 def _suns(geometry: SolarGeometry, start: datetime) -> list[_Sun]:
-    step = INTERVAL / SUB_STEPS
+    """Sun position for each sub-step, at its midpoint.
+
+    A slice whose midpoint is below the horizon but whose start or end is above
+    it (sunrise or sunset inside the slice) is sampled at its sunniest edge, so
+    an interval that contains daylight is never classified as entirely dark.
+    """
+    width = INTERVAL / SUB_STEPS
     suns = []
     for index in range(SUB_STEPS):
-        instant = start + (index + 0.5) * step
-        position = geometry.position_at(instant)
+        begin = start + index * width
+        instants = (begin + width / 2, begin, begin + width)
+        positions = [geometry.position_at(instant) for instant in instants]
+        best = max(range(3), key=lambda item: positions[item].elevation_deg)
+        # Prefer the midpoint when the sun is up there.
+        chosen = 0 if positions[0].elevation_deg > 0 else best
+        position, instant = positions[chosen], instants[chosen]
         suns.append(
             _Sun(
                 instant,
@@ -767,66 +839,100 @@ def _suns(geometry: SolarGeometry, start: datetime) -> list[_Sun]:
     return suns
 
 
+def _overlap_hours(step: SubStep, now: datetime) -> float:
+    """Hours of the sub-step that lie after `now`."""
+    return max(timedelta(0), step.end - max(step.start, now)) / timedelta(hours=1)
+
+
 def _day(
-    chain: _Chain,
     installation: SolarInstallation,
     intervals: Sequence[IntervalForecast],
     timezone: tzinfo,
     local_date: date,
     now: datetime,
 ) -> DayForecast:
+    def on_day(step: SubStep) -> bool:
+        return step.midpoint.astimezone(timezone).date() == local_date
+
+    def sunlit(item: IntervalForecast) -> bool:
+        return any(on_day(s) and s.sun_up for s in item.clear_sky.sub_steps)
+
     members = [
-        interval
-        for interval in intervals
-        if (interval.start + INTERVAL / 2).astimezone(timezone).date() == local_date
+        item for item in intervals if any(on_day(s) for s in item.clear_sky.sub_steps)
     ]
-    known = [item for item in members if item.expected is not None]
-    unknown = len(members) - len(known)
-    daylight_known = any(item.state is IntervalState.ESTIMATED for item in known)
-    energy = (
-        sum(item.expected.ac_energy_wh for item in known if item.expected)
-        if daylight_known or not unknown
-        else None
+    unknown = [
+        item for item in members if item.state is IntervalState.UNKNOWN and sunlit(item)
+    ]
+    estimated = [
+        item
+        for item in members
+        if item.state is IntervalState.ESTIMATED and sunlit(item)
+    ]
+    covered = sum(
+        s.ac_power_w * s.hours
+        for item in members
+        if item.expected
+        for s in item.expected.sub_steps
+        if on_day(s)
     )
-    remaining = [item.remaining_ac_energy_wh(now) for item in members]
-    remaining_known = [value for value in remaining if value is not None]
-    remaining_complete = all(
-        value is not None or item.end <= now
-        for item, value in zip(members, remaining, strict=True)
+    future_unknown = [
+        item
+        for item in unknown
+        if any(on_day(s) and s.sun_up and s.end > now for s in item.clear_sky.sub_steps)
+    ]
+    remaining = sum(
+        s.ac_power_w * _overlap_hours(s, now)
+        for item in members
+        if item.expected
+        for s in item.expected.sub_steps
+        if on_day(s)
     )
-    future_known = any(
-        item.state is IntervalState.ESTIMATED and item.end > now for item in members
-    )
+    future_estimated = any(item.end > now for item in estimated)
     arrays = []
     for position, array in enumerate(installation.arrays):
         arrays.append(
             ArrayDay(
                 array.id,
                 sum(
-                    item.expected.arrays[position].dc_energy_wh
-                    for item in known
+                    s.array_dc_w[position] * s.hours
+                    for item in members
                     if item.expected
+                    for s in item.expected.sub_steps
+                    if on_day(s)
                 ),
                 sum(
-                    item.expected.arrays[position].ac_energy_wh
-                    for item in known
+                    s.array_ac_w[position] * s.hours
+                    for item in members
                     if item.expected
+                    for s in item.expected.sub_steps
+                    if on_day(s)
                 ),
-                sum(item.clear_sky.arrays[position].ac_energy_wh for item in members),
+                sum(
+                    s.array_ac_w[position] * s.hours
+                    for item in members
+                    for s in item.clear_sky.sub_steps
+                    if on_day(s)
+                ),
             )
         )
+    complete = not unknown
     return DayForecast(
         local_date,
-        unknown == 0,
-        unknown,
-        energy,
-        sum(remaining_known) if future_known or remaining_complete else None,
-        remaining_complete,
-        _peak(
-            [item for item in members if item.state is IntervalState.ESTIMATED], False
+        complete,
+        len(unknown),
+        covered if complete else None,
+        covered if estimated or complete else None,
+        remaining if future_estimated or not future_unknown else None,
+        not future_unknown,
+        _peak(estimated, False),
+        _peak([item for item in estimated if item.end > now], False),
+        sum(
+            s.ac_power_w * s.hours
+            for item in members
+            for s in item.clear_sky.sub_steps
+            if on_day(s)
         ),
-        sum(item.clear_sky.ac_energy_wh for item in members),
-        _peak(members, True),
+        _peak([item for item in members if sunlit(item)], True),
         tuple(arrays),
     )
 

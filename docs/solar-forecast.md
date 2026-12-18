@@ -109,13 +109,21 @@ array DC is the independent quantity.
 - Inside an hour the sun position is sampled every 10 minutes. The hourly mean
   irradiance is held constant over the sunlit part of the hour (divided by the
   sunlit fraction, so sunrise and sunset hours keep their energy). Clipping is
-  applied at that 10-minute step. This subdivision adds no weather information
-  and is exposed only as `sub_interval_ac_energy_wh` for exact "remaining today"
-  sums.
+  applied at that 10-minute step. A slice whose midpoint is below the horizon
+  but whose edge is above it (sunrise or sunset inside the slice) is sampled at
+  its sunniest edge, so an hour that contains daylight is never classified as
+  dark. This subdivision adds no weather information and is exposed only as
+  `sub_steps`, so day boundaries inside an hour and "after now" are exact.
 - Power is in watts and energy in watt-hours: energy = mean power × the actual
   interval duration. Instants are timezone-aware; days are local dates and are
-  23 or 25 hours long around daylight saving changes. An interval belongs to
-  the local date of its midpoint.
+  23 or 25 hours long around daylight saving changes. Forecast hours stay
+  UTC-aligned, so in zones such as Asia/Kolkata (UTC+5:30), Asia/Kathmandu
+  (UTC+5:45) or Australia/Adelaide (UTC+9:30/+10:30) an hour can contain local
+  midnight. Each 10-minute sub-step is assigned to the local date of its own
+  midpoint, so the hour is split between the two days, energy is neither lost nor
+  counted twice, and a day's boundary is resolved to within 5 minutes. High
+  latitudes need no special case: continuous daylight has no night hours, and
+  polar night is a complete day of zero.
 - Past intervals that the stored forecast still contains remain forecasts, not
   measured production.
 - The Open-Meteo forecast response supplies no model run time, so
@@ -127,17 +135,47 @@ array DC is the independent quantity.
 Each hour is exactly one of: **estimated** (modelled from forecast irradiance),
 **night** (the sun is below the horizon throughout: physically zero), or
 **unknown** (daylight but irradiance, temperature or wind is missing or not in
-the stored forecast; never treated as zero). A day total is a **lower bound**
-unless `complete`. The stored forecast starts at the next hour, so daylight
-hours of today that have already passed are unknown, which the report says
-(`partial`). *Remaining today* is complete as long as every later hour is known.
+the stored forecast; never treated as zero).
+
+These daily quantities are kept separate and none of them is measured output:
+
+| Quantity | Meaning |
+| --- | --- |
+| `full_day_energy_wh` | Estimate for the whole local day. Present only when every daylight hour has forecast data (`complete`). |
+| `covered_energy_wh` | Sum over the hours that have forecast data. With partial coverage it is **not** a bound on the day's production. |
+| `remaining_energy_wh` | Estimate from now to the end of the day; `remaining_complete` says whether every later daylight hour is known. |
+| `clear_sky_energy_wh` | Cloud-free reference for the whole day. |
+| Measured production | Not available yet (#95); nothing here is compared with it. |
+
+The stored forecast starts at the next hour, so daylight hours of today that
+have already passed are unknown and today is reported as partially covered.
+Tomorrow is complete. `peak` is the highest covered hour of the whole day and
+may lie in the past; `remaining_peak` only considers hours that have not ended
+and is the one to use for anything that looks ahead. Both are hourly means, not
+instantaneous peaks.
+
 Availability is `available`, `partial` (some future hour unknown) or
 `unavailable` with a reason (`installation-missing`, `not-refreshed`,
 `home-changed`, `simulated`, `weather-expired`, `weather-without-irradiance`).
 Weather older than two hours (the weather briefing's freshness window) is
 labelled `stale` and still shown; invalid configuration is an error, not a
-forecast. The peak is the hour with the highest mean AC power (not an
-instantaneous peak).
+forecast.
+
+## Earlier hours of today (for Task 031B, not implemented)
+
+Open-Meteo's Forecast API documents a `past_hours` parameter that returns hours
+before the current one in the same response as `forecast_hours`. The adapter
+currently sends one request with `forecast_hours=49`; adding `past_hours` would
+therefore not add a request. This was **not verified** here (open-meteo.com is
+not reachable from the development environment), and two points need checking
+before it is used: how Open-Meteo counts "API calls" for a longer time range
+(the existing integration notes say requests with more than 10 variables count
+as several calls, and this request already has 14), and whether the early hours
+of the KNMI model are forecasts or analyses. Either way those values are
+modelled irradiance, to be labelled as earlier modelled values and never as
+measured production. The adapter's validation, which expects the window to
+start at the next hour, and the stored snapshot would change, so this belongs
+in 031B with the maintainer's go-ahead.
 
 ## Clear-sky reference
 
@@ -183,7 +221,10 @@ model (Netherlands and Belgium); the solar model itself works anywhere.
 1. **Mathematical and physical consistency** (offline tests): energy equals
    power times time and sums over arrays, inverters, hours and days; shared
    inverters clip together and conserve allocation; night is zero; missing
-   data is unknown; east, south, west, north, flat and vertical arrays peak and
+   data is unknown; local days have their true length (23, 24, 25 hours) in
+   Europe/Amsterdam across both DST changes, Asia/Kolkata, Asia/Kathmandu,
+   Australia/Adelaide and at 65-70°N including midnight sun and polar night;
+   an hour containing sunrise or sunset is never dark; east, south, west, north, flat and vertical arrays peak and
    scale as geometry demands in both hemispheres and seasons; DST days have
    23/25 hours; hot modules produce less; clear-sky and weather series agree
    under clear weather.
@@ -193,7 +234,9 @@ model (Netherlands and Belgium); the solar model itself works anywhere.
 3. **Installation-level accuracy: not validated.** Compare with your own
    inverter readings before relying on numbers. A PVGIS or Forecast.Solar
    benchmark was considered and not run (no provider integration and no
-   network in the development environment); loose plausibility bounds (about
+   network in the development environment). Performance was not measured on a
+   Raspberry Pi (a two-day forecast takes a fraction of a second on the x86-64
+   development machine, which says nothing about a Pi); loose plausibility bounds (about
    5-8 kWh per kWp on a clear June day at 52°N) are tested instead.
 
 Windows: pure Python, same CI as the rest. Raspberry Pi: not run natively ([#50](https://github.com/GigaaG/habiwise/issues/50)).

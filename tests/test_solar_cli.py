@@ -84,10 +84,10 @@ def test_report_shows_totals_peak_clear_sky_and_assumptions(
     assert "modelled gross PV production, not measured output" in out
     assert "3 array(s), 6.28 kWp DC · 2 inverter(s), 4.48 kW AC" in out
     assert "Status: available" in out and "fresh" in out
-    assert (
-        "Today 2026-06-21 · complete" in out and "Tomorrow 2026-06-22 · complete" in out
-    )
-    assert "Remaining today:" in out and "Peak:" in out
+    assert "Today 2026-06-21 · forecast covers every daylight hour" in out
+    assert "Tomorrow 2026-06-22 · forecast covers" in out
+    assert "Estimate from now to midnight:" in out and "Peak:" in out
+    assert "Next peak:" in out and "Modelled, not measured" in out
     assert "Clear-sky reference:" in out and "(comparison only)" in out
     assert "tilt: 35° [estimated] (typical pitched roof, not measured)" in out
     assert "azimuth: 200° [derived]" in out
@@ -119,9 +119,11 @@ def test_partly_elapsed_day_is_reported_as_a_lower_bound(
     config, directory = _stored(tmp_path, retrieved_at=now)
     status, out, _ = _run(capsys, config, directory, retrieved_at=now)
     assert status == 0
-    assert "partial:" in out and "without forecast data" in out
-    assert "Expected energy: at least" in out
-    assert "Remaining today:" in out and "Remaining today: at least" not in out
+    assert "partial coverage:" in out and "without forecast data" in out
+    assert "Full-day estimate: unavailable. Covered hours only:" in out
+    assert "not a bound on the day's output" in out
+    assert "Estimate from now to midnight:" in out and "later hours unknown" not in out
+    assert "at least" not in out
 
 
 def test_stale_weather_is_labelled_and_still_reported(
@@ -144,7 +146,7 @@ def test_expired_weather_is_unavailable_but_keeps_the_clear_sky_reference(
     status, out, _ = _run(capsys, config, directory, later=later)
     assert status == 1
     assert f"Status: unavailable: {message}" in out
-    assert "Expected energy: unknown" in out and "Clear-sky reference:" in out
+    assert "Full-day estimate: unavailable" in out and "Clear-sky reference:" in out
 
 
 def test_without_a_stored_forecast_nothing_is_invented(
@@ -153,7 +155,7 @@ def test_without_a_stored_forecast_nothing_is_invented(
     status, out, _ = _run(capsys, household(tmp_path), tmp_path / "empty")
     assert status == 1
     assert "no weather forecast is stored yet" in out
-    assert "Expected energy: unknown" in out
+    assert "Full-day estimate: unavailable" in out
 
 
 def test_without_an_installation_the_forecast_is_unavailable(
@@ -192,7 +194,7 @@ def test_a_snapshot_from_before_irradiance_was_stored_is_not_guessed_at(
     path.write_text(json.dumps(document), encoding="utf-8")
     status, out, _ = _run(capsys, config, directory)
     assert status == 1
-    assert "has no solar irradiance" in out and "Expected energy: unknown" in out
+    assert "has no solar irradiance" in out and "Full-day estimate: unavailable" in out
 
 
 def test_damaged_snapshot_and_invalid_installation_are_configuration_failures(
@@ -231,7 +233,7 @@ def test_december_report_is_much_smaller_than_the_june_report(
     _, december, _ = _run(capsys, config_dec, directory_dec, retrieved_at=DECEMBER)
 
     def today_kwh(text: str) -> float:
-        line = next(x for x in text.splitlines() if "Expected energy:" in x)
+        line = next(x for x in text.splitlines() if "Full-day estimate:" in x)
         return float(line.split()[-2])
 
     assert today_kwh(june) > 4 * today_kwh(december)
