@@ -233,7 +233,7 @@ button:focus { outline: none; }
 .w-meta { font: var(--caption-1); color: var(--label-secondary); display: flex; gap: 4px 20px; flex-wrap: wrap; max-width: 400px; }
 .w-meta span { display: inline-flex; align-items: center; gap: 8px; }
 .w-meta .sym { font-size: 26px; }
-.w-side { overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: 68px; align-content: center; gap: 12px; min-width: 0; }
+.w-side { overflow: hidden; display: grid; grid-template-columns: fit-content(100%); justify-content: end; grid-auto-rows: 68px; align-content: center; gap: 12px; min-width: 0; }
 .w-side .advice { padding: 8px 24px 8px 8px; grid-template-columns: 52px 1fr; gap: 18px; border-radius: 24px; }
 .w-side .advice .badge-icon { width: 52px; height: 52px; font-size: 30px; border-radius: 16px; }
 .w-side .advice h3 { font: 500 24px / 28px var(--font-system); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
