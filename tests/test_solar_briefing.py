@@ -132,3 +132,31 @@ def test_winter_snapshot_is_small_but_present(tmp_path: Path) -> None:
     block = _snapshot(tmp_path, weather, "--refresh")["solarProduction"]
     assert isinstance(block, dict)
     assert block["provenance"] == "real"
+
+
+def test_a_clock_that_advances_during_the_request_leaves_fresh_weather_fresh(
+    tmp_path: Path,
+) -> None:
+    """The provider stamps its retrieval after the command started."""
+    config = household(tmp_path)
+    weather = forecast(JUNE + timedelta(minutes=2), _geometry(config), clear(0.5))
+    readings = iter([JUNE, JUNE + timedelta(minutes=3)])
+    directory = tmp_path / "data"
+
+    status = main(
+        [
+            str(config),
+            "--refresh",
+            "--output-dir",
+            str(directory),
+            "--solar",
+            str(ROOT_EXAMPLE),
+        ],
+        clock=lambda: next(readings, JUNE + timedelta(minutes=3)),
+        fetch=lambda _: weather,
+    )
+
+    assert status == 0
+    snapshot = json.loads((directory / "live.local.json").read_text(encoding="utf-8"))
+    assert snapshot["solarProduction"]["provenance"] == "real"
+    assert snapshot["weather"]["provenance"] == "real"

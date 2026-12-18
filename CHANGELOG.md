@@ -17,6 +17,10 @@
   computation. The Thuis layout adapts to the content (advice, prices and solar render
   independently, compact unavailable lines), and an unavailable radar now reads
   "Neerslagverwachting niet beschikbaar" instead of implying dry weather.
+  Fixed: solar freshness is judged after the weather request (a fresh forecast no
+  longer reads as stale when the clock advances during the fetch, regression-tested);
+  the solar chart heading shows the modelled energy of the visible 24 hours with the
+  power scale stated separately; household advice descriptions get two lines.
 
 - Add the solar forecast engine (Task 031A, #91): a provider-neutral, local
   `solar.local.toml` installation (arrays with capacity, azimuth clockwise from true

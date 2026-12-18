@@ -623,7 +623,7 @@ button:focus { outline: none; }
 
 .h-layout.has-solar .action { padding: 18px 30px; }
 .h-layout.has-solar .action-head { margin-bottom: 8px; }
-.h-layout.has-solar .action p { -webkit-line-clamp: 1; }
+.h-layout.has-solar .action p { -webkit-line-clamp: 2; margin-top: 4px; }
 .h-layout.has-solar .chart { padding: 18px 34px 14px; }
 .h-layout.has-solar .bars { margin-top: 26px; }
 .h-layout.has-solar .chart:not(.solar-chart) .bars { margin-top: 46px; }
@@ -664,3 +664,4 @@ button:focus { outline: none; }
 .w-day.has-solar { padding: 10px 30px 12px; gap: 6px; }
 .h-layout { align-content: start; }
 .h-layout .solar-chart { max-height: 520px; }
+.scale-note { font: var(--caption-2); color: var(--label-tertiary); white-space: nowrap; }

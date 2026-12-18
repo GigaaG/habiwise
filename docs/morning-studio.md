@@ -287,10 +287,15 @@ Dutch and hides itself without an installation.
   estimate is in the snapshot, not on this screen). Also *Nauwelijks
   zonneopbrengst verwacht*, *Vandaag geen opwekking meer verwacht* (with tomorrow), and a
   passed peak is never shown. The precipitation card keeps its full height.
-- **Thuis:** the layout follows the content: advice cards only when there is advice, and the price chart and the solar chart are independent. Both available: two vertically aligned charts. Only solar: its chart takes the space (stale data stays visible and labelled *Verouderd*). An unavailable source is one compact line, and with neither the scene shows one calm line. No fictional values fill a gap. The solar chart is an hourly chart below the price chart, 0 to a stated W/kW maximum, same
-  window, ticks, *nu* marker and midnight divider as the price chart; hourly bars are
+- **Thuis:** the layout follows the content: advice cards only when there is advice, and the price chart and the solar chart are independent. Both available: two vertically aligned charts. Only solar: its chart takes the space (stale data stays visible and labelled *Verouderd*). An unavailable source is one compact line, and with neither the scene shows one calm line. No fictional values fill a gap. The solar chart is an hourly chart below the price chart. Its heading gives the
+  modelled energy inside exactly the visible 24-hour window (*ongeveer 12,4 kWh*; with
+  hours that have no forecast only *bekende uren ongeveer …*, never a guaranteed
+  minimum), and the power scale is stated separately (*schaal 0 tot 5 kW*). This rolling
+  total is not the calendar-day total (that stays in `days[]`). Same window, ticks, *nu* marker and midnight divider as the price chart; hourly bars are
   not turned into quarter hours; hours without
-  a forecast are hatched and empty. Solar is gross production, not surplus or savings.
+  a forecast are hatched and empty. The clear-sky reference is in the snapshot and the
+  command-line report but is deliberately not drawn: on grey days it dwarfed the expected
+  output. Solar is gross production, not surplus or savings.
 - Stale data is dimmed and labelled; no weather gives a short reason.
 
 ### Sources and licences

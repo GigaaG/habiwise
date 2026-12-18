@@ -542,15 +542,18 @@ def main(
         radar_view_to_store = None
 
     energy, energy_missing = _energy(args.zonneplan_cache or state_file_path())
-    # Evaluate after any request: the provider stamps its retrieval afterwards.
+    # One instant after every request, for the solar forecast and the snapshot alike:
+    # the provider stamps its retrieval after `started`, so judging freshness at
+    # `started` would see a negative age and call a fresh forecast stale.
+    evaluated = clock()
     solar_production = (
         solar_briefing.not_configured()
         if installation is None
-        else _solar_block(installation, profile, record, missing, started, timezone)
+        else _solar_block(installation, profile, record, missing, evaluated, timezone)
     )
     snapshot = build_snapshot(
         args.config,
-        clock(),
+        evaluated,
         weather=record,
         last_refresh=last_refresh,
         missing=missing,

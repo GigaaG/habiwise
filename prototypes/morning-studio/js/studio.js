@@ -354,10 +354,14 @@
     }
     var marker = '<span class="now-marker" style="left:' + pos(c.nowMs) + '%"></span>';
     var scale = SUN.power(g.scaleW);
+    // The total of exactly this window; with unknown hours only the known part.
+    var total = g.partial
+      ? (g.windowWh >= 1 ? " · bekende uren ongeveer " + SUN.energy(g.windowWh) : "")
+      : " · ongeveer " + SUN.energy(g.windowWh);
     var note = "";
     if (!g.anyPower && !g.unknown.length) note = '<div class="solar-empty">Geen zonneopbrengst verwacht</div>';
-    return '<div class="card chart solar-chart' + (p.status === "stale" ? " is-stale" : "") + '"><header><h3>Zonneopbrengst komende 24 uur · 0 tot ' + esc(scale) + "</h3>" +
-      '<div class="chart-legend">' + solarChip(p) + "</div></header>" +
+    return '<div class="card chart solar-chart' + (p.status === "stale" ? " is-stale" : "") + '"><header><h3>Zonneopbrengst komende 24 uur' + esc(total) + "</h3>" +
+      '<div class="chart-legend">' + solarChip(p) + '<span class="scale-note">schaal 0 tot ' + esc(scale) + "</span></div></header>" +
       '<div class="bars solar">' + ticks + dividers + gaps + bars + note + marker + '</div><div class="axis">' + axis + "</div>" + "</div>";
   }
 
@@ -536,7 +540,7 @@
     function add(row, markup) { rows.push(row); html += markup; }
 
     if (h.advice.length) {
-      add(solarOn ? "206px" : "280px", '<div class="h-actions" style="--n:' + h.advice.length + '">' + h.advice.map(actionCard).join("") + "</div>");
+      add(solarOn ? "232px" : "280px", '<div class="h-actions" style="--n:' + h.advice.length + '">' + h.advice.map(actionCard).join("") + "</div>");
     }
 
     // One 24-hour window for both charts: the price chart's when it exists.

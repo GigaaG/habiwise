@@ -163,9 +163,24 @@
       bars.push(h);
       maxW = Math.max(maxW, h.powerW || 0);
     });
+    // Expected energy inside exactly this window (not the calendar day): ten-minute
+    // slices, cut at the window edges. Unknown hours make the total partial.
+    var windowWh = 0;
+    var partial = false;
+    v.hours.forEach(function (h) {
+      for (var k = 0; k < 6; k++) {
+        var a = h.startMs + k * SLICE;
+        var b = a + SLICE;
+        var overlap = Math.min(b, endMs) - Math.max(a, startMs);
+        if (overlap <= 0) continue;
+        if (h.state === "unknown") partial = true;
+        else if (h.slices) windowWh += h.slices[k] * (overlap / SLICE);
+      }
+    });
     var anyPower = bars.some(function (h) { return h.powerW > 0.5; });
     var firstUnknown = unknown.length ? Math.min.apply(null, unknown.map(function (h) { return h.startMs; })) : null;
     return {
+      windowWh: windowWh, partial: partial,
       bars: bars, unknown: unknown, scaleW: niceMax(Math.max(maxW, 100)), anyPower: anyPower,
       unknownFromMs: firstUnknown === null ? null : Math.max(firstUnknown, startMs),
       zone: zone,
