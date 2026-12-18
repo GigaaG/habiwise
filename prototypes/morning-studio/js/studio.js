@@ -718,6 +718,9 @@
     var travel = b.mobility && b.mobility.unavailable ? "reistijd niet beschikbaar" : "";
     var parts = [travel, simulated.length ? nl.list(simulated) + " gesimuleerd" : ""].filter(Boolean);
     var label = state.scenarioId === "today" ? "Vandaag" + (parts.length ? " · " + parts.join(", ") : "") : "Demo: " + scenario(state.scenarioId).label + " · gesimuleerde gegevens";
+    // The actual-data view needs no instructions or status bar; the demonstrations keep it
+    // because it says their data is simulated.
+    stage.classList.toggle("no-footer", state.scenarioId === "today");
     var status = state.paused ? "Rotatie gepauzeerd" : inContent() ? "Rotatie wacht terwijl je rondkijkt" : "";
     document.getElementById("footer").innerHTML =
       '<span class="scenario">' + icon("sliders") + esc(label) + "</span>" +

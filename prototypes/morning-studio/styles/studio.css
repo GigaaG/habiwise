@@ -658,3 +658,6 @@ button:focus { outline: none; }
 .w-hourly.no-pp .sol { grid-template-rows: 26px 12px; align-self: center; row-gap: 6px; }
 .w-hourly.no-pp .sol b { font-size: 22px; }
 .w-hourly.no-pp .sol i { height: 12px; border-radius: 6px; }
+
+.stage.no-footer .footer { display: none; }
+.stage.no-footer .scenes { bottom: var(--safe-y); }
