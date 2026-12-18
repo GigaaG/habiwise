@@ -375,7 +375,10 @@ weather   provenance (real|stale|unavailable|simulated), reason (when unavailabl
                    windBeaufort, windDirectionDegrees, windGustKmh,
                    cloudCoverPercent, weatherCode}
           outlook {hours, until, minTemperatureC, maxTemperatureC, precipitationMm}
-          hourly[] future hours only, same fields as current without windBeaufort
+          hourly[] future hours only, same fields as current without windBeaufort,
+                   plus globalHorizontalIrradianceWm2, directNormalIrradianceWm2 and
+                   diffuseHorizontalIrradianceWm2 (W/m², preceding-hour means; the
+                   studio ignores them, the solar forecast reads them)
           advice[] id, kind, tone, certainty, params, reason {kind, params}
           lastRefresh {attemptedAt, result (stored|provider-error)}
 ```

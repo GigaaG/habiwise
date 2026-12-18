@@ -12,6 +12,17 @@ privacy-focused home intelligence.
 - **Solar Intelligence:** Calculate solar position, sunrise, sunset, twilight,
   golden and blue hours, daylight duration and daily solar paths entirely
   offline. [Explore solar geometry](docs/solar-geometry.md)
+- **Solar production forecast (early, command line):** Describe your PV
+  installation in a local file (any number of arrays, orientations, tilts and
+  inverters; the model works anywhere, while weather coverage follows the
+  configured KNMI model for the Netherlands and Belgium) and get modelled gross production for today
+  and tomorrow: per hour, per array, with remaining energy today, the peak
+  hour and a cloud-free reference. Built on the stored weather forecast, with
+  no extra requests, no inverter and no hardware. Missing data is shown as
+  unknown, never as zero, and estimated values stay labelled. Verified against
+  pvlib reference calculations and offline tests only: accuracy has not been
+  checked against measured production, shading is not modelled, and Studio
+  screens and advice are planned. [Solar forecast guide](docs/solar-forecast.md)
 - **Home Profile:** Configure your home's location and timezone, or resolve a
   Dutch address through PDOK for offline reuse. Address lookups stay on the
   documented PDOK endpoint. [Address setup](docs/integrations/pdok.md)
@@ -68,7 +79,7 @@ where it came from.
 
 <p align="center">
   <img src="docs/assets/weather-outside.svg" alt="What's happening outside? Official KNMI station readings, community stations from WOW, an offline archive and nearby stations by direction, all available today." width="280">
-  <img src="docs/assets/weather-next.svg" alt="What's coming next? A 48-hour hourly forecast with a freshness check and sunrise, golden hour and daylight are available today. Solar production forecasts are planned." width="280">
+  <img src="docs/assets/weather-next.svg" alt="What's coming next? A 48-hour hourly forecast with a freshness check and sunrise, golden hour and daylight are available today. A command-line solar production forecast is available, with Studio screens planned." width="280">
   <img src="docs/assets/weather-home.svg" alt="What does it mean for your home? Your home sets the context today. A daily Morning Briefing, advice with its reasoning and energy and comfort timing are planned." width="280">
 </p>
 
@@ -87,8 +98,10 @@ background service yet.
 
 **Available today:** a 48-hour hourly forecast, checked for freshness before it
 is shown, and sunrise, golden hour and daylight calculated offline for your
-home. **Planned:** solar production forecasts for your roof.
-[Forecast](docs/integrations/open-meteo.md) · [Solar geometry](docs/solar-geometry.md)
+home. A command-line **solar production forecast** for your roof is available
+(modelled, not yet validated against measured output); **planned:** Studio
+graphs and advice that use it.
+[Forecast](docs/integrations/open-meteo.md) · [Solar geometry](docs/solar-geometry.md) · [Solar forecast](docs/solar-forecast.md)
 
 ### What does it mean for your home?
 
@@ -122,7 +135,7 @@ uv run --locked python -m habiwise.example integrations.example.toml
 
 ## Where it's headed
 
-Morning Briefing, solar production forecasts, energy optimization, device connectivity and context-aware recommendations are planned. [Read the product vision](docs/vision.md).
+Morning Briefing, solar production in Studio and advice, energy optimization, device connectivity and context-aware recommendations are planned. [Read the product vision](docs/vision.md).
 
 *Build for one, design for many. Fun is a feature.*
 

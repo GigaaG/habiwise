@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add the solar forecast engine (Task 031A, #91): a provider-neutral, local
+  `solar.local.toml` installation (arrays with capacity, azimuth clockwise from true
+  north, tilt, mounting, losses; independent or shared inverters; per-value provenance
+  confirmed, derived, estimated or assumed), a small published-model chain (Hay-Davies,
+  ASHRAE, Sandia cell temperature, PVWatts DC and inverter with clipping, Ineichen-Perez
+  clear sky) implemented without a new dependency and checked against pvlib 0.16.1, and
+  `python -m habiwise.solar_forecast` reporting gross production for today and tomorrow
+  from the stored weather, with per-array and per-hour detail, honest unknown, night and
+  partial-day states and a clear-sky reference. The Morning Studio snapshot's hourly
+  records gain `globalHorizontalIrradianceWm2`, `directNormalIrradianceWm2` and
+  `diffuseHorizontalIrradianceWm2` (additive; refresh once to store them). No new
+  requests. See the [guide](docs/solar-forecast.md).
+
 - Add one shared geographic basemap to Morning Studio (Task 030): a provider-neutral
   `basemap` model and a PDOK BRT Achtergrondkaart adapter (vector tiles in the Dutch RD
   grid, no key, CC BY 4.0, attribution shown) replace the Natural Earth background in

@@ -32,7 +32,9 @@ failures. An HTTP 400 can indicate that the location is outside model coverage.
 The [Morning Studio snapshot](../morning-studio.md#local-data-snapshot) reuses
 the same adapter through `python -m habiwise.morning_studio household.local.toml --refresh`.
 It stores the forecast locally for offline reuse and makes no request within
-15 minutes of its previous attempt.
+15 minutes of its previous attempt. The stored hourly records include the
+three irradiance means, which the [solar production forecast](../solar-forecast.md)
+reads without further requests.
 
 ## Variables and units
 

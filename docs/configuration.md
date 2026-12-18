@@ -79,6 +79,15 @@ For other countries, an optional `[home.address]` can contain any of
 least one nonempty string and use the local address format. Other country
 resolvers are deferred.
 
+## Solar installation
+
+A separate private file, `solar.local.toml`, describes the PV installation for
+the [solar production forecast](solar-forecast.md#installation-file). It is not
+part of the household file and is passed with `--solar`. Copy the fictional
+[`solar.example.toml`](../solar.example.toml). Azimuth is clockwise from true
+north (south 180°), tilt is from horizontal, and every value carries its
+provenance.
+
 ## Local credentials
 
 Provider credentials can live in an optional private file instead of the shell
