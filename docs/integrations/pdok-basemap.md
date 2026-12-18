@@ -35,6 +35,14 @@ AGENTS.md anyway (below).
   coordinate system. Nothing is ever stretched to fit: the radar square and the route
   panel are drawn with one scale. A test places a feature at a known position and
   checks where it lands.
+- **Land, sea and holes.** In the BRT tiles the `nederland` layer is an *underlay*
+  ("onderlegger"): one polygon that fills the whole tile, sea included, so it is only
+  the land backdrop. The seas come from `waterdeelvlak` (`zee`, and `droogvallend` for
+  tidal flats), lakes and rivers from the same layer (`meer, plas`, `waterloop`). Those
+  polygons carry holes (islands, sandbanks); the composed map keeps each polygon as an
+  outer ring plus its holes and the studio draws it as one even-odd path, so islands
+  stay land. Map schema 2 introduced this: a stored map of an older schema is rebuilt
+  from the cached tiles on the next refresh, without downloading anything.
 - **Different views.** Weer: the radar square (radius 40 km by default), centred on the
   household. Onderweg: exactly what the 640 × 760 route panel can show for the routes
   and their alternatives. The zoom level is the most detailed one that needs at most 16
@@ -73,8 +81,8 @@ remains a separate open question (see the [commute guide](../commute.md#map-disp
 - Only places and lakes the tile set names at that level appear (towns from about 10,000
   inhabitants, the larger villages in small views). Add your own names for the radar map
   with `[[places]]` in `radar.local.toml`.
-- The tile set covers the Netherlands: land outside it is drawn like sea, and a view
-  outside the RD grid has no map.
+- The tile set covers the Netherlands. The underlay draws neighbouring countries as
+  land, without their own detail, and a view outside the RD grid has no map.
 - The first run after an upgrade needs network access to `api.pdok.nl`.
 
 ## Windows smoke test

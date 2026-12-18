@@ -18,10 +18,10 @@ from typing import Any
 
 from habiwise.geometry import Point, plane
 
-SCHEMA = 1
+SCHEMA = 2
 Pair = tuple[float, float]
 
-AREA_ROLES = ("land", "wood", "urban", "water")
+AREA_ROLES = ("land", "wood", "urban", "sea", "water")
 LINE_ROLES = ("rail", "waterway", "regional", "main", "motorway")
 """Drawing order, bottom to top."""
 
@@ -75,7 +75,13 @@ class Viewport:
 
 @dataclass(frozen=True)
 class Shape:
-    """Parts in latitude and longitude: rings for areas, open lines for lines."""
+    """Parts in latitude and longitude: rings for areas, open lines for lines.
+
+    The rings of an area are one multi-polygon in the usual vector-tile order: a
+    ring that winds like the first ring starts a new polygon, a ring that winds the
+    opposite way is a hole in the polygon before it (an island in a lake, a lake in a
+    wood). `compose` keeps that structure; losing it would fill every hole.
+    """
 
     role: str
     parts: tuple[tuple[Point, ...], ...]
@@ -229,6 +235,29 @@ def _area(ring: Sequence[Pair]) -> float:
     )
 
 
+def _signed(ring: Sequence[Pair]) -> float:
+    return sum(
+        a[0] * b[1] - b[0] * a[1]
+        for a, b in zip(ring, [*ring[1:], ring[0]], strict=False)
+    )
+
+
+def polygons(rings: Iterable[Sequence[Pair]]) -> list[list[Sequence[Pair]]]:
+    """Group rings into polygons, each an outer ring followed by its holes."""
+    grouped: list[list[Sequence[Pair]]] = []
+    outer = 0.0
+    for ring in rings:
+        turn = _signed(ring)
+        if turn == 0:
+            continue
+        if not grouped or turn * outer > 0:
+            grouped.append([ring])
+            outer = turn
+        else:
+            grouped[-1].append(ring)
+    return grouped
+
+
 def _round(points: Iterable[Pair]) -> list[list[float]]:
     return [[round(x, 2), round(y, 2)] for x, y in points]
 
@@ -259,14 +288,20 @@ def compose(
         return east / 1000.0, north / 1000.0
 
     smallest = viewport.width**2 / MIN_AREA_DIVISOR
-    areas: dict[str, list[list[list[float]]]] = {role: [] for role in AREA_ROLES}
+    areas: dict[str, list[list[list[list[float]]]]] = {role: [] for role in AREA_ROLES}
     lines: dict[str, list[list[list[float]]]] = {role: [] for role in LINE_ROLES}
     for shape in shapes:
         if shape.role in areas:
-            for part in shape.parts:
-                ring = clip_ring([local(p) for p in part], box)
-                if len(ring) >= 3 and _area(ring) >= smallest:
-                    areas[shape.role].append(_round(ring))
+            for polygon in polygons([[local(p) for p in part] for part in shape.parts]):
+                outer = clip_ring(list(polygon[0]), box)
+                if len(outer) < 3 or _area(outer) < smallest:
+                    continue
+                rings = [_round(outer)]
+                for hole in polygon[1:]:
+                    inner = clip_ring(list(hole), box)
+                    if len(inner) >= 3 and _area(inner) >= smallest:
+                        rings.append(_round(inner))
+                areas[shape.role].append(rings)
         elif shape.role in lines:
             for part in shape.parts:
                 for piece in clip_line([local(p) for p in part], box):

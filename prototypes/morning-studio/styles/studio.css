@@ -299,6 +299,7 @@ button:focus { outline: none; }
 /* The shared base map (basemap.js): restrained, so rain and routes stay the focus. */
 .bm-sea { fill: #06101f; }
 .bm-land { fill: #2a3e58; }
+.bm-ocean { fill: #06101f; stroke: #06101f; stroke-width: 1; stroke-linejoin: round; }
 .bm-wood { fill: #29413f; }
 .bm-urban { fill: #364d6b; }
 .bm-water { fill: #06101f; stroke: rgba(150, 185, 225, 0.22); stroke-width: 1; stroke-linejoin: round; }

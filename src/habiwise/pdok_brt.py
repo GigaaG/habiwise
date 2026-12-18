@@ -62,6 +62,8 @@ TOLERANCE_M = 90.0
 _AREA = {
     "meer, plas": "water",
     "waterloop": "water",
+    "zee": "sea",
+    "droogvallend": "sea",
     "bos": "wood",
     "bebouwd gebied": "urban",
 }

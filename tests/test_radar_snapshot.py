@@ -332,3 +332,21 @@ def test_a_map_older_than_thirty_days_is_rebuilt_from_new_tiles(
         tiles=tiles,
     )
     assert len(tiles.requests) == 2 * first
+
+
+def test_a_stored_map_of_an_older_schema_is_rebuilt_from_cached_tiles(
+    tmp_path: Path, config: Path
+) -> None:
+    tiles = TileOpener()
+    run(tmp_path, config, "--refresh-radar", opener=Opener(rain_later()), tiles=tiles)
+    fetched = len(tiles.requests)
+    path = tmp_path / "live.local.js"
+    text = path.read_text(encoding="utf-8")
+    stored = json.loads(text[len(PREFIX) : -2])
+    stored["precipitation"]["radar"]["map"]["schema"] = 1
+    path.write_text(PREFIX + json.dumps(stored) + ");\n", encoding="utf-8")
+    newer = Opener(rain_later(), name="RAD_NL25_RAC_FM_202612170805.h5")
+    run(tmp_path, config, "--refresh-radar", opener=newer, minutes=6, tiles=tiles)
+    rebuilt = snapshot(tmp_path)["precipitation"]["radar"]["map"]
+    assert rebuilt["schema"] == 2 and "sea" in rebuilt["areas"]
+    assert len(tiles.requests) == fetched  # the cached tiles were enough

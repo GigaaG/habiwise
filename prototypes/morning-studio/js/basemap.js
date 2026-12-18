@@ -22,8 +22,13 @@
     return path.map(function (p) { var q = project(p[0], p[1]); return q[0].toFixed(1) + "," + q[1].toFixed(1); }).join(" ");
   }
 
+  // A polygon is its outer ring followed by its holes (islands, lakes). One path
+  // with the even-odd rule keeps the holes open.
   function areas(list, project, cls) {
-    return list.map(function (ring) { return '<polygon class="' + cls + '" points="' + points(ring, project) + '"/>'; }).join("");
+    return list.map(function (rings) {
+      var d = rings.map(function (ring) { return "M" + points(ring, project) + "Z"; }).join("");
+      return '<path class="' + cls + '" fill-rule="evenodd" d="' + d + '"/>';
+    }).join("");
   }
 
   function lines(list, project, cls) {
@@ -36,7 +41,7 @@
     if (!base) return out;
     var a = base.areas;
     var l = base.lines;
-    out += areas(a.land, project, "bm-land") + areas(a.wood, project, "bm-wood") + areas(a.urban, project, "bm-urban") + areas(a.water, project, "bm-water");
+    out += areas(a.land, project, "bm-land") + areas(a.wood, project, "bm-wood") + areas(a.urban, project, "bm-urban") + areas(a.sea, project, "bm-ocean") + areas(a.water, project, "bm-water");
     out += lines(l.rail, project, "bm-rail");
     out += lines(l.regional, project, "bm-road bm-regional");
     out += lines(l.main, project, "bm-road bm-main");

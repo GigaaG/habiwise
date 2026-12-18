@@ -11,7 +11,7 @@ from _mvt_support import TileOpener, layer, sample_tile
 from _radar_support import LATITUDE, LONGITUDE
 
 from habiwise import basemap, mvt, pdok_brt, rd
-from habiwise.geometry import offset, plane
+from habiwise.geometry import Point, offset, plane
 
 NOW = datetime(2026, 12, 17, 8, 3, tzinfo=UTC)
 HOME = (LATITUDE, LONGITUDE)
@@ -190,11 +190,57 @@ def test_areas_and_lines_are_clipped_to_the_viewport_and_small_areas_dropped() -
         pdok_brt.ATTRIBUTION,
     )
     assert composed["areas"]["water"] == []
-    xs = [p[0] for p in composed["areas"]["land"][0]]
+    xs = [p[0] for p in composed["areas"]["land"][0][0]]
     assert min(xs) == pytest.approx(-10.0) and max(xs) == pytest.approx(10.0)
     assert len(composed["lines"]["motorway"]) == 1  # the far road is outside
     line = composed["lines"]["motorway"][0]
     assert line[0][0] == pytest.approx(-10.0) and line[-1][0] == pytest.approx(10.0)
+
+
+def test_holes_stay_holes_and_a_second_outer_ring_starts_a_new_polygon() -> None:
+    # Vector tiles wind outer rings one way and holes the other way.
+    def square(x: float, y: float, size: float, clockwise: bool) -> tuple[Point, ...]:
+        corners = [(x, y), (x + size, y), (x + size, y + size), (x, y + size)]
+        ordered = corners[::-1] if clockwise else corners
+        return tuple(offset((52.0, 5.0), cx * 1000, cy * 1000) for cx, cy in ordered)
+
+    view = basemap.Viewport.around((52.0, 5.0), 20.5, 20.5)
+    sea = basemap.Shape(
+        "sea",
+        (
+            square(-15, -15, 30, False),  # open water
+            square(-3, -3, 6, True),  # an island in it
+            square(-1, -1, 2, False),  # a second outer ring: a lone sandbank
+        ),
+    )
+    composed = basemap.compose(view, [sea], [], pdok_brt.ATTRIBUTION)
+    polygons = composed["areas"]["sea"]
+    assert [len(rings) for rings in polygons] == [2, 1]
+    assert basemap.polygons([r for rings in polygons for r in rings]) == [
+        [r for r in rings] for rings in polygons
+    ]
+
+
+@pytest.mark.parametrize("kind", ["zee", "droogvallend"])
+def test_the_sea_and_tidal_flats_are_water_drawn_over_the_land_with_islands_open(
+    tmp_path: Path, kind: str
+) -> None:
+    # PDOK's "nederland" polygon is an underlay that covers the whole tile, sea
+    # included. Only the water classes make the sea; islands are holes in them.
+    square = [(0, 0), (4096, 0), (4096, 4096), (0, 4096), (0, 0)]
+    open_sea = [(0, 0), (2000, 0), (2000, 4096), (0, 4096), (0, 0)]
+    island = [(500, 500), (500, 1500), (1500, 1500), (1500, 500), (500, 500)]
+    tile = layer(
+        "nederland", "polygon", [({"vistext": "onderlegger Nederland"}, [square])]
+    ) + layer("waterdeelvlak", "polygon", [({"vistext": kind}, [open_sea, island])])
+    document = pdok_brt.view(
+        store(tmp_path, TileOpener(tile)),
+        basemap.Viewport.around(HOME, 20.5, 20.5),
+        "2026-12-17T09:03:00+01:00",
+    )
+    assert document["areas"]["land"]
+    assert document["areas"]["water"] == []
+    assert any(len(rings) == 2 for rings in document["areas"]["sea"])
 
 
 def test_labels_do_not_overlap_cover_the_home_marker_or_repeat() -> None:

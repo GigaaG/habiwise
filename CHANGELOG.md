@@ -12,7 +12,10 @@
   Terms section 2(a)(iii) with attribution; `base_map = false` in `commute.local.toml`
   keeps the route-only drawing. The precipitation chart now shows measured or forecast
   zero precipitation (green, legend "Droog") distinctly from missing data (hatched), and
-  the two-line umbrella advice card no longer truncates. The map has more land/water
+  the two-line umbrella advice card no longer truncates. The North Sea, Wadden Sea and
+  tidal flats are now drawn as water (the BRT `nederland` layer is an underlay that
+  covers the sea; only `zee` and `droogvallend` were missing) and polygon holes such as
+  islands are preserved (map schema 2; older stored maps are rebuilt from cached tiles). The map has more land/water
   contrast. Fresh data no longer shows green dots or provider labels (stale,
   unavailable and simulated data are still flagged), screens show short Dutch messages
   instead of command-line instructions, and a new **Bronnen & licenties** sheet in the
