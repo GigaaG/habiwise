@@ -181,7 +181,7 @@ def _print_day(label: str, day: DayForecast, forecast: SolarForecast) -> None:
     for name, peak in (("Next peak", day.remaining_peak), ("Peak", day.peak)):
         if peak is not None and (name == "Peak" or label == "Today"):
             print(
-                f"  {name}: {peak.ac_power_w / 1000:.2f} kW AC (hourly mean), "
+                f"  {name}: {_power(peak.ac_power_w)} AC ({'mean over the remaining part' if name == 'Next peak' else 'hourly mean'}), "
                 f"{_time(peak.start, forecast)[11:16]}-{_time(peak.end, forecast)[11:16]}"
             )
     print(f"  Clear-sky reference: {_kwh(day.clear_sky_energy_wh)} (comparison only)")
@@ -224,7 +224,15 @@ def _hour_line(item: IntervalForecast, forecast: SolarForecast) -> str:
 
 
 def _kwh(watt_hours: float) -> str:
+    if watt_hours < 1000:
+        return f"{watt_hours:.0f} Wh"
     return f"{watt_hours / 1000:.2f} kWh"
+
+
+def _power(watts: float) -> str:
+    if watts < 1000:
+        return f"{watts:.0f} W"
+    return f"{watts / 1000:.2f} kW"
 
 
 def _time(instant: datetime, forecast: SolarForecast) -> str:

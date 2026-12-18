@@ -8,6 +8,7 @@ from _solar_support import clear, forecast
 
 from habiwise.home import Coordinates
 from habiwise.solar_forecast import (
+    MIN_PEAK_POWER_W,
     AvailabilityStatus,
     IntervalState,
     SolarForecast,
@@ -241,3 +242,65 @@ def test_daily_quantities_stay_separate_for_a_partly_covered_day() -> None:
     )
     assert tomorrow.full_day_energy_wh is not None
     assert tomorrow.clear_sky_energy_wh > tomorrow.full_day_energy_wh
+
+
+def _winter(share: float) -> tuple[SolarForecast, SolarGeometry, datetime]:
+    zone = ZoneInfo("Europe/Amsterdam")
+    geometry = SolarGeometry(Coordinates(52.1, 5.2), zone)
+    start = _midnight(zone, date(2026, 12, 18)).astimezone(UTC)
+    data = forecast(start - timedelta(minutes=90), geometry, clear(share), hours=60)
+    return (
+        forecast_solar(INSTALLATION, geometry, weather_from_forecast(data), start),
+        geometry,
+        start,
+    )
+
+
+def test_next_peak_ignores_the_elapsed_part_of_the_sunset_hour() -> None:
+    result, geometry, start = _winter(0.5)
+    weather = weather_from_forecast(
+        forecast(start - timedelta(minutes=90), geometry, clear(0.5), hours=60)
+    )
+    steps = [
+        s
+        for item in result.intervals
+        if item.expected
+        for s in item.expected.sub_steps
+        if s.ac_power_w >= MIN_PEAK_POWER_W and s.end <= start + timedelta(days=1)
+    ]
+    last = steps[-1]
+    before = forecast_solar(INSTALLATION, geometry, weather, last.start)
+    after = forecast_solar(INSTALLATION, geometry, weather, last.end)
+    assert before.days[0].remaining_peak is not None
+    assert before.days[0].remaining_peak.ac_power_w >= MIN_PEAK_POWER_W
+    # The next hour is still going, with a trace of output below the display
+    # threshold, but nothing worth calling a peak is left.
+    tail = [
+        s
+        for i in after.intervals
+        if i.expected and i.end > last.end
+        for s in i.expected.sub_steps
+        if s.end > last.end and s.midpoint.astimezone(UTC).day == 18
+    ]
+    assert tail and all(s.ac_power_w < MIN_PEAK_POWER_W for s in tail)
+    assert after.days[0].remaining_peak is None
+    assert after.days[0].peak is not None  # the whole-day peak stays visible
+    assert (after.days[0].remaining_energy_wh or 0.0) < 1.0
+
+
+def test_a_heavily_overcast_day_gives_small_numbers_without_inventing_a_peak() -> None:
+    gloom, _, _ = _winter(0.01)
+    day = gloom.days[0]
+    assert day.complete and day.full_day_energy_wh is not None
+    # Weak light is lost at the inverter's low-load end, as the PVWatts curve has it,
+    # so AC can be zero while the arrays still produce DC.
+    assert day.arrays[0].dc_energy_wh > 0
+    assert day.full_day_energy_wh < 0.02 * day.clear_sky_energy_wh
+    assert day.peak is None or day.peak.ac_power_w < 20.0
+    assert day.clear_sky_energy_wh > 10 * day.arrays[0].dc_energy_wh
+
+
+def test_minimum_peak_power_is_not_reported_as_a_peak() -> None:
+    nothing, _, _ = _winter(0.0001)
+    assert nothing.days[0].peak is None and nothing.days[0].remaining_peak is None
+    assert nothing.days[0].full_day_energy_wh is not None

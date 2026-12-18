@@ -234,6 +234,21 @@ def test_december_report_is_much_smaller_than_the_june_report(
 
     def today_kwh(text: str) -> float:
         line = next(x for x in text.splitlines() if "Full-day estimate:" in x)
-        return float(line.split()[-2])
+        number, unit = line.split()[-2:]
+        return float(number) * (1 if unit == "kWh" else 0.001)
 
     assert today_kwh(june) > 4 * today_kwh(december)
+
+
+def test_small_values_are_shown_in_watts_and_watt_hours_never_as_zero_kilowatts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = household(tmp_path)
+    profile = load_home_profile(config)
+    assert profile is not None and profile.coordinates is not None
+    geometry = SolarGeometry(profile.coordinates, profile.timezone)
+    now = DECEMBER
+    store_weather(config, tmp_path / "data", forecast(now, geometry, clear(0.02)))
+    _, out, _ = _run(capsys, config, tmp_path / "data", retrieved_at=now)
+    assert "0.00 kW" not in out and "0.00 kWh" not in out
+    assert " W AC (" in out and " Wh" in out

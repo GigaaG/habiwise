@@ -151,8 +151,13 @@ The stored forecast starts at the next hour, so daylight hours of today that
 have already passed are unknown and today is reported as partially covered.
 Tomorrow is complete. `peak` is the highest covered hour of the whole day and
 may lie in the past; `remaining_peak` only considers hours that have not ended
-and is the one to use for anything that looks ahead. Both are hourly means, not
-instantaneous peaks.
+and is the one to use for anything that looks ahead. It is the mean power over the
+part of the hour that is still to come (an hour that is almost over reports only
+its remaining slices) and is absent when nothing at or above 0.5 W remains.
+`peak` is an hourly mean, not an instantaneous peak. Powers under 1 kW and
+energies under 1 kWh are shown in W and Wh. Very weak light can give DC output
+but no AC output, because the PVWatts inverter curve loses a large share at very
+low load; this is in the model, not a display artefact.
 
 Availability is `available`, `partial` (some future hour unknown) or
 `unavailable` with a reason (`installation-missing`, `not-refreshed`,

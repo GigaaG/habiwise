@@ -18,7 +18,7 @@ interval duration, and local days are formed from timezone-aware instants, so
 23- and 25-hour days need no special case.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
@@ -49,6 +49,8 @@ LINKE_TURBIDITY = 3.0
 CLEAR_SKY_AMBIENT_C = 20.0
 CLEAR_SKY_WIND_MS = 1.0
 """Fixed reference conditions, so the clear-sky series needs no weather at all."""
+MIN_PEAK_POWER_W = 0.5
+"""Below this mean AC power (it would display as 0 W) no peak is reported."""
 _MAX_IRRADIANCE = 1600.0
 _OPEN_METEO_FIELDS = {
     "ghi": "globalHorizontalIrradianceWm2",
@@ -253,8 +255,10 @@ class DayForecast:
     peak: Peak | None
     """Highest mean-power covered hour of the whole day; it may be in the past."""
     remaining_peak: Peak | None
-    """Highest mean-power covered hour that has not ended at `now`. Use this,
-    not `peak`, for anything that looks ahead."""
+    """Highest mean power over the part of the day after `now` (an hour already
+    partly elapsed counts only its remaining part; its start is then `now`).
+    None when no positive production is expected. Use this, not `peak`, for
+    anything that looks ahead."""
     clear_sky_energy_wh: float
     clear_sky_peak: Peak | None
     arrays: tuple[ArrayDay, ...]
@@ -925,7 +929,7 @@ def _day(
         remaining if future_estimated or not future_unknown else None,
         not future_unknown,
         _peak(estimated, False),
-        _peak([item for item in estimated if item.end > now], False),
+        _remaining_peak(estimated, now, on_day),
         sum(
             s.ac_power_w * s.hours
             for item in members
@@ -937,12 +941,39 @@ def _day(
     )
 
 
+def _remaining_peak(
+    members: Sequence[IntervalForecast],
+    now: datetime,
+    on_day: Callable[[SubStep], bool],
+) -> Peak | None:
+    """Highest mean power over the part of an hour that lies after `now`.
+
+    Only the remaining sub-steps count, so a sunset hour that is almost over
+    reports nothing rather than its earlier output. Below MIN_PEAK_POWER_W
+    (displayed as 0 W) there is no peak.
+    """
+    best: Peak | None = None
+    for item in members:
+        if item.expected is None:
+            continue
+        steps = [s for s in item.expected.sub_steps if on_day(s) and s.end > now]
+        if not steps:
+            continue
+        weights = [_overlap_hours(s, now) for s in steps]
+        power = sum(
+            s.ac_power_w * w for s, w in zip(steps, weights, strict=True)
+        ) / sum(weights)
+        if power >= MIN_PEAK_POWER_W and (best is None or power > best.ac_power_w):
+            best = Peak(max(item.start, now), item.end, power)
+    return best
+
+
 def _peak(members: Sequence[IntervalForecast], clear_sky: bool) -> Peak | None:
     best: IntervalForecast | None = None
-    best_power = 0.0
+    best_power = MIN_PEAK_POWER_W
     for item in members:
         output = item.clear_sky if clear_sky else item.expected
-        if output is not None and output.ac_power_w > best_power:
+        if output is not None and output.ac_power_w >= best_power:
             best, best_power = item, output.ac_power_w
     return None if best is None else Peak(best.start, best.end, best_power)
 
