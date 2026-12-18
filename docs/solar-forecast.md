@@ -166,21 +166,19 @@ Weather older than two hours (the weather briefing's freshness window) is
 labelled `stale` and still shown; invalid configuration is an error, not a
 forecast.
 
-## Earlier hours of today (for Task 031B, not implemented)
+## Earlier hours of today
 
-Open-Meteo's Forecast API documents a `past_hours` parameter that returns hours
-before the current one in the same response as `forecast_hours`. The adapter
-currently sends one request with `forecast_hours=49`; adding `past_hours` would
-therefore not add a request. This was **not verified** here (open-meteo.com is
-not reachable from the development environment), and two points need checking
-before it is used: how Open-Meteo counts "API calls" for a longer time range
-(the existing integration notes say requests with more than 10 variables count
-as several calls, and this request already has 14), and whether the early hours
-of the KNMI model are forecasts or analyses. Either way those values are
-modelled irradiance, to be labelled as earlier modelled values and never as
-measured production. The adapter's validation, which expects the window to
-start at the next hour, and the stored snapshot would change, so this belongs
-in 031B with the maintainer's go-ahead.
+Task 031B added `past_hours=26` next to `forecast_hours=49` in the one existing
+Open-Meteo request (a local day is at most 25 hours). Checked against the
+official [forecast documentation](https://open-meteo.com/en/docs) and
+[pricing page](https://open-meteo.com/en/pricing): both are documented hourly
+range parameters counted from the current hour; `shortwave_radiation` and the
+direct and diffuse variables are preceding-hour means; and a request only counts
+as more than one call above 10 variables or two weeks, in fractions, so about
+three days of data adds no call weight. Not verified: whether earlier hours of
+the KNMI model are analyses or forecasts, so they are **model estimates** and
+labelled so, never measured production. They are stored as `weather.earlier`
+(kept for 30 hours across rebuilds) and make today's full-day total complete.
 
 ## Clear-sky reference
 

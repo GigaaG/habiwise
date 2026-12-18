@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Show modelled solar production in Morning Studio (Task 031B, #92). `morning_studio
+  --solar solar.local.toml` adds a separate `solarProduction` snapshot block built by
+  Python (hourly gross output in W and Wh with ten-minute slices, a clear-sky reference,
+  per-day totals, provenance and sources); the page only adds up and words it, with no
+  physics and no request. Weer shows the expected output under each hour of the weather
+  strip and Dutch statements (best moment, energy still to come, full day only when
+  complete); Thuis adds an hourly production chart under the price chart on exactly the
+  same time axis, now marker and midnight divider. Nothing is shown without an
+  installation; unknown hours stay empty. The single Open-Meteo request now also asks for
+  the elapsed hours of the day (`past_hours=26`, same call weight), stored as `earlier`
+  model estimates, never measurements, so today's full-day total can be complete. The
+  stored snapshot gains `weather.earlier` (additive). Sources sheet lists the
+  computation.
+
 - Add the solar forecast engine (Task 031A, #91): a provider-neutral, local
   `solar.local.toml` installation (arrays with capacity, azimuth clockwise from true
   north, tilt, mounting, losses; independent or shared inverters; per-value provenance
