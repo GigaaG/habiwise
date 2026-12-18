@@ -222,7 +222,7 @@ button:focus { outline: none; }
 /* ---- Scene: Weather ------------------------------------------------------ */
 /* Left: now, 8-hour strip, two-hour precipitation and the day. Right: the radar. */
 .scene-weather { display: grid; grid-template-columns: minmax(0, 1fr) 640px; gap: 40px; }
-.w-left.has-solar { grid-template-rows: 140px auto minmax(0, 1fr) 66px; gap: 16px; }
+.w-left.has-solar { grid-template-rows: 140px auto minmax(0, 1fr) auto; gap: 16px; }
 .w-left { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 140px auto minmax(0, 1fr) 62px; gap: 24px; min-height: 0; min-width: 0; }
 .w-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center; min-width: 0; }
 .w-now { display: flex; align-items: center; gap: 24px; }
@@ -611,8 +611,6 @@ button:focus { outline: none; }
 .sol i { display: block; height: 6px; min-width: 0; justify-self: center; transform-origin: left; border-radius: 4px; background: var(--solar); opacity: 0.85; min-width: 0; }
 .sol.is-stale i, .sol.is-stale b { opacity: 0.55; }
 .sol.is-unknown em { display: block; width: 100%; height: 0; border-top: 2px dashed rgba(255, 255, 255, 0.2); margin-top: 10px; }
-.w-day.has-solar { gap: 28px; padding: 0 26px; }
-.w-day.has-solar .day-line { width: auto; flex: 0 0 auto; gap: 12px 22px; }
 .solar-say { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; justify-content: flex-end; text-align: left; }
 .solar-say > .sym { font-size: 28px; color: var(--solar); flex: none; }
 .solar-say > span { display: flex; flex-direction: column; min-width: 0; font: 500 21px / 25px var(--font-system); color: var(--label-secondary); }
@@ -646,10 +644,6 @@ button:focus { outline: none; }
 .solar-chart.is-off { min-height: 0; }
 .solar-chart .bars .gap { display: flex; align-items: center; justify-content: center; }
 .solar-chart .bars .gap em { font: 500 22px / 26px var(--font-system); font-style: normal; color: var(--label-tertiary); background: rgba(12, 16, 26, 0.55); padding: 2px 14px; border-radius: 999px; }
-.w-day.stack .day-line { flex-direction: column; align-items: flex-start; gap: 0; }
-.w-day.stack .day-line li { line-height: 30px; }
-.w-day.stack .day-line { font: 500 23px / 30px var(--font-system); }
-.w-day.has-solar { gap: 18px; padding: 0 22px; }
 .solar-say > span { font-size: 20px; }
 .solar-say .l1 { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
 .solar-say .l1 .prov { font-size: 20px; }
@@ -659,3 +653,7 @@ button:focus { outline: none; }
 .stage.no-footer .scenes { bottom: var(--safe-y); }
 .sol.is-zero b { color: var(--label-tertiary); }
 .sol.is-zero i { display: none; }
+
+/* Sun times keep their single line; the solar statements sit on a second line of the same card. */
+.w-day.has-solar { flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; padding: 12px 30px; }
+.w-day.has-solar .solar-say { justify-content: flex-start; }

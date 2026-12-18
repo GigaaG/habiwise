@@ -270,9 +270,9 @@
     var daylight = s.provenance.status === "unavailable"
       ? esc(nl.unavailableReason[s.provenance.reason] || "Zonnetijden niet beschikbaar.")
       : "Daglicht " + esc(nl.duration(s.daylightSeconds)) + " (" + (change === 0 ? "gelijk" : (change > 0 ? "+" : "−") + Math.abs(change) + " min") + ")";
-    return '<div class="card w-day' + (solarHtml ? " has-solar" : "") + (solarHtml && rows.length <= 2 ? " stack" : "") + '"><ul class="day-line">' + rows.map(function (r) {
+    return '<div class="card w-day' + (solarHtml ? " has-solar" : "") + '"><ul class="day-line">' + rows.map(function (r) {
       return '<li class="' + (r.sun ? "sun" : "") + '"><b>' + esc(r.at) + "</b>" + icon(r.sym) + "<span>" + esc(r.text) + "</span></li>";
-    }).join("") + (solarHtml || rows.length > 4 ? "" : '<li class="daylight">' + daylight + "</li>") + "</ul>" + (solarHtml || "") + "</div>";
+    }).join("") + (rows.length > 4 ? "" : '<li class="daylight">' + daylight + "</li>") + "</ul>" + (solarHtml || "") + "</div>";
   }
 
 
