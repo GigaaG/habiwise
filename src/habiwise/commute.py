@@ -49,6 +49,7 @@ class Commute:
     destination: str
     via: tuple[str, ...]
     timezone: str
+    base_map: bool = True
 
 
 def _coordinate(value: object, name: str) -> str:
@@ -69,6 +70,9 @@ def load_commute(path: Path) -> Commute:
     via = data.get("via", [])
     if not isinstance(via, list):
         raise ValueError("via must be a list of 'latitude,longitude' strings.")
+    base_map = data.get("base_map", True)
+    if not isinstance(base_map, bool):
+        raise ValueError("base_map must be true or false.")
     zone = data.get("timezone", "Europe/Amsterdam")
     try:
         ZoneInfo(zone)
@@ -79,6 +83,7 @@ def load_commute(path: Path) -> Commute:
         _coordinate(data.get("destination"), "destination"),
         tuple(_coordinate(item, "via") for item in via),
         zone,
+        base_map,
     )
 
 

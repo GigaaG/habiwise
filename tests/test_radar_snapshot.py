@@ -9,6 +9,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from _mvt_support import TileOpener
 from _radar_support import (
     LATITUDE,
     LINK,
@@ -56,11 +57,13 @@ def run(
     *args: str,
     opener: Opener | None = None,
     minutes: int = 0,
+    tiles: TileOpener | None = None,
 ) -> int:
     return main(
         [str(config), "--output-dir", str(directory), *args],
         now=NOW + timedelta(minutes=minutes),
         radar_opener=opener,
+        map_opener=tiles or TileOpener(),
     )
 
 
@@ -262,3 +265,70 @@ def test_radar_configuration_reads_places(tmp_path: Path) -> None:
     )
     config = briefing.load_config(path)
     assert config.radius_km == 30 and config.places[0].name == "Alkmaar"
+
+
+def test_the_base_map_is_fetched_once_and_reused_by_later_refreshes(
+    tmp_path: Path, config: Path
+) -> None:
+    tiles = TileOpener()
+    run(tmp_path, config, "--refresh-radar", opener=Opener(rain_later()), tiles=tiles)
+    fetched = len(tiles.requests)
+    assert 1 <= fetched <= 16
+    block = snapshot(tmp_path)["precipitation"]
+    assert block["radar"]["map"]["attribution"].startswith("Kaartgegevens: Kadaster")
+    # A newer radar file five minutes later needs no map request at all.
+    newer = Opener(rain_later(), name="RAD_NL25_RAC_FM_202612170805.h5")
+    run(tmp_path, config, "--refresh-radar", opener=newer, minutes=6, tiles=tiles)
+    assert len(tiles.requests) == fetched
+    assert snapshot(tmp_path)["precipitation"]["radar"]["map"] is not None
+    # Scene rotation and re-evaluation (no refresh flag) never touch the provider.
+    run(tmp_path, config, minutes=9, tiles=tiles)
+    assert len(tiles.requests) == fetched
+
+
+def test_a_map_failure_leaves_the_radar_valid_and_says_so(
+    tmp_path: Path, config: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    broken = TileOpener(fail=503)
+    assert (
+        run(
+            tmp_path,
+            config,
+            "--refresh-radar",
+            opener=Opener(rain_later()),
+            tiles=broken,
+        )
+        == 0
+    )
+    assert len(broken.requests) == 1  # no retries, stops at the first failure
+    block = snapshot(tmp_path)["precipitation"]
+    assert block["provenance"] == "real" and block["radar"]["map"] is None
+    assert "Map: unavailable (server-error)" in capsys.readouterr().out
+    # The next refresh tries again and, once PDOK answers, the map appears.
+    run(
+        tmp_path,
+        config,
+        "--refresh-radar",
+        opener=Opener(rain_later()),
+        minutes=6,
+        tiles=TileOpener(),
+    )
+    assert snapshot(tmp_path)["precipitation"]["radar"]["map"] is not None
+
+
+def test_a_map_older_than_thirty_days_is_rebuilt_from_new_tiles(
+    tmp_path: Path, config: Path
+) -> None:
+    tiles = TileOpener()
+    run(tmp_path, config, "--refresh-radar", opener=Opener(rain_later()), tiles=tiles)
+    first = len(tiles.requests)
+    later = Opener(rain_later(), name="RAD_NL25_RAC_FM_202612170805.h5")
+    run(
+        tmp_path,
+        config,
+        "--refresh-radar",
+        opener=later,
+        minutes=31 * 24 * 60,
+        tiles=tiles,
+    )
+    assert len(tiles.requests) == 2 * first

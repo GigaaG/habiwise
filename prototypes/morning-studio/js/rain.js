@@ -4,8 +4,8 @@
  *
  * Everything is drawn from the local snapshot. The radar frames are rows of
  * intensity classes (see `levels`), not images: nothing is requested and the
- * page never reads a value from a colour. The base map is a clipped public-domain
- * land outline in kilometres around the household, whose position is not in the
+ * page never reads a value from a colour. The base map is the shared composed map
+ * (basemap.js) in kilometres around the household, whose position is not in the
  * snapshot. Observation and forecast are labelled apart everywhere.
  */
 (function (H) {
@@ -73,7 +73,7 @@
     var max = peak <= 5 ? 5 : peak <= 10 ? 10 : peak <= 20 ? 20 : 50;
     function x(t) { return ((t - t0) / span) * plotW; }
     function y(v) { return base - (Math.min(v, max) / max) * (base - top); }
-    var out = "";
+    var out = '<line class="axis" x1="0" x2="' + plotW + '" y1="' + base + '" y2="' + base + '"/>';
     [[2.5, "matig"], [7.5, "zwaar"]].forEach(function (g) {
       if (g[0] < max) out += '<line class="grid" x1="0" x2="' + plotW + '" y1="' + y(g[0]).toFixed(1) + '" y2="' + y(g[0]).toFixed(1) + '"/><text class="grid-label" x="' + (plotW + 12) + '" y="' + (y(g[0]) + 6).toFixed(1) + '">' + g[1] + " · " + nl.decimal(String(g[0])) + "</text>";
     });
@@ -103,7 +103,7 @@
     out += '<text class="unit-label" x="' + (plotW + 12) + '" y="' + (base + 6) + '">mm/u</text><line class="now" x1="' + nowX.toFixed(1) + '" x2="' + nowX.toFixed(1) + '" y1="' + top + '" y2="' + (base + 7) + '"/>' +
       '<text class="now-label" x="' + nowX.toFixed(1) + '" y="' + (Hh + 26) + '" text-anchor="' + (nowX < 40 ? "start" : "middle") + '">Nu</text>';
     return '<svg class="rain-chart" viewBox="0 0 ' + W + " " + (Hh + 34) + '" role="img" aria-label="Neerslag per vijf minuten, komende uren">' + out + ticks + "</svg>" +
-      '<div class="rain-key">' + (obs ? '<span><i class="k-obs"></i>Radar: analyse nu</span>' : "") + '<span><i class="k-fc"></i>Verwachting</span>' +
+      '<div class="rain-key">' + (steps.some(function (s) { return s.mmPerHour !== null && s.mmPerHour < 0.1; }) ? '<span><i class="k-dry"></i>Droog (0 mm/u)</span>' : "") + (obs ? '<span><i class="k-obs"></i>Radar: analyse nu</span>' : "") + '<span><i class="k-fc"></i>Verwachting</span>' +
       (steps.some(function (s) { return s.mmPerHour === null; }) ? '<span><i class="k-miss"></i>Gegevens ontbreken</span>' : "") + "</div>";
   }
 
@@ -113,31 +113,31 @@
   }
 
   // ---- the map ---------------------------------------------------------------
-  function polygon(points, cls) {
-    return '<polygon class="' + cls + '" points="' + points.map(function (p) { return p[0] + "," + (-p[1]); }).join(" ") + '"/>';
+  var MAP_PX = 556; // the square map, in the same pixels as the CSS
+  function projector(radar) {
+    var r = radar.radiusKm + 0.5;
+    var k = MAP_PX / (2 * r);
+    return function (x, y) { return [(x + r) * k, (r - y) * k]; };
   }
 
   function baseSvg(radar) {
-    var r = radar.radiusKm + 0.5;
-    var m = radar.map;
-    var out = '<rect class="sea" x="' + -r + '" y="' + -r + '" width="' + 2 * r + '" height="' + 2 * r + '"/>';
-    m.land.forEach(function (ring) { out += polygon(ring, "land"); });
-    m.lakes.forEach(function (ring) { out += polygon(ring, "lake"); });
-    return '<svg class="rm-base" viewBox="' + -r + " " + -r + " " + 2 * r + " " + 2 * r + '" preserveAspectRatio="none" aria-hidden="true">' + out + "</svg>";
+    return '<svg class="rm-base" viewBox="0 0 ' + MAP_PX + " " + MAP_PX + '" aria-hidden="true">' +
+      H.basemap.layers(radar.map, projector(radar), [0, 0, MAP_PX, MAP_PX]) + "</svg>";
   }
 
   function overlaySvg(radar) {
     var r = radar.radiusKm + 0.5;
-    var out = "";
-    var bar = radar.radiusKm >= 30 ? 10 : 5;
-    var bx = -r + 3, by = r - 3;
-    out += '<g class="scale"><polyline points="' + bx + "," + (by - 0.9) + " " + bx + "," + by + " " + (bx + bar) + "," + by + " " + (bx + bar) + "," + (by - 0.9) + '"/><text x="' + (bx + bar / 2) + '" y="' + (by - 1.7) + '" text-anchor="middle">' + bar + " km</text></g>";
-    radar.map.places.forEach(function (p) {
-      out += '<g class="place"><circle cx="' + p.x + '" cy="' + -p.y + '" r="0.55"/><text x="' + p.x + '" y="' + (-p.y - 1.3) + '" text-anchor="middle">' + esc(p.name) + "</text></g>";
-    });
-    out += '<g class="home"><circle class="halo" cx="0" cy="0" r="2.3"/><circle class="dot" cx="0" cy="0" r="1.1"/></g>';
-    out += '<g class="north"><text x="' + (r - 2.6) + '" y="' + (-r + 4.2) + '" text-anchor="middle">N</text><path d="M' + (r - 2.6) + "," + (-r + 0.9) + " l-0.9,1.9 h1.8z\"/></g>";
-    return '<svg class="rm-overlay" viewBox="' + -r + " " + -r + " " + 2 * r + " " + 2 * r + '" preserveAspectRatio="none" aria-hidden="true">' + out + "</svg>";
+    var k = MAP_PX / (2 * r);
+    var project = projector(radar);
+    var out = H.basemap.labels(radar.map, project);
+    var km = radar.radiusKm >= 30 ? 10 : 5;
+    var bar = km * k, bx = 18, by = MAP_PX - 18;
+    out += '<g class="scale"><polyline points="' + bx + "," + (by - 7) + " " + bx + "," + by + " " + (bx + bar).toFixed(1) + "," + by + " " + (bx + bar).toFixed(1) + "," + (by - 7) +
+      '"/><text x="' + (bx + bar / 2).toFixed(1) + '" y="' + (by - 12) + '" text-anchor="middle">' + km + " km</text></g>";
+    var home = project(0, 0);
+    out += '<g class="home"><circle class="halo" cx="' + home[0].toFixed(1) + '" cy="' + home[1].toFixed(1) + '" r="15"/><circle class="dot" cx="' + home[0].toFixed(1) + '" cy="' + home[1].toFixed(1) + '" r="7"/></g>';
+    out += '<g class="north"><path d="M' + (MAP_PX - 26) + ",16 l-7,14 h14z\"/><text x=\"" + (MAP_PX - 26) + '" y="52" text-anchor="middle">N</text></g>';
+    return '<svg class="rm-overlay" viewBox="0 0 ' + MAP_PX + " " + MAP_PX + '" aria-hidden="true">' + out + "</svg>";
   }
 
   function legendHtml() {
@@ -158,7 +158,7 @@
       head + '<div class="rm" style="--size:' + radar.size + '">' + baseSvg(radar) + '<canvas class="rm-rain" width="' + radar.size * UP + '" height="' + radar.size * UP + '"></canvas>' + overlaySvg(radar) +
       '<div class="rm-badge"><b data-rm="kind"></b><span data-rm="time"></span></div></div>' +
       '<div class="rm-track" aria-hidden="true">' + dots + "</div>" + legendHtml() +
-      '<footer class="rm-foot">' + "Bron: KNMI" + (p.licence ? " · " + esc(p.licence) : "") + " · kaart: Natural Earth</footer></button>";
+      '<footer class="rm-foot">' + "Bron: KNMI" + (p.licence ? " · " + esc(p.licence) : "") + (radar.map ? " · " + H.basemap.attribution(radar.map) : " · kaart niet geladen") + "</footer></button>";
   }
 
   // ---- animation ---------------------------------------------------------------

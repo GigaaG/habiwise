@@ -22,7 +22,8 @@ from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
-from habiwise import knmi_radar, precipitation, radar_basemap
+from habiwise import knmi_radar, pdok_brt, precipitation
+from habiwise.basemap import Label, Viewport
 from habiwise.geometry import Point
 from habiwise.precipitation import Kind, Nowcast, Step, advise
 
@@ -39,10 +40,17 @@ type Block = dict[str, Any]
 
 
 @dataclass(frozen=True)
+class NamedPlace:
+    name: str
+    latitude: float
+    longitude: float
+
+
+@dataclass(frozen=True)
 class RadarConfig:
     provider: str
     radius_km: int
-    places: tuple[radar_basemap.NamedPlace, ...]
+    places: tuple[NamedPlace, ...]
 
 
 DEFAULT_CONFIG = RadarConfig("knmi", DEFAULT_RADIUS_KM, ())
@@ -80,7 +88,7 @@ def load_config(path: Path) -> RadarConfig:
             or not (-90 <= lat <= 90 and -180 <= lon <= 180)
         ):
             raise ValueError("A place has an invalid name or coordinate.")
-        places.append(radar_basemap.NamedPlace(name.strip(), lat, lon))
+        places.append(NamedPlace(name.strip(), lat, lon))
     return RadarConfig(provider, radius, tuple(places))
 
 
@@ -102,10 +110,10 @@ def build_record(
     retrieved_at: datetime,
     filename: str,
     timezone: tzinfo,
+    base: Mapping[str, Any] | None = None,
 ) -> Block:
     """The stored, provenance-free record of one provider file."""
     nowcast = region.nowcast
-    view = radar_basemap.local_view(home, region.radius_km, config.places)
     source = nowcast.source
     return {
         "retrievedAt": _iso(retrieved_at, timezone),
@@ -144,7 +152,7 @@ def build_record(
                 }
                 for frame in region.frames
             ],
-            "map": view,
+            "map": base,
         },
     }
 
@@ -244,6 +252,8 @@ class Refreshed:
     record: Mapping[str, Any] | None
     problem: str | None
     requests: int
+    map_requests: int = 0
+    map_problem: str | None = None
 
 
 def refresh(
@@ -256,6 +266,7 @@ def refresh(
     timezone: tzinfo,
     *,
     opener: Callable[..., Any] | None = None,
+    tiles: pdok_brt.TileStore | None = None,
 ) -> Refreshed:
     """List the newest file; download it only when it is not the stored one.
 
@@ -269,15 +280,61 @@ def refresh(
     try:
         requests += 1
         name, _ = knmi_radar.latest_filename(key, opener=opener)
-        if stored is not None and same_view and stored.get("file") == name:
-            return Refreshed(stored, None, requests)
-        requests += 2
-        file = knmi_radar.download(key, name, opener=opener)
-        region = knmi_radar.read_region(file, home, config.radius_km)
+        unchanged = stored is not None and same_view and stored.get("file") == name
+        region = None
+        if not unchanged:
+            requests += 2
+            file = knmi_radar.download(key, name, opener=opener)
+            region = knmi_radar.read_region(file, home, config.radius_km)
     except knmi_radar.RadarUnavailable as error:
         return Refreshed(stored, error.reason, requests)
-    record = build_record(region, home, config, now, name, timezone)
-    return Refreshed(record, None, requests)
+    base = _stored_base(stored) if same_view else None
+    problem: str | None = None
+    if not pdok_brt.reusable(base, now) and tiles is not None:
+        try:
+            base = _base(home, config, tiles, now, timezone)
+        except pdok_brt.BasemapUnavailable as error:
+            problem = error.reason  # keep an older map, or none: the radar stays valid
+    if region is None:
+        record = _with_base(stored, base) if stored is not None else None
+    else:
+        record = build_record(region, home, config, now, name, timezone, base)
+    return Refreshed(record, None, requests, tiles.requests if tiles else 0, problem)
+
+
+def _with_base(
+    stored: Mapping[str, Any], base: Mapping[str, Any] | None
+) -> Mapping[str, Any]:
+    radar = stored.get("radar")
+    if base is None or not isinstance(radar, Mapping):
+        return stored
+    return {**stored, "radar": {**radar, "map": base}}
+
+
+def _stored_base(stored: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    radar = stored.get("radar") if stored else None
+    base = radar.get("map") if isinstance(radar, Mapping) else None
+    return base if isinstance(base, Mapping) else None
+
+
+def _base(
+    home: Point,
+    config: RadarConfig,
+    tiles: pdok_brt.TileStore,
+    now: datetime,
+    timezone: tzinfo,
+) -> Block:
+    """The base map of the radar square (the cells run from -radius-0.5 to +radius+0.5 km)."""
+    half = config.radius_km + 0.5
+    extra = [
+        Label("place", p.name, (p.latitude, p.longitude), 50.0) for p in config.places
+    ]
+    return pdok_brt.view(
+        tiles,
+        Viewport.around(home, half, half),
+        _iso(now, timezone),
+        extra_places=extra,
+    )
 
 
 def view_key(home: Point, config: RadarConfig) -> str:

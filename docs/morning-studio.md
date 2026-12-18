@@ -147,7 +147,7 @@ their wording does (*verwacht*, *mogelijk*).
 | --- | --- | --- |
 | Ochtend | Clock, date, greeting, a one-line summary and three advice cards. Urgent advice stays at the top; the other cards move like a notification stack: the oldest leaves at the top, the rest move up and the next advice enters at the bottom. Appliance cards give the start time; savings are on Thuis and in the explanation. | Always |
 | Weer | Current conditions, feels-like temperature, two advice cards, a 12-hour strip, a rolling two-hour precipitation chart with a practical statement, the day's developments with sunrise and sunset, and the regional KNMI radar map with calm animation (observed and forecast frames labelled; one still frame with reduced motion). Without radar data the demonstration shows a labelled simulated forecast and the radar says why it is unavailable. | Always |
-| Onderweg | The route drawn at true shape and scale (north up, grid and scale bar, no base map, no overlay text) with dotted alternatives. The left column is kept short: journey time, arrival time and the difference with typical, then your route and up to two alternatives as compact rows with road shields, minutes and the difference. Later departures are compared **by arrival time** in the departure advice's explanation sheet. Reported events and road surface conditions appear only when relevant; older than 15 minutes the column is dimmed and reads *Verouderd · berekend om HH:MM*, never as current advice. In **Vandaag** it comes from your [commute](commute.md#morning-studio); the demonstration scenarios use fictional routes and say so. | Office days only (demonstrations); when a commute is configured (Vandaag) |
+| Onderweg | The route drawn at true shape and scale (north up) on the shared PDOK basemap with road shields, place names and an attribution line with dotted alternatives. The left column is kept short: journey time, arrival time and the difference with typical, then your route and up to two alternatives as compact rows with road shields, minutes and the difference. Later departures are compared **by arrival time** in the departure advice's explanation sheet. Reported events and road surface conditions appear only when relevant; older than 15 minutes the column is dimmed and reads *Verouderd · berekend om HH:MM*, never as current advice. In **Vandaag** it comes from your [commute](commute.md#morning-studio); the demonstration scenarios use fictional routes and say so. | Office days only (demonstrations); when a commute is configured (Vandaag) |
 | Thuis | Waste, washing machine and dishwasher as equal action cards in time order, a rolling 24-hour tariff chart (plain bars; the appliance windows live on the cards, which may overlap). The window starts at the current quarter hour and moves with the studio clock without any provider request; it includes tomorrow's published prices, a dashed divider labelled *morgen* marks midnight, and the *nu* marker is always at the left edge. Bars are placed by absolute time, so midnight and daylight-saving changes need no special case. Minimum and maximum cover the visible published intervals; unknown intervals stay empty with a short note (*Vanaf HH:MM nog niet bekend*). Only complete published days are used, and a snapshot stays usable after midnight until its `validUntil`. | Always |
 | Nieuws | One rotating lead story followed by the next stories. On each turn the list moves up while the lead slides out to the left, and the top story becomes the new lead. In **Vandaag** with [news feeds](integrations/news-rss.md) configured the stories are real: a photo-led lead when a source allows photographs (the photograph with a dark translucent panel holding headline, publisher and age) or a typography-led lead otherwise (scope, headline, optional introduction, publisher logo or name and age), a list of upcoming stories with publisher and age, a status chip and a note when a source is unavailable. Enter on a story opens a sheet with a real link to the publisher's page. Without any configured news file, and in the demonstrations, the stories are fictional with illustrations and a QR concept, clearly labelled. | When stories exist |
 
@@ -161,12 +161,14 @@ Traffic events read as one plain sentence each: *Ongeval op de A9*,
 phrased as a possibility (*Mogelijk drukker door omrijdend verkeer*) with a
 neutral icon. Its sheet says it is not confirmed.
 
-The route drawing is the true shape and scale of the route, drawn locally from
-metres east and north (no coordinates), with a grid and scale bar and no base
-map. The route colour shows the whole journey's delay, not delays per road
-section. Demonstration scenarios feed it fictional geometry and say *Fictieve
-route, geen echte routering*. Why there is no base map, and what HERE and
-MapKit allow, is in the [commute guide](commute.md#map-display).
+The route drawing is the true shape and scale of the route over the shared
+[PDOK basemap](integrations/pdok-basemap.md), which the backend composes and
+stores in the snapshot (`map.base`, kilometres around the route; no network
+requests in the page). The route colour shows the whole journey's delay, not
+delays per road section. Demonstration scenarios feed it fictional geometry and
+say *Fictieve route, geen echte routering*. What HERE's terms allow is in the
+[commute guide](commute.md#map-display); `base_map = false` switches the map
+off.
 
 ### Scenarios
 
@@ -269,8 +271,8 @@ morning   headline {kind, params}, atmosphere {phase, sky}, advice[]
 weather   provenance, current, developments[], hourly[], nowcast, advice[],
           radar, solar
 precipitation  provenance, advice {code, ...}, series[] {validAt, kind
-          (observed|forecast), intensityMmPerHour}, radar {frames[], base map
-          in km around the household}, source, coverage (no coordinates)
+          (observed|forecast), intensityMmPerHour}, radar {frames[], map (PDOK
+          basemap in km around the household)}, source, coverage (no coordinates)
 mobility  provenance, journey {minutes, normalMinutes, delayMinutes,
           arriveIfLeavingNow, typicalKnown, roads}, alternatives[] {name,
           minutes, arriveAt, sooner}, later[] {departAt, minutes, arriveAt,
@@ -473,6 +475,7 @@ The first row and the demonstration traffic screen use simulated scenarios. The 
 | ![Rain now: observed intensity, chart and radar.](assets/morning-studio/radar-raining.jpg) | ![Rain expected: statement, chart and forecast frame.](assets/morning-studio/radar-rain-expected.jpg) |
 | ![Dry, from a real KNMI file with a fictional household.](assets/morning-studio/radar-dry.jpg) | ![Stale radar: no advice.](assets/morning-studio/radar-stale.jpg) |
 | ![Incomplete data: only what the complete steps support.](assets/morning-studio/radar-missing-data.jpg) | ![Radar unavailable with reason.](assets/morning-studio/radar-unavailable.jpg) |
+| ![Onderweg on the shared PDOK basemap, fictional route, alternative and incident.](assets/morning-studio/onderweg-map.jpg) | |
 | ![Morning scene with the departure advice first and pinned.](assets/morning-studio/commute-live-morning.jpg) | ![Traffic screen 40 minutes after the request: marked stale, the advice replaced by a note that the travel time is outdated.](assets/morning-studio/commute-live-stale.jpg) |
 | ![Traffic screen when the stored estimate has expired: no numbers, only the reason.](assets/morning-studio/commute-live-unavailable.jpg) | ![News scene with a rotating fictional lead story, its illustration, summary and source, and the next stories.](assets/morning-studio/news.jpg) |
 | ![News scene with a photo-led lead from fictional feeds and an original fixture photograph: a dark translucent panel over the lower part holds the headline, publisher and age.](assets/morning-studio/news-live.jpg) | ![News scene without a photograph: the intentional typography-led lead, the next stories from a national and a regional source and a status chip.](assets/morning-studio/news-text-only.jpg) |
@@ -490,7 +493,7 @@ The first row and the demonstration traffic screen use simulated scenarios. The 
   test with NOS and NH Nieuws (headlines and, where enabled, photographs).
 - The commute screens were checked offline with fixture snapshots in headless
   Chromium. The combined command passed a live smoke test, but the studio has
-  not yet displayed a live result. The route has no base map or place names.
+  not yet displayed a live result. The basemap shows only the larger places, motorways and main roads (issue #88).
 - The weather has no precipitation probability, road surface
   temperature or expected developments; the radar rain statement is not yet an
   advice card; the hourly strip shows model

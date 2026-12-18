@@ -85,12 +85,13 @@ uv run --locked python -m habiwise.morning_studio household.local.toml --radar r
   maintain) to keep the data fresh.
 - Redirects are refused, the file is capped at 8 MiB, and requests send a
   descriptive User-Agent.
-- Attribution is shown in the studio: **Bron: KNMI**, derived and not endorsed by KNMI.
+- Attribution is shown in the studio: **Bron: KNMI**, derived and not endorsed by KNMI, and *Kaartgegevens: Kadaster (BRT), via PDOK*.
 
 ## Windows smoke test
 
 Run this in PowerShell from your existing worktree. It makes at most three KNMI
-requests and none to other providers; your private files and caches stay as they are
+requests, plus at most 16 PDOK tile downloads the first time (about 2 MB, no key,
+cached for 30 days in `prototypes\morning-studio\data\basemap`); your private files and caches stay as they are
 (`*.local.*` and `data\*.local.*` are Git-ignored and survive the checkout).
 
 ```powershell
@@ -119,13 +120,20 @@ Copy-Item radar.example.toml radar.local.toml
 notepad radar.local.toml
 
 # 5. One refresh. Expect: "Radar: 25 steps from RAD_NL25_RAC_FM_<time>.h5, 3 request(s)."
+#    and "Map: N tile request(s) to PDOK, cached for 30 days." (N up to 16).
 uv run --locked python -m habiwise.morning_studio household.local.toml --radar radar.local.toml --refresh-radar
 
-# 6. Immediately again. Expect no request ("requested less than 5 minutes ago").
+# 6. Immediately again. Expect no request ("requested less than 5 minutes ago")
+#    and no map request.
 uv run --locked python -m habiwise.morning_studio household.local.toml --radar radar.local.toml --refresh-radar
 
 # 7. Open the Weer scene in Edge.
 Start-Process msedge "file:///C:/DEV/habiwise-task028-smoke/prototypes/morning-studio/index.html?scene=weather"
+
+# 8. Onderweg on the same map: one commute refresh (HERE requests as before; tiles
+#    cached in step 5 are reused; only tiles outside them are downloaded).
+uv run --locked python -m habiwise.morning_studio household.local.toml --radar radar.local.toml --commute commute.local.toml --refresh-commute
+Start-Process msedge "file:///C:/DEV/habiwise-task028-smoke/prototypes/morning-studio/index.html?scene=mobility"
 ```
 
 Add `--commute commute.local.toml --news news.local.toml` (without any refresh flag)
@@ -144,6 +152,10 @@ What to check:
 - Arrow keys reach the radar card; nothing overlaps at 1920 × 1080.
 - After more than 15 minutes without a refresh the chips read *verouderd* and the
   statement says the advice is outdated; the studio never asks KNMI for anything.
+- Onderweg: the route follows the real motorways on the map, alternatives are
+  dotted, the attribution reads *Route: © HERE · Kaartgegevens: Kadaster (BRT),
+  via PDOK*. Add `base_map = false` to `commute.local.toml` to go back to the
+  route-only drawing.
 - Say what looks wrong: values, time zone of the labels, map offset, readability.
 
 ## Freshness and honesty
@@ -157,18 +169,19 @@ incomplete. Observed and forecast frames are labelled separately.
 
 ## Map
 
-The map is centred on the household (a subtle marker), north up, with land and the
-IJsselmeer and Lauwersmeer from Natural Earth (public domain) in
-`src/habiwise/data/basemap_nl.json` (about 32 KB, rebuilt by
-`scripts/build_radar_basemap.py`). The snapshot only holds positions in km east and
-north of the household, never coordinates or the address. Frames are cached
-locally in the snapshot; the CSP forbids network use.
+The map behind the radar is the shared [PDOK base map](pdok-basemap.md) (BRT
+Achtergrondkaart), centred on the household with the home marker on top, north up. It
+is cut to exactly the radar square and drawn with the same scale and the same local
+plane as the radar cells, so rain lines up with coastline, lakes and roads. The snapshot
+only holds positions in km east and north of the household, never coordinates or the
+address. Frames and map are cached locally in the snapshot; the CSP forbids network use.
+The map is fetched during `--refresh-radar` when it is missing or older than 30 days.
 
 ## Limitations
 
 - No observed frames of the past hour (only the analysis step); no archive.
-- Place names come from Natural Earth towns of 10,000 inhabitants or more and your
-  `[[places]]`; there is no nationwide village gazetteer. Markermeer is shown as land.
+- Place names are those PDOK names at that map level plus your `[[places]]`; small
+  villages may be missing (issue #88).
 - Needs `h5py` (optional extra `radar`, included in the dev group). Wheels exist for
   Windows, 64-bit Linux (including 64-bit Raspberry Pi OS) and macOS, not for 32-bit
   Raspberry Pi OS.

@@ -3,15 +3,18 @@
  *
  * The geometry is the true shape and scale of the route, with north up. The
  * snapshot holds metres east and north of the middle of the routes, not
- * latitude and longitude, so this file never sees an address. There is no base
- * map: the studio loads no images and makes no requests (see the Content
- * Security Policy in index.html), and showing HERE results on another provider's
- * map is not cleared by HERE's terms (docs/commute.md). A thin grid and a scale
- * bar give the distances instead.
+ * latitude and longitude, so this file never sees an address. When the snapshot
+ * carries the shared base map (basemap.js, kilometres around the same origin) it
+ * is drawn under the route with the same projection, so roads, water and place
+ * names line up with the route. The studio loads no images and makes no requests
+ * (see the Content Security Policy in index.html). Without a base map, a thin
+ * grid and a scale bar give the distances instead.
  *
- * The demonstration scenarios use fictional routes through the same drawing and
- * say so beside the map. A native tvOS client can draw the same geometry on a
- * MapKit map and anchor it itself from its own private configuration.
+ * HERE's Platform Terms allow layering non-HERE content with HERE results for
+ * display when both sources are attributed; the map says so (docs/commute.md).
+ * The demonstration scenarios use fictional routes and no base map, and say so
+ * beside the map. A native tvOS client can draw the same geometry on a MapKit
+ * map and anchor it itself from its own private configuration.
  */
 (function (H) {
   "use strict";
@@ -80,13 +83,20 @@
     function px(p) { return [W / 2 + (p[0] - cx) * k, HEIGHT / 2 - (p[1] - cy) * k]; }
     function pts(path) { return path.map(function (p) { var q = px(p); return q[0].toFixed(1) + "," + q[1].toFixed(1); }).join(" "); }
 
-    var out = '<rect width="' + W + '" height="' + HEIGHT + '" fill="#1a2230"/>';
-    // Grid in whole kilometres relative to the middle of the drawing.
     var step = STEPS.filter(function (s) { return s * k >= 110; })[0] || STEPS[STEPS.length - 1];
-    var x0 = Math.ceil((cx - W / 2 / k) / step) * step;
-    var y0 = Math.ceil((cy - HEIGHT / 2 / k) / step) * step;
-    for (var gx = x0; px([gx, 0])[0] < W; gx += step) out += line(px([gx, 0])[0].toFixed(1) + ",0 " + px([gx, 0])[0].toFixed(1) + "," + HEIGHT, "rgba(255,255,255,.07)", 2);
-    for (var gy = y0; px([0, gy])[1] > 0; gy += step) out += line("0," + px([0, gy])[1].toFixed(1) + " " + W + "," + px([0, gy])[1].toFixed(1), "rgba(255,255,255,.07)", 2);
+    var base = map.base || null;
+    function projectKm(x, y) { return px([x * 1000, y * 1000]); }
+    var out;
+    if (base) {
+      out = H.basemap.layers(base, projectKm, [0, 0, W, HEIGHT]) + H.basemap.labels(base, projectKm);
+    } else {
+      out = '<rect width="' + W + '" height="' + HEIGHT + '" fill="#1a2230"/>';
+      // Grid in whole kilometres relative to the middle of the drawing.
+      var x0 = Math.ceil((cx - W / 2 / k) / step) * step;
+      var y0 = Math.ceil((cy - HEIGHT / 2 / k) / step) * step;
+      for (var gx = x0; px([gx, 0])[0] < W; gx += step) out += line(px([gx, 0])[0].toFixed(1) + ",0 " + px([gx, 0])[0].toFixed(1) + "," + HEIGHT, "rgba(255,255,255,.07)", 2);
+      for (var gy = y0; px([0, gy])[1] > 0; gy += step) out += line("0," + px([0, gy])[1].toFixed(1) + " " + W + "," + px([0, gy])[1].toFixed(1), "rgba(255,255,255,.07)", 2);
+    }
 
     var delay = m.journey.delayMinutes;
     var status = delay !== null && delay >= 20 ? "jam" : delay !== null && delay > 8 ? "busy" : "free";
@@ -103,6 +113,9 @@
     out += '<g class="scale"><polyline points="30,' + (HEIGHT - 34) + " 30," + (HEIGHT - 24) + " " + (30 + bar).toFixed(1) + "," + (HEIGHT - 24) + " " + (30 + bar).toFixed(1) + "," + (HEIGHT - 34) +
       '" fill="none" stroke="#fff" stroke-width="3"/><text x="' + (30 + bar / 2).toFixed(1) + '" y="' + (HEIGHT - 44) + '" text-anchor="middle" font-size="22" fill="#fff">' + kilometres(step) + "</text></g>";
     out += '<g class="north"><polygon points="' + (W - 40) + ",32 " + (W - 52) + ",62 " + (W - 28) + ',62" fill="#fff"/><text x="' + (W - 40) + '" y="92" text-anchor="middle" font-size="22" fill="#fff">N</text></g>';
+    if (base) {
+      out += '<text class="bm-attr" x="' + (W - 14) + '" y="' + (HEIGHT - 12) + '" text-anchor="end">Route: © HERE · ' + esc(H.basemap.attribution(base)) + "</text>";
+    }
     return '<svg class="route-map" viewBox="0 0 ' + W + " " + HEIGHT + '" role="img" aria-label="' + esc(label) + '">' + out + "</svg>";
   }
 

@@ -28,6 +28,7 @@ from habiwise import (
     knmi_radar,
     local_credentials,
     news_briefing,
+    pdok_brt,
     precipitation_briefing,
 )
 from habiwise._cli import SafeArgumentParser
@@ -52,6 +53,7 @@ DEFAULT_OUTPUT_DIR = Path("prototypes/morning-studio/data")
 SNAPSHOT_NAME = "live.local.json"
 SCRIPT_NAME = "live.local.js"
 RADAR_VIEW_NAME = "live.radar.local.json"
+BASEMAP_DIR = "basemap"
 """Local only, never for clients: which household and settings the stored radar fits."""
 HOME_NAME = "live.home.local.json"
 """Local only, never for clients: which home the stored forecast belongs to."""
@@ -283,6 +285,7 @@ def main(
     ndw_opener: Callable[..., object] | None = None,
     news_opener: Callable[..., object] | None = None,
     radar_opener: Callable[..., object] | None = None,
+    map_opener: Callable[..., object] | None = None,
 ) -> int:
     parser = SafeArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path, help="Local household TOML configuration")
@@ -449,7 +452,7 @@ def main(
     commute_missing = "not-refreshed" if commute else "not-configured"
     if args.refresh_commute and commute is not None:
         outcome = _refresh_commute(
-            args, commute, started, commute_last, opener, ndw_opener
+            args, commute, started, commute_last, opener, ndw_opener, map_opener
         )
         if outcome is None:
             return 2
@@ -511,6 +514,7 @@ def main(
             started,
             timezone,
             radar_opener,
+            map_opener,
         )
         status = max(status, outcome_status)
         if outcome_status == 2:
@@ -575,6 +579,7 @@ def _refresh_commute(
     last: dict[str, object] | None,
     opener: Callable[..., object] | None,
     ndw_opener: Callable[..., object] | None,
+    map_opener: Callable[..., object] | None = None,
 ) -> tuple[dict[str, object] | None, dict[str, object] | None, int] | None:
     """One bounded request set; None when the run must stop with a usage error."""
     later = sorted(set(args.later))
@@ -619,6 +624,11 @@ def _refresh_commute(
             now=started,
             opener=opener,
             ndw_opener=ndw_opener,
+            tiles=pdok_brt.TileStore(
+                args.output_dir / BASEMAP_DIR, started, download=True, opener=map_opener
+            )
+            if commute.base_map
+            else None,
         )
     except ValueError as error:
         print(error, file=sys.stderr)
@@ -653,6 +663,7 @@ def _refresh_radar(
     started: datetime,
     timezone: tzinfo,
     opener: Callable[..., object] | None,
+    map_opener: Callable[..., object] | None = None,
 ) -> tuple[int, dict[str, object] | None, dict[str, object] | None]:
     """One bounded radar request set; status 2 means a usage error."""
     if point is None:
@@ -687,6 +698,9 @@ def _refresh_radar(
         started,
         timezone,
         opener=opener,
+        tiles=pdok_brt.TileStore(
+            args.output_dir / BASEMAP_DIR, started, download=True, opener=map_opener
+        ),
     )
     attempt["requests"] = result.requests
     if result.problem is not None:
@@ -703,6 +717,14 @@ def _refresh_radar(
             f"Radar: {len(record['series'])} steps from {record['file']}, "  # type: ignore[arg-type]
             f"{result.requests} request(s)."
         )
+        if result.map_problem is not None:
+            print(
+                f"Map: unavailable ({result.map_problem}); the radar is shown without it."
+            )
+        elif result.map_requests:
+            print(
+                f"Map: {result.map_requests} tile request(s) to PDOK, cached for 30 days."
+            )
     return 0, record, attempt
 
 

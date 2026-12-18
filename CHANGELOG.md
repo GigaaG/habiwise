@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add one shared geographic basemap to Morning Studio (Task 030): a provider-neutral
+  `basemap` model and a PDOK BRT Achtergrondkaart adapter (vector tiles in the Dutch RD
+  grid, no key, CC BY 4.0, attribution shown) replace the Natural Earth background in
+  Weer and add a map under the Onderweg route. Tiles and the composed map are cached for
+  30 days and fetched only by `--refresh-radar` and `--refresh-commute` (at most 16
+  tiles); the page stays offline. Radar cells, map and route share one local plane, so
+  nothing is stretched. Combining HERE routes with the PDOK map follows HERE Platform
+  Terms section 2(a)(iii) with attribution; `base_map = false` in `commute.local.toml`
+  keeps the route-only drawing. The precipitation chart now shows measured or forecast
+  zero precipitation (green, legend "Droog") distinctly from missing data (hatched), and
+  the two-line umbrella advice card no longer truncates. See the
+  [guide](docs/integrations/pdok-basemap.md).
+
 - Add real rain radar to Morning Studio (Task 030): a provider-neutral precipitation
   model (observed versus forecast steps, mm/h, freshness, provenance, rain advice that
   never turns missing data into dry weather), a KNMI `radar_forecast` 2.0 adapter (one

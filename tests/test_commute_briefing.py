@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from _here_support import KEY, ROUTE, ROUTES, Opener, commute_file
+from _mvt_support import TileOpener
 from _ndw_support import document, point, record
 
 from habiwise import commute_briefing, here_routing
@@ -161,6 +162,7 @@ def studio(tmp_path: Path, *flags: str, now: datetime = NOW, **kwargs: Any) -> i
         "--zonneplan-cache",
         str(tmp_path / "none.json"),
     ]
+    kwargs.setdefault("map_opener", TileOpener())
     return main([*base, *flags], now=now, **kwargs)
 
 
@@ -281,3 +283,79 @@ def test_a_damaged_stored_commute_is_left_intact(tmp_path: Path) -> None:
     path.write_text(json.dumps(document_), encoding="utf-8")
     before = path.read_text("utf-8")
     assert studio(tmp_path) == 2 and path.read_text("utf-8") == before
+
+
+def test_the_route_map_gets_the_shared_base_map_from_cached_tiles(
+    tmp_path: Path,
+) -> None:
+    tiles = TileOpener()
+    args = [*commute_args(tmp_path), "--refresh-commute"]
+    opener = Opener(slow_routes())
+    assert (
+        studio(
+            tmp_path, *args, opener=opener, ndw_opener=Feed(events()), map_opener=tiles
+        )
+        == 0
+    )
+    drawing = stored(tmp_path)["map"]
+    base = drawing["base"]
+    assert base["attribution"].startswith("Kaartgegevens: Kadaster")
+    # The base map is cut to what the 640 x 760 route panel can show, in the same
+    # origin as the route, so every route point lies inside it with the panel padding.
+    box = base["extentKm"]
+    width, height = box["east"] - box["west"], box["north"] - box["south"]
+    assert width / height == pytest.approx(640 / 760, rel=0.01)
+    scale = 640 / width / 1000  # pixels per metre
+    for route in drawing["routes"]:
+        for east, north in route["path"]:
+            px = 320 + (east / 1000 - (box["east"] + box["west"]) / 2) * scale * 1000
+            py = 380 - (north / 1000 - (box["north"] + box["south"]) / 2) * scale * 1000
+            assert 90 <= px <= 550 and 90 <= py <= 670
+    assert 1 <= len(tiles.requests) <= 16
+    fetched = len(tiles.requests)
+    # Re-evaluating the stored estimate, as scene rotation does, requests nothing.
+    studio(
+        tmp_path,
+        *commute_args(tmp_path),
+        now=NOW + timedelta(minutes=5),
+        map_opener=tiles,
+    )
+    assert len(tiles.requests) == fetched
+    assert stored(tmp_path)["map"]["base"] == base
+
+
+def test_a_failed_base_map_keeps_the_route_and_names_the_reason(tmp_path: Path) -> None:
+    args = [*commute_args(tmp_path), "--refresh-commute"]
+    opener = Opener(slow_routes())
+    broken = TileOpener(fail=429)
+    assert (
+        studio(
+            tmp_path, *args, opener=opener, ndw_opener=Feed(events()), map_opener=broken
+        )
+        == 0
+    )
+    block = stored(tmp_path)
+    assert "base" not in block["map"] and block["map"]["routes"]
+    assert block["mapProblem"] == "rate-limited" and len(broken.requests) == 1
+
+
+def test_the_route_map_base_can_be_switched_off_in_the_commute_file(
+    tmp_path: Path,
+) -> None:
+    path = commute_file(tmp_path, via=False)
+    path.write_text(
+        path.read_text(encoding="utf-8") + "\nbase_map = false\n", encoding="utf-8"
+    )
+    tiles = TileOpener()
+    opener = Opener(slow_routes())
+    args = ["--commute", str(path), "--refresh-commute"]
+    assert (
+        studio(
+            tmp_path, *args, opener=opener, ndw_opener=Feed(events()), map_opener=tiles
+        )
+        == 0
+    )
+    assert "base" not in stored(tmp_path)["map"] and not tiles.requests
+    path.write_text("origin = 'x'\nbase_map = 'yes'\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="base_map"):
+        load_commute(path)

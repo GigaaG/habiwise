@@ -452,7 +452,7 @@
       eventsInfo: { state: c.events.state, unconfirmed: c.events.unconfirmed || 0, opposite: c.events.oppositeDirection || 0 },
       cause: a.cause,
       road: null,
-      map: c.map ? { fictional: false, routes: c.map.routes, markers: c.map.situations.map(function (x) { return { kind: "reported", at: x.at }; }) } : null,
+      map: c.map ? { fictional: false, routes: c.map.routes, base: c.map.base || null, markers: c.map.situations.map(function (x) { return { kind: "reported", at: x.at }; }) } : null,
     };
   }
 
