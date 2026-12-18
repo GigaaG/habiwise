@@ -58,13 +58,15 @@ def forecast(
     hours: int = 48,
     temperature: float | None = 15.0,
     wind_kmh: float = 7.2,
+    earlier_hours: int = 0,
 ) -> WeatherForecast:
     first = retrieved_at.replace(minute=0, second=0, microsecond=0)
-    hourly = []
-    for index in range(1, hours + 1):
+    hourly: list[HourlyForecast] = []
+    earlier: list[HourlyForecast] = []
+    for index in range(1 - earlier_hours, hours + 1):
         end = first + timedelta(hours=index)
         ghi, dni, dhi = sky(end, geometry)
-        hourly.append(
+        (earlier if index <= 0 else hourly).append(
             HourlyForecast(
                 end,
                 timedelta(hours=1),
@@ -94,6 +96,7 @@ def forecast(
         retrieved_at,
         current,
         tuple(hourly),
+        earlier=tuple(earlier),
     )
 
 

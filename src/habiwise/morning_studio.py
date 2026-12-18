@@ -30,6 +30,7 @@ from habiwise import (
     news_briefing,
     pdok_brt,
     precipitation_briefing,
+    solar_briefing,
 )
 from habiwise._cli import SafeArgumentParser
 from habiwise.commute import Commute, load_commute
@@ -37,7 +38,9 @@ from habiwise.energy_briefing import household_block
 from habiwise.home import Coordinates, HomeProfile
 from habiwise.news import load_sources
 from habiwise.open_meteo import WeatherProviderError, fetch_forecast
+from habiwise.solar_forecast import forecast_solar, weather_from_record
 from habiwise.solar_geometry import SolarGeometry
+from habiwise.solar_installation import SolarInstallation, load_installation
 from habiwise.startup import ConfigurationError, load_home_profile
 from habiwise.weather import WeatherForecast
 from habiwise.weather_briefing import (
@@ -85,6 +88,7 @@ def build_snapshot(
     radar: Mapping[str, object] | None = None,
     radar_last_refresh: Mapping[str, object] | None = None,
     radar_missing: str = "not-refreshed",
+    solar_production: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """Describe the solar day, stored weather and cached prices at `now`."""
     profile = load_home_profile(config)
@@ -122,6 +126,9 @@ def build_snapshot(
     if radar_last_refresh is not None:
         precipitation_block["lastRefresh"] = dict(radar_last_refresh)
     snapshot["precipitation"] = precipitation_block
+    snapshot["solarProduction"] = dict(
+        solar_production or solar_briefing.not_configured()
+    )
     return snapshot
 
 
@@ -256,6 +263,8 @@ def load_stored(
             key: weather[key]
             for key in ("provenance", "source", "retrievedAt", "current", "hourly")
         }
+        if "earlier" in weather:
+            record["earlier"] = weather["earlier"]
         if record["provenance"] not in ("real", "stale", "simulated"):
             raise IncompatibleSnapshot
         if record["provenance"] == "stale":
@@ -360,6 +369,14 @@ def main(
         "docs/integrations/knmi-radar.md)",
     )
     parser.add_argument(
+        "--solar",
+        type=Path,
+        default=None,
+        help="Optional private solar installation TOML file (see "
+        "docs/solar-forecast.md): adds the expected solar production, from the "
+        "stored weather and without any request",
+    )
+    parser.add_argument(
         "--refresh-radar",
         action="store_true",
         help="Request the KNMI two-hour radar nowcast once (a file listing and one "
@@ -393,6 +410,7 @@ def main(
             else precipitation_briefing.DEFAULT_CONFIG
         )
         radar_record, radar_last = load_stored_radar(args.output_dir / SNAPSHOT_NAME)
+        installation = load_installation(args.solar) if args.solar else None
     except (ConfigurationError, ValueError) as error:
         if isinstance(error, IncompatibleSnapshot):
             print(
@@ -525,6 +543,11 @@ def main(
 
     energy, energy_missing = _energy(args.zonneplan_cache or state_file_path())
     # Evaluate after any request: the provider stamps its retrieval afterwards.
+    solar_production = (
+        solar_briefing.not_configured()
+        if installation is None
+        else _solar_block(installation, profile, record, missing, started, timezone)
+    )
     snapshot = build_snapshot(
         args.config,
         clock(),
@@ -541,6 +564,7 @@ def main(
         radar=radar_record,
         radar_last_refresh=radar_last,
         radar_missing=radar_missing,
+        solar_production=solar_production,
     )
     try:
         write_snapshot(args.output_dir, snapshot)
@@ -774,6 +798,30 @@ def load_home_forecast(
     if home is None or _stored_home(directory) != home:
         return None, "home-changed" if home else _missing_weather(profile)
     return record, None
+
+
+def _solar_block(
+    installation: SolarInstallation,
+    profile: HomeProfile | None,
+    record: Mapping[str, object] | None,
+    missing: str | None,
+    now: datetime,
+    timezone: tzinfo,
+) -> dict[str, object]:
+    """Expected solar production from the stored weather; never from simulated data."""
+    if profile is None or profile.coordinates is None:
+        return solar_briefing.unavailable(_missing_weather(profile))
+    if record is None:
+        return solar_briefing.unavailable(missing or "not-refreshed")
+    if record["provenance"] == "simulated":
+        return solar_briefing.unavailable("simulated")
+    try:
+        weather = weather_from_record(record)
+    except (ValueError, KeyError, TypeError):
+        return solar_briefing.unavailable("weather-unreadable")
+    geometry = SolarGeometry(profile.coordinates, profile.timezone)
+    forecast = forecast_solar(installation, geometry, weather, now)
+    return solar_briefing.block(forecast, timezone)
 
 
 def _home_key(profile: HomeProfile | None) -> str | None:

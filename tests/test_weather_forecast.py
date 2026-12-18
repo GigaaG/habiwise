@@ -71,8 +71,8 @@ def document() -> dict[str, object]:
             **{name: unit for name, (unit, _) in variables.items()},
         },
         "hourly": {
-            "time": [epoch + i * 3600 for i in range(49)],
-            **{name: [value] * 49 for name, (_, value) in variables.items()},
+            "time": [epoch + (i - 26) * 3600 for i in range(75)],
+            **{name: [value] * 75 for name, (_, value) in variables.items()},
         },
     }
 
@@ -136,6 +136,7 @@ def test_explicit_model_request_and_rolling_window(
         "longitude": ["5.1"],
         "models": [MODEL],
         "forecast_hours": ["49"],
+        "past_hours": ["26"],
         "timezone": ["GMT"],
         "timeformat": ["unixtime"],
         "wind_speed_unit": ["kmh"],
@@ -167,6 +168,20 @@ def test_explicit_model_request_and_rolling_window(
     assert WeatherVariable.PRECIPITATION.aggregation is Aggregation.PRECEDING_SUM
 
 
+def test_earlier_hours_of_the_day_come_from_the_same_single_request(
+    monkeypatch: pytest.MonkeyPatch, document: dict[str, object]
+) -> None:
+    calls = mock_provider(monkeypatch, document)
+    result = open_meteo.fetch_forecast(POINT)
+
+    assert len(calls) == 1
+    assert [sample.valid_at for sample in result.earlier] == [
+        HOUR + timedelta(hours=i) for i in range(-26, 1)
+    ]
+    assert [sample.valid_at for sample in result.hourly][0] == HOUR + timedelta(hours=1)
+    assert len(result.hourly) == 48  # the future window is unchanged
+
+
 def test_null_missing_and_undefined_columns_stay_missing(
     monkeypatch: pytest.MonkeyPatch, document: dict[str, object]
 ) -> None:
@@ -174,9 +189,9 @@ def test_null_missing_and_undefined_columns_stay_missing(
     section(document, "current").pop("relative_humidity_2m")
     section(document, "hourly").pop("cloud_cover_high")
     section(document, "hourly_units").pop("cloud_cover_high")
-    section(document, "hourly")["dew_point_2m"] = [None] * 49
+    section(document, "hourly")["dew_point_2m"] = [None] * 75
     section(document, "hourly_units")["dew_point_2m"] = "undefined"
-    section(document, "hourly")["weather_code"] = [None, 0, *([123] * 47)]
+    section(document, "hourly")["weather_code"] = [*([None] * 27), 0, *([123] * 47)]
     mock_provider(monkeypatch, document)
     result = open_meteo.fetch_forecast(POINT)
 
@@ -267,11 +282,11 @@ def test_cli_rejects_forecast_outside_freshness_policy(
         ("hourly_units", "temperature_2m", "°F"),
         ("hourly_units", "temperature_2m", "undefined"),
         ("hourly_units", "time", "iso8601"),
-        ("hourly", "time", [0] * 49),
+        ("hourly", "time", [0] * 75),
         ("hourly", "time", []),
-        ("hourly", "temperature_2m", [1] * 48),
-        ("hourly", "precipitation", [True] * 49),
-        ("hourly", "wind_speed_10m", [float("inf")] * 49),
+        ("hourly", "temperature_2m", [1] * 74),
+        ("hourly", "precipitation", [True] * 75),
+        ("hourly", "wind_speed_10m", [float("inf")] * 75),
         ("current_units", "interval", "minutes"),
         ("current", "interval", 60),
         ("current", "time", "2026-10-24T23:30"),

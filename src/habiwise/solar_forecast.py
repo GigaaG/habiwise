@@ -325,7 +325,7 @@ def weather_from_forecast(forecast: WeatherForecast) -> WeatherInput:
                 _value(hour.values.get(WeatherVariable.TEMPERATURE)),
                 _wind(hour.values.get(WeatherVariable.WIND_SPEED)),
             )
-            for hour in forecast.hourly
+            for hour in (*forecast.earlier, *forecast.hourly)
         ),
         forecast.model_initialized_at,
     )
@@ -335,8 +335,15 @@ def weather_from_record(record: Mapping[str, object]) -> WeatherInput:
     """Adapt a stored Morning Studio forecast record (`forecast_record`)."""
     source = record["source"]
     hours = record["hourly"]
-    if not isinstance(source, Mapping) or not isinstance(hours, list):
+    earlier = record.get("earlier", [])
+    if (
+        not isinstance(source, Mapping)
+        or not isinstance(hours, list)
+        or not isinstance(earlier, list)
+    ):
         raise ValueError("The stored forecast is malformed.")
+    # Earlier hours of today are model estimates from the same request.
+    hours = [*earlier, *hours]
     retrieved = _instant(record["retrievedAt"])
     parsed = []
     for hour in hours:
