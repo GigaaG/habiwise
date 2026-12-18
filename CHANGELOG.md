@@ -14,7 +14,9 @@
   the elapsed hours of the day (`past_hours=26`, same call weight), stored as `earlier`
   model estimates, never measurements, so today's full-day total can be complete. The
   stored snapshot gains `weather.earlier` (additive). Sources sheet lists the
-  computation.
+  computation. The Thuis layout adapts to the content (advice, prices and solar render
+  independently, compact unavailable lines), and an unavailable radar now reads
+  "Neerslagverwachting niet beschikbaar" instead of implying dry weather.
 
 - Add the solar forecast engine (Task 031A, #91): a provider-neutral, local
   `solar.local.toml` installation (arrays with capacity, azimuth clockwise from true

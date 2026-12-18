@@ -525,55 +525,66 @@
     return "Vanaf " + until + " nog niet bekend, verwacht rond " + h.tariffs.tomorrow.publishedAround;
   }
 
+  // Thuis lays itself out from what exists: advice cards, the price chart and the solar
+  // chart are independent, and an unavailable source is one compact line.
   function renderHousehold(b) {
     var h = b.household;
-    if (!h.chart) {
-      var noPrices = '<div class="card chart"><header><h3>Stroomprijs komende 24 uur</h3><div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
-        '<div class="tariff-status"><span class="estimated">' + icon("info") +
-        esc(nl.unavailableReason[h.provenance.reason] || "Er zijn geen actuele stroomprijzen.") + "</span></div></div>";
-      if (!h.production) return noPrices;
-      // Same 24-hour window as the price chart would use, so the axis stays the same.
+    var prod = h.production || null;
+    var solarOn = !!prod && prod.status !== "unavailable";
+    var rows = [];
+    var html = "";
+    function add(row, markup) { rows.push(row); html += markup; }
+
+    if (h.advice.length) {
+      add(solarOn ? "206px" : "280px", '<div class="h-actions" style="--n:' + h.advice.length + '">' + h.advice.map(actionCard).join("") + "</div>");
+    }
+
+    // One 24-hour window for both charts: the price chart's when it exists.
+    var c = h.chart;
+    if (!c) {
       var at = now().getTime();
       var from = Math.floor(at / 900000) * 900000;
-      var alone = { startMs: from, endMs: from + 24 * 3600000, nowMs: at, zone: solarZone() };
-      return '<div class="h-charts solar-only">' + noPrices + solarChart(h.production, alone) + "</div>";
-    }
-    var c = h.chart;
-    var lo = c.minPrice;
-    var hi = c.maxPrice;
-    function pos(ms) { return ((ms - c.startMs) / (c.endMs - c.startMs)) * 100; }
-    var bars = c.slots.map(function (x) {
-      var cls = ["bar"];
-      if (x.startMs <= c.nowMs && c.nowMs < x.endMs) cls.push("now");
-      var left = Math.max(0, pos(x.startMs));
-      var right = Math.min(100, pos(x.endMs));
-      var height = 18 + ((x.price - lo) / (hi - lo || 1)) * 82;
-      return '<div class="' + cls.join(" ") + '" data-start="' + x.startMs + '" style="left:' + left + "%;width:" + (right - left) + '%"><i style="height:' + height + '%"></i></div>';
-    }).join("");
-    var marker = '<span class="now-marker" style="left:' + pos(c.nowMs) + '%"><span class="now-label">nu</span></span>';
-    // Axis labels at every third local hour; midnight is drawn as a divider.
-    var axis = "";
-    var ticks = "";
-    var dividers = "";
-    for (var t = Math.ceil(c.startMs / 3600000) * 3600000; t < c.endMs; t += 3600000) {
-      var parts = H.briefing.zoneParts(t, c.zone);
-      if (parts.m !== 0) continue;
-      if (parts.h === 0) dividers += '<span class="midnight" style="left:' + pos(t) + '%"><em>morgen</em></span>';
-      if (parts.h % 3 === 0 && pos(t) > 3) {
-        axis += '<span style="left:' + pos(t) + '%">' + String(parts.h).padStart(2, "0") + "</span>";
-        ticks += '<span class="tick" style="left:' + pos(t) + '%"></span>';
+      c = { startMs: from, endMs: from + 24 * 3600000, nowMs: at, zone: solarZone() };
+      add("auto", '<div class="card chart is-unavailable"><header><h3>Stroomprijs komende 24 uur</h3><div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
+        '<div class="tariff-status"><span class="estimated">' + icon("info") +
+        esc(nl.unavailableReason[h.provenance.reason] || "Er zijn geen actuele stroomprijzen.") + "</span></div></div>");
+    } else {
+      var lo = c.minPrice;
+      var hi = c.maxPrice;
+      var pos = function (ms) { return ((ms - c.startMs) / (c.endMs - c.startMs)) * 100; };
+      var bars = c.slots.map(function (x) {
+        var cls = ["bar"];
+        if (x.startMs <= c.nowMs && c.nowMs < x.endMs) cls.push("now");
+        var left = Math.max(0, pos(x.startMs));
+        var right = Math.min(100, pos(x.endMs));
+        var height = 18 + ((x.price - lo) / (hi - lo || 1)) * 82;
+        return '<div class="' + cls.join(" ") + '" data-start="' + x.startMs + '" style="left:' + left + "%;width:" + (right - left) + '%"><i style="height:' + height + '%"></i></div>';
+      }).join("");
+      var marker = '<span class="now-marker" style="left:' + pos(c.nowMs) + '%"><span class="now-label">nu</span></span>';
+      // Axis labels at every third local hour; midnight is drawn as a divider.
+      var axis = "";
+      var ticks = "";
+      var dividers = "";
+      for (var t = Math.ceil(c.startMs / 3600000) * 3600000; t < c.endMs; t += 3600000) {
+        var parts = H.briefing.zoneParts(t, c.zone);
+        if (parts.m !== 0) continue;
+        if (parts.h === 0) dividers += '<span class="midnight" style="left:' + pos(t) + '%"><em>morgen</em></span>';
+        if (parts.h % 3 === 0 && pos(t) > 3) {
+          axis += '<span style="left:' + pos(t) + '%">' + String(parts.h).padStart(2, "0") + "</span>";
+          ticks += '<span class="tick" style="left:' + pos(t) + '%"></span>';
+        }
       }
+      var range = lo === null ? "" : " · " + esc(nl.money(lo)) + " tot " + esc(nl.money(hi)) + " per kWh";
+      var gap = c.knownUntilMs !== null && c.knownUntilMs < c.endMs;
+      // With a solar chart below, its axis serves both charts.
+      add(solarOn ? "minmax(0, 1.2fr)" : "minmax(0, 1fr)", '<div class="card chart"><header><h3>Stroomprijs komende 24 uur' + range + "</h3>" +
+        '<div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
+        '<div class="bars">' + (solarOn ? ticks : "") + dividers + bars + marker + "</div>" +
+        (solarOn ? "" : '<div class="axis">' + axis + "</div>") +
+        (gap ? '<div class="tariff-status"><span class="estimated">' + icon("clock") + esc(gapNote(h, c)) + "</span></div>" : "") + "</div>");
     }
-    var range = lo === null ? "" : " · " + esc(nl.money(lo)) + " tot " + esc(nl.money(hi)) + " per kWh";
-    var gap = c.knownUntilMs !== null && c.knownUntilMs < c.endMs;
-    var solarBlock = h.production ? solarChart(h.production, c) : "";
-    var priceCard = '<div class="card chart"><header><h3>Stroomprijs komende 24 uur' + range + "</h3>" +
-      '<div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
-      '<div class="bars">' + (h.production ? ticks : "") + dividers + bars + marker + "</div>" +
-      (h.production ? "" : '<div class="axis">' + axis + "</div>") +
-      (gap ? '<div class="tariff-status"><span class="estimated">' + icon("clock") + esc(gapNote(h, c)) + "</span></div>" : "") + "</div>";
-    return '<div class="h-actions" style="--n:' + h.advice.length + '">' + h.advice.map(actionCard).join("") + "</div>" +
-      (solarBlock ? '<div class="h-charts' + (h.production.status === "unavailable" ? " solar-off" : "") + '">' + priceCard + solarBlock + "</div>" : priceCard);
+    if (prod) add(solarOn ? "minmax(0, 1fr)" : "auto", solarChart(prod, c));
+    return '<div class="h-layout' + (solarOn ? " has-solar" : "") + '" style="grid-template-rows:' + rows.join(" ") + '">' + html + "</div>";
   }
 
   var SECTION = { national: "Landelijk", regional: "Regio Schagen", local: "Dichtbij" };

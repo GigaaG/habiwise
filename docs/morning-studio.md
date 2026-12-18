@@ -287,7 +287,7 @@ Dutch and hides itself without an installation.
   estimate is in the snapshot, not on this screen). Also *Nauwelijks
   zonneopbrengst verwacht*, *Vandaag geen opwekking meer verwacht* (with tomorrow), and a
   passed peak is never shown. The precipitation card keeps its full height.
-- **Thuis:** an hourly chart below the price chart, 0 to a stated W/kW maximum, same
+- **Thuis:** the layout follows the content: advice cards only when there is advice, and the price chart and the solar chart are independent. Both available: two vertically aligned charts. Only solar: its chart takes the space (stale data stays visible and labelled *Verouderd*). An unavailable source is one compact line, and with neither the scene shows one calm line. No fictional values fill a gap. The solar chart is an hourly chart below the price chart, 0 to a stated W/kW maximum, same
   window, ticks, *nu* marker and midnight divider as the price chart; hourly bars are
   not turned into quarter hours; hours without
   a forecast are hatched and empty. Solar is gross production, not surplus or savings.
