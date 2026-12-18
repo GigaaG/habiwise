@@ -294,13 +294,15 @@
       var ms = Date.parse(h.validAt);
       return p.hours.filter(function (x) { return x.startMs === ms; })[0] || null;
     });
-    // Bars use the largest expected value of these hours; the labels carry the figures.
-    var top = SUN.niceMax(Math.max.apply(null, shown.map(function (x) { return x && x.state !== "unknown" ? (x.powerW || 0) : 0; }).concat([1])));
+    // The row only exists when some visible hour has positive expected production.
+    var top = Math.max.apply(null, shown.map(function (x) { return x && x.state !== "unknown" ? x.powerW || 0 : 0; }).concat([0]));
+    if (top < 0.5) return null;
     return shown.map(function (x) {
-      if (!x || x.state === "unknown") return '<span class="sol is-unknown"><em></em></span>';
+      // Unavailable (no forecast) is dashed; a confirmed zero is written as 0 W.
+      if (!x || x.state === "unknown") return '<span class="sol is-unknown" title="Geen weersverwachting"><em></em></span>';
       var on = x.powerW >= 0.5;
-      return '<span class="sol' + (p.status === "stale" ? " is-stale" : "") + '"><b>' + (on ? esc(SUN.power(x.powerW)) : "") + "</b><i style=\"width:" +
-        (on ? Math.max(4, (x.powerW / top) * 100) : 0) + '%"></i></span>';
+      return '<span class="sol' + (on ? "" : " is-zero") + (p.status === "stale" ? " is-stale" : "") + '"><b>' + (on ? esc(SUN.power(x.powerW)) : "0 W") + "</b><i style=\"width:" +
+        (on ? (x.powerW / top) * 100 : 0) + '%"></i></span>';
     });
   }
   function solarSay(w) {
@@ -387,7 +389,7 @@
       var label = h.hour === Math.floor(nowHour) && i === 0 ? "Nu" : String(h.hour).padStart(2, "0") + ":00";
       var pp = h.precipitationMm > 0 ? nl.decimal(Math.round(h.precipitationMm * 10) / 10) + " mm" : h.precipitationProbability >= 20 ? h.precipitationProbability + "%" : "";
       return '<div class="hour' + (i === 0 ? " is-now" : "") + '"><span class="t">' + label + "</span>" +
-        icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.deg(h.temperatureC) + '</span>' + (anyPp || !cells ? '<span class="pp">' + esc(pp) + "</span>" : "") + (cells ? cells[i] || "" : "") + "</div>";
+        icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.deg(h.temperatureC) + '</span>' + (anyPp ? '<span class="pp">' + esc(pp) + "</span>" : "") + (cells ? cells[i] || "" : "") + "</div>";
     }).join("");
     var wind = c.windBft === null ? "" : "<span>" + icon("wind") + esc(c.windDirection || "") + " " + c.windBft + " Bft</span>";
     return '<div class="w-left' + (say ? " has-solar" : "") + (cells ? " has-cells" : "") + '"><div class="w-top"><div class="w-now"><span class="w-icon">' + icon(weatherSymbol(c.condition, Math.floor(nowHour), w.solar)) + "</span>" +
@@ -396,7 +398,7 @@
       '<div class="w-meta"><span>Voelt als ' + nl.deg(c.feelsLikeC) + "</span>" + wind +
       "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span>" + (b.context.mode === "live" ? provChip(Object.assign({}, w.provenance, { sourceLabel: null })) : "") + "</div></div></div>" +
       '<div class="w-side">' + w.advice.slice(0, 2).map(function (a) { return adviceCard(a); }).join("") + "</div></div>" +
-      '<div class="card w-hourly' + (cells && !anyPp ? " no-pp" : "") + '">' + hours + "</div>" +
+      '<div class="card w-hourly' + (anyPp ? " has-pp" : "") + (cells ? " has-sol" : "") + '">' + hours + "</div>" +
       rainCard + dayStrip(w, say) + "</div>" + radar;
   }
 

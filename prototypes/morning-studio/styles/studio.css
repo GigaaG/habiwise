@@ -222,8 +222,8 @@ button:focus { outline: none; }
 /* ---- Scene: Weather ------------------------------------------------------ */
 /* Left: now, 8-hour strip, two-hour precipitation and the day. Right: the radar. */
 .scene-weather { display: grid; grid-template-columns: minmax(0, 1fr) 640px; gap: 40px; }
-.w-left.has-solar { grid-template-rows: 140px 170px minmax(0, 1fr) 66px; gap: 14px; }
-.w-left { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 140px 144px minmax(0, 1fr) 62px; gap: 24px; min-height: 0; min-width: 0; }
+.w-left.has-solar { grid-template-rows: 140px auto minmax(0, 1fr) 66px; gap: 16px; }
+.w-left { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 140px auto minmax(0, 1fr) 62px; gap: 24px; min-height: 0; min-width: 0; }
 .w-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center; min-width: 0; }
 .w-now { display: flex; align-items: center; gap: 24px; }
 .w-now .w-icon { font-size: 96px; color: #fff; display: flex; }
@@ -239,8 +239,12 @@ button:focus { outline: none; }
 .w-side .advice h3 { font: 500 24px / 28px var(--font-system); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .w-side .advice p { display: none; }
 .w-side .advice .copy { min-width: 0; overflow: hidden; }
-.w-hourly { display: grid; grid-template-columns: repeat(8, 1fr); align-items: center; padding: 14px 20px; }
-.hour { display: grid; grid-template-rows: 22px 34px 30px 24px; justify-items: center; align-items: center; row-gap: 2px; }
+.w-hourly { display: grid; grid-template-columns: repeat(8, 1fr); align-items: start; padding: 12px 20px; }
+.hour { display: grid; grid-template-rows: 22px 34px 30px; justify-items: center; align-items: center; row-gap: 2px; }
+/* Optional rows exist only when some visible hour has something to say. */
+.w-hourly.has-pp .hour { grid-template-rows: 22px 34px 30px 24px; }
+.w-hourly.has-sol .hour { grid-template-rows: 22px 34px 30px 36px; }
+.w-hourly.has-pp.has-sol .hour { grid-template-rows: 22px 34px 30px 24px 36px; }
 .hour .t { font: var(--caption-2); color: var(--label-secondary); }
 .hour.is-now .t { color: var(--label-primary); font-weight: 700; }
 .hour .sym { font-size: 36px; }
@@ -601,15 +605,12 @@ button:focus { outline: none; }
 .src-link, .src-note { color: var(--label-tertiary); }
 
 /* ---- Solar production (modelled gross output, amber accent) ------------- */
-.w-hourly:has(.sol) { padding-top: 10px; padding-bottom: 8px; }
-.hour:has(.sol) { grid-template-rows: 22px 34px 30px 24px 36px; }
-.sol { display: grid; grid-template-rows: 24px 8px; justify-items: start; align-items: end; width: 64px; row-gap: 2px; justify-self: center; }
+.sol { display: grid; grid-template-rows: 24px 6px; justify-items: start; align-items: end; width: 64px; row-gap: 2px; justify-self: center; }
 .sol b { justify-self: center; }
 .sol b { font: 500 20px / 24px var(--font-system); color: var(--solar); white-space: nowrap; }
-.sol i { display: block; height: 8px; justify-self: center; transform-origin: left; border-radius: 4px; background: var(--solar); opacity: 0.85; min-width: 0; }
+.sol i { display: block; height: 6px; min-width: 0; justify-self: center; transform-origin: left; border-radius: 4px; background: var(--solar); opacity: 0.85; min-width: 0; }
 .sol.is-stale i, .sol.is-stale b { opacity: 0.55; }
 .sol.is-unknown em { display: block; width: 100%; height: 0; border-top: 2px dashed rgba(255, 255, 255, 0.2); margin-top: 10px; }
-.hour:has(.sol) { justify-items: center; }
 .w-day.has-solar { gap: 28px; padding: 0 26px; }
 .w-day.has-solar .day-line { width: auto; flex: 0 0 auto; gap: 12px 22px; }
 .solar-say { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; justify-content: flex-end; text-align: left; }
@@ -653,11 +654,8 @@ button:focus { outline: none; }
 .solar-say .l1 { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
 .solar-say .l1 .prov { font-size: 20px; }
 
-/* No precipitation text: the solar row takes the room instead of leaving a gap. */
-.w-hourly.no-pp .hour:has(.sol) { grid-template-rows: 22px 34px 30px minmax(0, 1fr); }
-.w-hourly.no-pp .sol { grid-template-rows: 26px 12px; align-self: center; row-gap: 6px; }
-.w-hourly.no-pp .sol b { font-size: 22px; }
-.w-hourly.no-pp .sol i { height: 12px; border-radius: 6px; }
 
 .stage.no-footer .footer { display: none; }
 .stage.no-footer .scenes { bottom: var(--safe-y); }
+.sol.is-zero b { color: var(--label-tertiary); }
+.sol.is-zero i { display: none; }

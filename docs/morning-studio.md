@@ -281,7 +281,7 @@ all physics; `js/solar.js` only sums slices from the current clock, words the re
 Dutch and hides itself without an installation.
 
 - **Weer:** each of the eight hours of the weather strip shows its expected output
-  (W or kW with a small bar; the precipitation line only takes room when some hour has precipitation); the day strip says
+  (W or kW with a bar scaled to the largest visible value, never enlarged; confirmed zero reads *0 W*, a missing forecast is dashed). The strip has only the rows with content: time, icon and temperature always; precipitation only when some visible hour has any; solar only when some visible hour has positive production; the day strip says
   *Meeste zonneopbrengst rond 14:00*, *Vandaag nog ongeveer 2,4 kWh verwacht* and, only
   when every hour of the day is covered, *hele dag … (berekend)*. Also *Nauwelijks
   zonneopbrengst verwacht*, *Vandaag geen opwekking meer verwacht* (with tomorrow), and a
