@@ -394,7 +394,7 @@
       '<div class="w-temp">' + nl.deg(c.temperatureC) + "</div>" +
       '<div class="w-text"><div class="w-cond">' + esc(nl.condition(c.condition)) + "</div>" +
       '<div class="w-meta"><span>Voelt als ' + nl.deg(c.feelsLikeC) + "</span>" + wind +
-      "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span>" + (b.context.mode === "live" ? provChip(w.provenance) : "") + "</div></div></div>" +
+      "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span>" + (b.context.mode === "live" ? provChip(Object.assign({}, w.provenance, { sourceLabel: null })) : "") + "</div></div></div>" +
       '<div class="w-side">' + w.advice.slice(0, 2).map(function (a) { return adviceCard(a); }).join("") + "</div></div>" +
       '<div class="card w-hourly' + (cells && !anyPp ? " no-pp" : "") + '">' + hours + "</div>" +
       rainCard + dayStrip(w, say) + "</div>" + radar;
