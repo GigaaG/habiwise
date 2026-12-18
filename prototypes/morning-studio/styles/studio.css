@@ -235,8 +235,8 @@ button:focus { outline: none; }
 .w-side .advice h3 { font: 500 24px / 28px var(--font-system); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .w-side .advice p { display: none; }
 .w-side .advice .copy { min-width: 0; overflow: hidden; }
-.w-hourly { display: grid; grid-template-columns: repeat(8, 1fr); align-items: center; padding: 0 12px; }
-.hour { display: grid; grid-template-rows: 26px 38px 34px 24px; justify-items: center; align-items: center; row-gap: 2px; }
+.w-hourly { display: grid; grid-template-columns: repeat(8, 1fr); align-items: center; padding: 6px 12px; }
+.hour { display: grid; grid-template-rows: 22px 34px 30px 24px; justify-items: center; align-items: center; row-gap: 2px; }
 .hour .t { font: var(--caption-2); color: var(--label-secondary); }
 .hour.is-now .t { color: var(--label-primary); font-weight: 700; }
 .hour .sym { font-size: 36px; }
