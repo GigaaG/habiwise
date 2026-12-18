@@ -103,7 +103,7 @@
     out += '<text class="unit-label" x="' + (plotW + 12) + '" y="' + (base + 6) + '">mm/u</text><line class="now" x1="' + nowX.toFixed(1) + '" x2="' + nowX.toFixed(1) + '" y1="' + top + '" y2="' + (base + 7) + '"/>' +
       '<text class="now-label" x="' + nowX.toFixed(1) + '" y="' + (Hh + 26) + '" text-anchor="' + (nowX < 40 ? "start" : "middle") + '">Nu</text>';
     return '<svg class="rain-chart" viewBox="0 0 ' + W + " " + (Hh + 34) + '" role="img" aria-label="Neerslag per vijf minuten, komende uren">' + out + ticks + "</svg>" +
-      '<div class="rain-key">' + (obs ? '<span><i class="k-obs"></i>Radar: gemeten</span>' : "") + '<span><i class="k-fc"></i>Verwachting</span>' +
+      '<div class="rain-key">' + (obs ? '<span><i class="k-obs"></i>Radar: analyse nu</span>' : "") + '<span><i class="k-fc"></i>Verwachting</span>' +
       (steps.some(function (s) { return s.mmPerHour === null; }) ? '<span><i class="k-miss"></i>Gegevens ontbreken</span>' : "") + "</div>";
   }
 
@@ -195,7 +195,7 @@
     var observed = f.kind === "observed";
     var kind = v.root.querySelector('[data-rm="kind"]');
     var time = v.root.querySelector('[data-rm="time"]');
-    kind.textContent = observed ? "Radar, gemeten" : "Verwachting";
+    kind.textContent = observed ? "Radar, analyse" : "Verwachting";
     kind.className = observed ? "is-observed" : "is-forecast";
     var ahead = Math.round((f.validAtMs - v.now()) / 60000);
     time.textContent = clock(f.validAtMs) + (observed || ahead <= 0 ? "" : " · over " + ahead + " min");

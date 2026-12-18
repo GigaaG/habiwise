@@ -27,16 +27,14 @@ def _import_h5py() -> Any:
     child process on Linux. The network-isolation harness allows only Python
     children, so the import supplies the five fields from `os.uname()` instead.
     """
-    if sys.platform == "win32":
-        import h5py
-
-        return h5py
     original = platform.uname
-    platform.uname = lambda: tuple(os.uname()[:5])  # type: ignore[assignment,return-value]
+    if sys.platform != "win32":
+        five = tuple(getattr(os, "uname")()[:5])  # noqa: B009
+        setattr(platform, "uname", lambda: five)  # noqa: B010
     try:
         import h5py
     finally:
-        platform.uname = original
+        setattr(platform, "uname", original)  # noqa: B010
     return h5py
 
 

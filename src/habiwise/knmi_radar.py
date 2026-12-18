@@ -4,8 +4,9 @@ Dataset `radar_forecast` 2.0 (CC BY 4.0) holds a deterministic pySTEPS forecast 
 the 700 x 765 km KNMI grid (1 km cells, polar stereographic), updated every five
 minutes. One file holds 25 images, five-minute precipitation sums for +0 to +120
 minutes, initialised from the KNMI real-time radar/gauge accumulation (RTCOR-5m).
-Image 1 is therefore the latest radar-derived observation and the rest is
-predicted. One download gives the local series and every map frame, so a refresh
+KNMI calls all 25 steps forecast. Image 1 (+0) is initialised from RTCOR-5m, so it
+is treated as the latest radar-derived analysis (labelled `observed` in the model,
+"analyse" in the studio, never a gauge or point measurement); the rest is predicted. One download gives the local series and every map frame, so a refresh
 costs one file listing, one download link and one download.
 
 The Open Data API needs its own API key (`HABIWISE_KNMI_OPEN_DATA_API_KEY`); the
