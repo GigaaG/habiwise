@@ -37,6 +37,7 @@ def test_the_example_file_has_only_empty_placeholders() -> None:
     assert set(values) == {
         EDR,
         NOTIFICATION,
+        "HABIWISE_KNMI_OPEN_DATA_API_KEY",
         "HABIWISE_HERE_API_KEY",
         "HABIWISE_ZONNEPLAN_ACCESS_TOKEN",
         "HABIWISE_ZONNEPLAN_REFRESH_TOKEN",

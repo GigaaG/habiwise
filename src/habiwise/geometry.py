@@ -101,3 +101,13 @@ class RouteIndex:
                 if distance <= limit and (best is None or distance < best[0]):
                     best = (distance, index, route_heading)
         return best
+
+
+def offset(origin: Point, east_m: float, north_m: float) -> Point:
+    """Inverse of `plane`: the latitude and longitude `east_m`, `north_m` from `origin`."""
+    return (
+        origin[0] + north_m / _METRES_PER_DEGREE_LATITUDE,
+        origin[1]
+        + east_m
+        / (math.cos(math.radians(origin[0])) * _METRES_PER_DEGREE_LONGITUDE_AT_EQUATOR),
+    )

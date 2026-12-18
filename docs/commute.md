@@ -139,26 +139,40 @@ Git-ignored).
 
 ### Map display
 
-The drawing has no base map. The studio loads no images and makes no network
-requests, and HERE's terms leave showing HERE results on another provider's map
-unresolved, so the geographically correct part is the route itself, on scale
-with a grid and scale bar. What was investigated (2026-12-17, primary sources
-only; the HERE pricing pages did not show figures):
+The route is drawn on the same restrained dark basemap as the Weer scene,
+built from PDOK's BRT Achtergrondkaart (Kadaster, CC BY 4.0) by the backend and
+stored in the snapshot as plain shapes in kilometres. The studio loads no tiles
+and makes no network requests. The viewport is fitted to the visible panel so
+the whole route and its alternatives are in view, and the route points use the
+same local plane as the map: nothing is stretched. See the
+[PDOK basemap guide](integrations/pdok-basemap.md) for the pipeline, cache
+(tiles and composed map kept 30 days, downloaded only by `--refresh-commute`
+and `--refresh-radar`, at most 16 tiles) and alignment tests.
 
-| Option | Findings |
-| --- | --- |
-| **Draw the route shape (implemented)** | No tiles, no key in the page, no terms question about third-party maps. Distances and the shape are correct; there are no place names or roads. |
-| **HERE Raster Tile or Maps API for JavaScript** | Intended pairing with HERE routes. The [Platform Terms](https://www.here.com/en-gb/terms/here-platform-terms) allow layering non-HERE content over HERE content with attribution. HERE recommends caching tiles for at most 24 hours, forbids building a repository of location assets and serving one request to several viewers. It needs the key in the browser or a proxy, and the studio would need network access: a change to its offline design. Price and allowance **unverified**. |
-| **HERE results on another map (MapKit, OpenStreetMap)** | The terms I read allow layering *your own* content over HERE content and forbid distributing Results to third parties except through your application. They neither mention MapKit nor say whether HERE geometry may be drawn on another provider's map. **Unresolved**: ask HERE or check your subscription before relying on it. |
-| **Native tvOS client** | Would draw MapKit and anchor the drawing from its own private configuration (the snapshot is deliberately not georeferenced). Either HERE confirms drawing its geometry on MapKit, or the client draws a MapKit route for display while Habiwise keeps using HERE only for durations. Apple's terms and costs were not researched. |
+**Combining HERE routes with a PDOK map.** The HERE Platform Terms (read
+2026-12-18, section 2(a)(iii)) allow layering non-HERE content, including
+third-party content, with HERE content or results for display purposes, with
+correct attribution of both. The route is therefore drawn over the PDOK map and
+the attribution line reads *Route: © HERE · Kaartgegevens: Kadaster (BRT), via
+PDOK*. This is my reading of the text, not legal advice. To keep the previous
+route-only drawing (grid and scale bar, no base map), add this to
+`commute.local.toml`:
 
-Caching terms read: results may be cached as the response's cache headers allow;
-without such a header up to 30 days (Positioning 24 hours, satellite imagery not
-at all), longer only during the subscription term. The smoke test reported no
-cache headers. The snapshot keeps the data for two hours at most, locally, and
-shows no HERE data to anyone else (no sharing, no second viewer). These are
-quotes from a page summarised by a tool: re-read §2.a and §3.c of the terms
-before changing the lifetime or showing the data beyond your household.
+```toml
+base_map = false
+```
+
+If the map cannot be built (offline, PDOK refusing), the route is still shown
+and the snapshot records why (`mapProblem`).
+
+**Still open:** whether HERE geometry may be shown on a non-HERE provider's map
+such as MapKit (a native tvOS client) is not answered by the terms I read, and
+HERE pricing was not verified. This is tracked in issue #88. Caching terms read:
+results may be cached as the response's cache headers allow; without such a
+header up to 30 days, longer only during the subscription term. The snapshot
+keeps the HERE data for two hours at most, locally, and shows it to nobody
+else. Re-read §2.a and §3.c of the terms before changing the lifetime or
+showing the data beyond your household.
 
 ## Validation
 

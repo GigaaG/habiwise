@@ -24,7 +24,8 @@ from datetime import datetime, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from habiwise import here_routing
+from habiwise import here_routing, pdok_brt
+from habiwise.basemap import Viewport
 from habiwise.commute import (
     Commute,
     CommuteEstimate,
@@ -147,6 +148,7 @@ def build(
     retrieved_at: datetime,
     timezone: tzinfo,
     latest_arrival: datetime | None,
+    tiles: pdok_brt.TileStore | None = None,
 ) -> Block | None:
     """Describe an estimate, or None when there is no route to describe."""
     base = estimate.pinned
@@ -235,8 +237,71 @@ def build(
             ],
             "situations": _situations(found, origin) if found is not None else [],
         }
+        if tiles is not None:
+            _add_base(block["map"], drawn, origin, tiles, retrieved_at, block)
     block["events"] = _events(found)
     return block
+
+
+# The route panel of the studio (js/map.js): the drawing is fitted into this many
+# pixels, so the base map is cut to exactly what the panel can show.
+PANEL_WIDTH, PANEL_HEIGHT, PANEL_PAD = 640.0, 760.0, 96.0
+MIN_SPAN_M = 200.0
+
+
+def _add_base(
+    drawing: Block,
+    drawn: Sequence[Sequence[Sequence[int]]],
+    origin: Point,
+    tiles: pdok_brt.TileStore,
+    retrieved_at: datetime,
+    block: Block,
+) -> None:
+    """Put the shared base map of the visible panel in `drawing["base"]`.
+
+    The panel fits the routes with the same scale as `js/map.js`, so the visible
+    rectangle follows from the routes' extent. Labels keep clear of the routes and
+    their end points. A failure leaves the route without a base map and names the
+    reason.
+    """
+    xs = [x for line in drawn for x, _ in line]
+    ys = [y for line in drawn for _, y in line]
+    if not xs:
+        return
+    span_x = max(max(xs) - min(xs), MIN_SPAN_M)
+    span_y = max(max(ys) - min(ys), MIN_SPAN_M)
+    scale = min(
+        (PANEL_WIDTH - 2 * PANEL_PAD) / span_x, (PANEL_HEIGHT - 2 * PANEL_PAD) / span_y
+    )
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    half_w = PANEL_WIDTH / 2 / scale / 1000.0 * 1.03
+    half_h = PANEL_HEIGHT / 2 / scale / 1000.0 * 1.03
+    viewport = Viewport(
+        origin,
+        cx / 1000.0 - half_w,
+        cy / 1000.0 - half_h,
+        cx / 1000.0 + half_w,
+        cy / 1000.0 + half_h,
+    )
+    clear: list[tuple[float, float]] = []
+    for line in drawn:
+        for (x0, y0), (x1, y1) in zip(line, line[1:], strict=False):
+            steps = max(1, int(math.hypot(x1 - x0, y1 - y0) / 1000.0))
+            clear += [
+                (
+                    (x0 + (x1 - x0) * i / steps) / 1000.0,
+                    (y0 + (y1 - y0) * i / steps) / 1000.0,
+                )
+                for i in range(steps)
+            ]
+        if line:
+            clear.append((line[-1][0] / 1000.0, line[-1][1] / 1000.0))
+    try:
+        drawing["base"] = pdok_brt.view(
+            tiles, viewport, retrieved_at.isoformat(), keep_clear=clear
+        )
+    except pdok_brt.BasemapUnavailable as error:
+        block["mapProblem"] = error.reason
 
 
 def _events(found: EventsOnRoute | None) -> Block:
@@ -287,6 +352,7 @@ def refresh(
     now: datetime,
     opener: Callable[..., Any] | None = None,
     ndw_opener: Callable[..., Any] | None = None,
+    tiles: pdok_brt.TileStore | None = None,
 ) -> Collected:
     """One explicit request set: HERE (at most four requests) and one NDW download."""
     timezone = ZoneInfo(commute.timezone)
@@ -313,6 +379,7 @@ def refresh(
         retrieved_at=local,
         timezone=timezone,
         latest_arrival=latest,
+        tiles=tiles,
     )
     if block is None:
         problems.append("no route estimate")

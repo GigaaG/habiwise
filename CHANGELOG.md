@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- Add one shared geographic basemap to Morning Studio (Task 030): a provider-neutral
+  `basemap` model and a PDOK BRT Achtergrondkaart adapter (vector tiles in the Dutch RD
+  grid, no key, CC BY 4.0, attribution shown) replace the Natural Earth background in
+  Weer and add a map under the Onderweg route. Tiles and the composed map are cached for
+  30 days and fetched only by `--refresh-radar` and `--refresh-commute` (at most 16
+  tiles); the page stays offline. Radar cells, map and route share one local plane, so
+  nothing is stretched. Combining HERE routes with the PDOK map follows HERE Platform
+  Terms section 2(a)(iii) with attribution; `base_map = false` in `commute.local.toml`
+  keeps the route-only drawing. The precipitation chart now shows measured or forecast
+  zero precipitation (green, legend "Droog") distinctly from missing data (hatched), and
+  the two-line umbrella advice card no longer truncates. The North Sea, Wadden Sea and
+  tidal flats are now drawn as water (the BRT `nederland` layer is an underlay that
+  covers the sea; only `zee` and `droogvallend` were missing) and polygon holes such as
+  islands are preserved (map schema 2; older stored maps are rebuilt from cached tiles). The map has more land/water
+  contrast. Fresh data no longer shows green dots or provider labels (stale,
+  unavailable and simulated data are still flagged), screens show short Dutch messages
+  instead of command-line instructions, and a new **Bronnen & licenties** sheet in the
+  settings lists every source, licence and modification, while compact attributions
+  (Open-Meteo link, KNMI, Kadaster, HERE, publishers) stay where required. See the
+  [guide](docs/integrations/pdok-basemap.md).
+
+- Add real rain radar to Morning Studio (Task 030): a provider-neutral precipitation
+  model (observed versus forecast steps, mm/h, freshness, provenance, rain advice that
+  never turns missing data into dry weather), a KNMI `radar_forecast` 2.0 adapter (one
+  file, three requests per refresh, cooldown 5 minutes, own Open Data API key
+  `HABIWISE_KNMI_OPEN_DATA_API_KEY`), `--radar` and `--refresh-radar`, a bundled
+  Natural Earth base map, and a redesigned Weer scene with a two-hour chart, a practical
+  statement and an animated regional radar. New optional dependency `h5py` (extra
+  `radar`). See [guide](docs/integrations/knmi-radar.md).
+
 - Refine news relevance and presentation (Task 029): articles older than 24 hours
   (`national` scope) or 48 hours (other scopes) are left out by default, overridable
   per source with `max_age_hours`, and a source is never padded with old articles.

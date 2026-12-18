@@ -78,14 +78,14 @@ Use existing project commands when available. The initial proposed toolchain is 
 1. Agree on the work package, included issues and acceptance criteria.
 2. Use a focused feature or maintenance branch from an appropriate validated base. Work on the assigned branch. During initial setup, use `chore/project-foundation` and preserve existing changes. Avoid destructive Git operations and preserve concurrent work.
 3. Give the agent one coherent implementation assignment.
-4. Implement and iterate with logical commits. Multiple commits and fast-forward branch pushes are fine before opening a PR.
+4. Implement and iterate with logical commits. Multiple commits and fast-forward branch pushes belong on the feature branch before any PR exists.
 5. Run focused local checks during development.
 6. Run the relevant full local checks and review the implementation. Match local validation to the change, including documentation checks for docs-only work.
-7. Perform maintainer platform or live validation when relevant.
-8. Open a PR when implementation is complete or nearly complete. Open one early only for collaboration, a specific review or security-validation requirement, or another concrete need for early feedback. Avoid drafts that merely host ongoing development and use the same PR for corrections.
+7. The maintainer performs the relevant functional, visual and live smoke tests on the feature branch before a PR is created. Provide exact instructions for them.
+8. Open a PR only with explicit maintainer authorization, after those tests. Open one early only with explicit approval, for example for collaboration, a specific review or security validation. Avoid drafts that merely host ongoing development and use the same PR for corrections.
 9. Require all applicable GitHub CI and security checks, including required CodeQL checks, to pass on the final PR head. Regular CI runs on PRs and pushes to main. Check separately managed security workflows on their own terms. Never disable, bypass or weaken required checks to reduce executions.
 10. Resolve review threads and address material findings.
-11. Squash merge only with explicit maintainer authorization. Direct pushes to main, publishing releases and deploying also require explicit maintainer authorization.
+11. Merging requires separate explicit maintainer authorization, which opening the PR does not imply. Squash merge only with it. Direct pushes to main, publishing releases and deploying also require explicit maintainer authorization.
 12. Verify the merged main commit, linked issue closure and post-merge checks.
 
 ## Technical debt registration

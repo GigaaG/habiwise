@@ -1,0 +1,16 @@
+# Copy to radar.local.toml (Git ignores *.local.toml). Fictional example.
+# See docs/integrations/knmi-radar.md.
+provider = "knmi"
+radius_km = 40          # 10 to 60: the map shows this many km around the household
+
+# Optional place names on the map (at most 30). The bundled data only names
+# larger places at the map's zoom level, so add the villages around your household.
+[[places]]
+name = "Voorbeeldstad"
+latitude = 52.30
+longitude = 4.80
+
+[[places]]
+name = "Testdorp"
+latitude = 52.38
+longitude = 4.95

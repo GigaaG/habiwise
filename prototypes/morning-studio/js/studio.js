@@ -56,10 +56,22 @@
   function scenario(id) {
     return H.scenarios.filter(function (s) { return s.id === id; })[0];
   }
+  // Normal, fresh data carries no status label: provenance and freshness stay
+  // in the snapshot. Only stale, unavailable and simulated data are flagged.
   function provChip(p) {
+    if (!p || p.status === "real") return "";
+    return provDetail(p);
+  }
+  // Open-Meteo requires attribution with a link next to its data.
+  function weatherCredit(p) {
+    if (!p || p.status !== "real" || p.sourceLabel !== "Open-Meteo") return "";
+    return '<a class="credit" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" tabindex="-1">Weerdata: Open-Meteo.com</a>';
+  }
+  // The "why" sheets name the source in full, without a status dot when fresh.
+  function provDetail(p) {
     if (!p) return "";
     var label = p.status === "real" && p.sourceLabel ? p.sourceLabel : nl.provenance[p.status];
-    if (p.status === "stale" && p.sourceLabel) label += " · " + p.sourceLabel.charAt(0).toLowerCase() + p.sourceLabel.slice(1);
+    if (p.status === "stale" && p.sourceLabel) label += " · " + (/^[A-Z][a-z]/.test(p.sourceLabel) ? p.sourceLabel.charAt(0).toLowerCase() + p.sourceLabel.slice(1) : p.sourceLabel);
     if (p.status === "stale" && p.forDate) label += " (" + p.forDate.slice(8, 10) + "-" + p.forDate.slice(5, 7) + ")";
     return '<span class="prov prov-' + esc(p.status) + '">' + esc(label) + "</span>";
   }
@@ -250,15 +262,8 @@
       '<div class="m-right"><div class="m-cards">' + cards + '</div><div id="advice-pager" class="pager"></div></div>';
   }
 
-  function radarArt() {
-    return '<svg class="radar-art" viewBox="0 0 150 150" fill="none" stroke="currentColor" stroke-width="3">' +
-      '<circle cx="75" cy="75" r="70" stroke-dasharray="6 8"/><circle cx="75" cy="75" r="46" stroke-dasharray="4 8"/>' +
-      '<circle cx="75" cy="75" r="22" stroke-dasharray="3 6"/><path d="M75 75 L128 40" stroke-width="4" stroke-linecap="round"/>' +
-      '<circle cx="75" cy="75" r="6" fill="currentColor"/></svg>';
-  }
-
-  // Sun times and expected developments as one chronological list.
-  function dayTimeline(w) {
+  // Sun times and expected developments as one chronological line.
+  function dayStrip(w) {
     var s = w.solar;
     var rows = w.developments.map(function (d) { return { at: d.at, sym: "clock", text: nl.development(d.kind) }; });
     if (s.provenance.status !== "unavailable") {
@@ -266,64 +271,44 @@
       rows.push({ at: s.sunset, sym: "sunset", text: "Zon onder", sun: true });
     }
     rows.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
-    // Sun times can be real while developments are simulated: each keeps its own label.
-    var change = Math.round(s.daylightChangeSeconds / 60);
-    var foot = s.provenance.status === "unavailable"
-      ? '<p class="sun-note">' + provChip(s.provenance) + " " + esc(nl.unavailableReason[s.provenance.reason] || "Zonnetijden niet beschikbaar.") + "</p>"
-      : '<p class="sun-note">Daglicht ' + esc(nl.duration(s.daylightSeconds)) + " (" + (change === 0 ? "gelijk" : (change > 0 ? "+" : "−") + Math.abs(change) + " min") + ") " + (s.provenance.status === w.provenance.status ? "" : provChip(s.provenance)) + "</p>";
-    return '<div class="card w-panel w-day"><header><h3>Verloop van de dag</h3>' + provChip(w.provenance) + "</header>" +
-      '<ul class="timeline">' + rows.map(function (r) {
-        return '<li class="' + (r.sun ? "sun" : "") + '"><b>' + esc(r.at) + "</b>" + icon(r.sym) + "<span>" + esc(r.text) + "</span></li>";
-      }).join("") + "</ul>" + foot + "</div>";
+    var change = Math.round((s.daylightChangeSeconds || 0) / 60);
+    var daylight = s.provenance.status === "unavailable"
+      ? esc(nl.unavailableReason[s.provenance.reason] || "Zonnetijden niet beschikbaar.")
+      : "Daglicht " + esc(nl.duration(s.daylightSeconds)) + " (" + (change === 0 ? "gelijk" : (change > 0 ? "+" : "−") + Math.abs(change) + " min") + ")";
+    return '<div class="card w-day"><ul class="day-line">' + rows.map(function (r) {
+      return '<li class="' + (r.sun ? "sun" : "") + '"><b>' + esc(r.at) + "</b>" + icon(r.sym) + "<span>" + esc(r.text) + "</span></li>";
+    }).join("") + (rows.length > 4 ? "" : '<li class="daylight">' + daylight + "</li>") + "</ul></div>";
   }
 
   function renderWeather(b) {
     var w = b.weather;
     var c = w.current;
     var nowHour = H.briefing.toMin(b.context.localTime) / 60;
+    var nowMs = now().getTime();
+    var rainCard = '<div class="card w-panel rain-card">' + H.rain.chartPanel(w.nowcast, nowMs, provChip(w.nowcast.provenance)) + "</div>";
+    var radar = '<div class="w-right">' + H.rain.radarPanel(w, provChip(w.radar.provenance)) + "</div>";
     if (!c) {
-      return '<div class="w-now"><span class="w-icon">' + icon("info") + "</span>" +
+      return '<div class="w-left"><div class="w-top"><div class="w-now"><span class="w-icon">' + icon("info") + "</span>" +
         '<div class="w-text"><div class="w-cond">Geen actuele weersverwachting</div>' +
-        '<div class="w-meta">' + provChip(w.provenance) + "</div></div></div>" +
-        '<div class="w-side"></div><div class="card w-hourly"><p class="w-empty">' +
-        esc(nl.unavailableReason[w.provenance.reason] || "Weergegevens zijn niet beschikbaar.") + "</p></div>" +
-        '<div class="w-bottom">' + nowcastPanel(w.nowcast) + dayTimeline(w) + radarPanel(w) + "</div>";
+        '<div class="w-meta">' + provChip(w.provenance) + "</div></div></div></div>" +
+        '<div class="card w-hourly"><p class="w-empty">' + esc(nl.unavailableReason[w.provenance.reason] || "Weergegevens zijn niet beschikbaar.") + "</p></div>" +
+        rainCard + dayStrip(w) + "</div>" + radar;
     }
-    var hours = w.hourly.map(function (h, i) {
+    var hours = w.hourly.slice(0, 8).map(function (h, i) {
       var label = h.hour === Math.floor(nowHour) && i === 0 ? "Nu" : String(h.hour).padStart(2, "0") + ":00";
       var pp = h.precipitationMm > 0 ? nl.decimal(Math.round(h.precipitationMm * 10) / 10) + " mm" : h.precipitationProbability >= 20 ? h.precipitationProbability + "%" : "";
       return '<div class="hour' + (i === 0 ? " is-now" : "") + '"><span class="t">' + label + "</span>" +
         icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.deg(h.temperatureC) + '</span><span class="pp">' + esc(pp) + "</span></div>";
     }).join("");
     var wind = c.windBft === null ? "" : "<span>" + icon("wind") + esc(c.windDirection || "") + " " + c.windBft + " Bft</span>";
-    return '<div class="w-now"><span class="w-icon">' + icon(weatherSymbol(c.condition, Math.floor(nowHour), w.solar)) + "</span>" +
+    return '<div class="w-left"><div class="w-top"><div class="w-now"><span class="w-icon">' + icon(weatherSymbol(c.condition, Math.floor(nowHour), w.solar)) + "</span>" +
       '<div class="w-temp">' + nl.deg(c.temperatureC) + "</div>" +
       '<div class="w-text"><div class="w-cond">' + esc(nl.condition(c.condition)) + "</div>" +
       '<div class="w-meta"><span>Voelt als ' + nl.deg(c.feelsLikeC) + "</span>" + wind +
-      "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span>" + (b.context.mode === "live" ? provChip(w.provenance) : "") + "</div></div></div>" +
-      '<div class="w-side">' + w.advice.slice(0, 2).map(function (a) { return adviceCard(a); }).join("") + "</div>" +
+      "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span>" + (b.context.mode === "live" ? provChip(w.provenance) || weatherCredit(w.provenance) : "") + "</div></div></div>" +
+      '<div class="w-side">' + w.advice.slice(0, 2).map(function (a) { return adviceCard(a); }).join("") + "</div></div>" +
       '<div class="card w-hourly">' + hours + "</div>" +
-      '<div class="w-bottom">' + nowcastPanel(w.nowcast) + dayTimeline(w) + radarPanel(w) + "</div>";
-  }
-
-  function nowcastPanel(nc) {
-    var head = '<div class="card w-panel"><header><h3>Neerslag komende 2 uur</h3>' + provChip(nc.provenance) + "</header>";
-    if (nc.provenance.status === "unavailable") {
-      return head + '<div class="nowcast"><div class="dry-note">' + esc(nl.unavailableReason[nc.provenance.reason] || "Niet beschikbaar.") + "</div></div></div>";
-    }
-    var max = 6;
-    var bars = nc.intensityMmPerHour.map(function (v) {
-      return v > 0 ? '<i style="height:' + Math.max(6, Math.min(100, (v / max) * 100)) + '%"></i>' : '<i class="dry" style="height:4px"></i>';
-    }).join("");
-    var start = H.briefing.toMin(nc.startsAt);
-    var axis = [0, 30, 60, 90, 120].map(function (m) { return "<span>" + (m === 0 ? "Nu" : H.briefing.fromMin(start + m)) + "</span>"; }).join("");
-    return head + '<div class="nowcast">' + bars + (nc.anyPrecipitation ? "" : '<div class="dry-note">Droog, de komende twee uur</div>') + "</div>" +
-      '<div class="nowcast-axis">' + axis + "</div></div>";
-  }
-
-  function radarPanel(w) {
-    return '<div class="card w-panel radar">' + radarArt() + "<div><h3>KNMI-radar</h3><p>Volgt later voor jouw omgeving.</p>" +
-      provChip(w.radar.provenance) + "</div></div>";
+      rainCard + dayStrip(w) + "</div>" + radar;
   }
 
   // Arrival, not drive length, decides whether an option is better. `sooner` is
@@ -698,6 +683,16 @@
     tickClock();
     renderPager();
     drift();
+    mountRain();
+  }
+
+  function mountRain() {
+    H.rain.mount(document.querySelector(".scene-weather"), {
+      radar: state.briefing.weather.radar,
+      nowcast: function () { return state.briefing.weather.nowcast; },
+      now: function () { return now().getTime(); },
+      reduced: reducedMotion(),
+    });
   }
 
   function drift() {
@@ -823,7 +818,10 @@
       var row = content.filter(function (el) { return rect(el).top - top < 60; });
       target = row.length ? nearest(state.focus, "down", row) || row[0] : null;
     } else {
-      target = nearest(state.focus, dir, list);
+      // Sideways moves inside a scene stay in the scene: the tab bar is reached with up.
+      var pool = fromContent && (dir === "left" || dir === "right")
+        ? list.filter(function (el) { return !el.closest(".topbar"); }) : list;
+      target = nearest(state.focus, dir, pool);
     }
     if (target && fromContent && target.closest(".topbar")) target = currentTab();
     if (!target && fromContent && (dir === "left" || dir === "right")) {
@@ -859,6 +857,7 @@
       case "why": openSheet("why:" + arg); break;
       case "news": openSheet("news:" + arg); break;
       case "event": openSheet("event:" + arg); break;
+      case "radar": H.rain.activate(); break;
       case "link": el.click(); break;
       case "close": closeSheet(); break;
       case "scenario": closeSheet(); switchScenario(arg); break;
@@ -947,7 +946,7 @@
         "<h2>" + esc(copy.title) + '</h2><p class="lead">' + esc(copy.detail) + "</p>" +
         '<dl class="why-grid"><dt>Uitleg</dt><dd>' + esc(copy.why) + "</dd>" +
         (a.id === "departure" && b.mobility && b.mobility.live ? "" : "<dt>Zekerheid</dt><dd>" + esc(nl.certainty[a.certainty]) + "</dd>") +
-        "<dt>Gegevens</dt><dd>" + provChip(adviceProvenance(a)) + "</dd></dl>" +
+        "<dt>Gegevens</dt><dd>" + provDetail(adviceProvenance(a)) + "</dd></dl>" +
         (a.id === "departure" && b.mobility && b.mobility.journey && a.kind !== "commute-stale" ? "<h3 class=\"compare-title\">Vergelijking op aankomsttijd</h3>" + comparisonRows(b.mobility) : "") +
         '<div class="actions">' + closeButton() + "</div></div>";
     }
@@ -964,7 +963,7 @@
       return '<div class="sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon(e.kind) + esc(nl.event[e.kind]) + "</div>" +
         "<h2>" + esc(ev.title) + '</h2><p class="lead">' + esc(ev.detail) + "</p>" +
         '<dl class="why-grid"><dt>Situatie</dt><dd>' + esc(e.detail || ev.title) + "</dd><dt>Betekenis</dt><dd>" + esc(meaning) + "</dd>" +
-        "<dt>Gegevens</dt><dd>" + provChip(b.mobility.provenance) + "</dd></dl>" +
+        "<dt>Gegevens</dt><dd>" + provDetail(b.mobility.provenance) + "</dd></dl>" +
         '<div class="actions">' + closeButton() + "</div></div>";
     }
     if (parts[0] === "news" && b.news.live) {
@@ -976,7 +975,7 @@
         (story.introduction ? "<p>" + esc(story.introduction) + "</p>" : "") +
         '<dl class="why-grid"><dt>Bron</dt><dd class="source-line">' + sourceMark(story.source) + "</dd>" +
         (when ? "<dt>Gepubliceerd</dt><dd>" + esc(when) + "</dd>" : "") +
-        "<dt>Gegevens</dt><dd>" + provChip({ status: story.provenance, sourceLabel: "Via RSS van " + story.source.name }) + "</dd></dl>" +
+        "<dt>Gegevens</dt><dd>" + provDetail({ status: story.provenance, sourceLabel: "Via RSS van " + story.source.name }) + "</dd></dl>" +
         '<div class="actions"><a class="pill" tabindex="-1" data-focus data-focus-id="news-open" data-autofocus data-action="link" href="' + esc(story.url) + '" target="_blank" rel="noopener noreferrer">' +
         icon("newspaper") + "Lees het volledige artikel bij " + esc(story.source.name) + "</a>" + closeButton() + "</div></div>";
     }
@@ -1019,16 +1018,42 @@
     if (parts[0] === "scenario") {
       var options = H.scenarios.map(function (s) { return { id: s.id, label: s.label, description: s.description }; });
       if (live) options.unshift({ id: "today", label: "Vandaag (lokaal)", description: "Echte klok, zon, weer, stroomprijzen, reistijd en nieuws (als ingesteld)" });
-      return '<div class="sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon("sliders") + "Demonstratie</div>" +
+      return '<div class="sheet scenario-sheet" role="dialog" aria-modal="true"><div class="eyebrow">' + icon("sliders") + "Demonstratie</div>" +
         '<h2>Kies een scenario</h2><p class="lead">De demonstratiescenario\'s gebruiken fictieve, gesimuleerde gegevens.</p><div class="options">' +
         options.map(function (o) {
           var selected = o.id === state.scenarioId;
           return '<button type="button" tabindex="-1" class="option' + (selected ? " is-selected" : "") + '" data-focus data-focus-id="sc-' + o.id + '" data-action="scenario:' + o.id + '"' + (selected ? " data-autofocus" : "") + ">" +
             "<span><b>" + esc(o.label) + "</b><span>" + esc(o.description) + "</span></span>" + icon("check") + "</button>";
-        }).join("") + "</div></div>";
+        }).join("") + '</div><div class="actions">' +
+        '<button type="button" tabindex="-1" class="pill" data-focus data-focus-id="sc-sources" data-action="sheet:sources">' + icon("info") + "Bronnen &amp; licenties</button>" +
+        closeButton() + "</div></div>";
+    }
+    if (parts[0] === "sources") {
+      var rows = SOURCES.map(function (s) {
+        return "<dt>" + esc(s.name) + "</dt><dd><b>" + esc(s.what) + "</b> " + esc(s.terms) + (s.changes ? " <span class=\"src-note\">" + esc(s.changes) + "</span>" : "") +
+          ' <span class="src-link">' + esc(s.link) + "</span></dd>";
+      }).join("");
+      return '<div class="sheet sources-sheet" role="dialog" aria-modal="true" aria-labelledby="sources-title"><div class="eyebrow">' + icon("info") + "Bronnen &amp; licenties</div>" +
+        '<h2 id="sources-title">Waar de gegevens vandaan komen</h2>' +
+        '<p class="lead">Ook bij persoonlijk, niet-commercieel gebruik noemt Habiwise de bronnen en de voorwaarden. Gegevens worden lokaal bewerkt; de bewerkingen staan erbij.</p>' +
+        '<dl class="src-grid">' + rows + "</dl>" +
+        '<div class="actions">' + closeButton() + "</div></div>";
     }
     return "";
   }
+
+  // Central source register for the "Bronnen & licenties" sheet. Compact
+  // attributions stay on the screens that need them (Open-Meteo, KNMI, Kadaster,
+  // HERE, news publishers); details live here (docs/morning-studio.md#sources).
+  var SOURCES = [
+    { name: "Open-Meteo", what: "Weersverwachting.", terms: "Licentie CC BY 4.0.", changes: "Tijden en adviezen zijn lokaal omgerekend.", link: "open-meteo.com" },
+    { name: "KNMI", what: "Neerslagradar (radar_forecast 2.0, KNMI Data Platform).", terms: "Licentie CC BY 4.0.", changes: "Omgerekend naar mm/u en herschaald rond je woning; niet goedgekeurd door KNMI.", link: "dataplatform.knmi.nl" },
+    { name: "Kadaster (BRT)", what: "Kaartgegevens, Achtergrondkaart via PDOK.", terms: "Licentie CC BY 4.0.", changes: "Vereenvoudigd en opnieuw vormgegeven.", link: "pdok.nl" },
+    { name: "HERE", what: "Reistijden en routes.", terms: "\u00a9 HERE, gebruikt volgens de HERE Platform Terms.", changes: "Maximaal twee uur lokaal bewaard.", link: "here.com" },
+    { name: "NDW", what: "Meldingen op de weg.", terms: "Open data, CC0 1.0.", changes: "Gefilterd op jouw route.", link: "opendata.ndw.nu" },
+    { name: "Zonneplan", what: "Dynamische stroomprijzen.", terms: "Voorwaarden van Zonneplan; controle van het gebruik loopt nog.", changes: "", link: "zonneplan.nl" },
+    { name: "NOS en NH Nieuws", what: "Koppen via officiële RSS-feeds.", terms: "Ongewijzigd, met naam van de uitgever en link naar het artikel.", changes: "", link: "nos.nl, nhnieuws.nl" },
+  ];
 
   // ---- input ---------------------------------------------------------------
   var KEYS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
@@ -1074,7 +1099,9 @@
   // while the studio stays open becomes stale or unavailable on screen.
   function signature(b) {
     var h = b.household;
+    var nc = b.weather.nowcast;
     return JSON.stringify([b.weather.provenance.status, h.provenance.status,
+      nc.provenance.status, nc.advice ? nc.advice.code + nc.advice.computedAt : null, nc.steps.length && nc.steps[0].validAtMs,
       b.morning.advice.map(function (a) { return a.id + a.kind; }), b.weather.hourly.length && b.weather.hourly[0].hour,
       h.tariffs && h.tariffs.tomorrow.status,
       // The rolling price window and its "nu" marker move every quarter-hour.

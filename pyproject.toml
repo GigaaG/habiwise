@@ -16,8 +16,12 @@ dependencies = [
     "tzdata; sys_platform == 'win32'",
 ]
 
+[project.optional-dependencies]
+# Reads the KNMI HDF5 radar files (Morning Studio rain radar, Task 030).
+radar = ["h5py>=3.12,<4"]
+
 [dependency-groups]
-dev = ["mypy>=1.19,<3", "pytest>=9,<10", "ruff>=0.15,<0.16"]
+dev = ["h5py>=3.12,<4", "mypy>=1.19,<3", "pytest>=9,<10", "ruff>=0.15,<0.16"]
 
 [tool.uv]
 required-version = ">=0.13.9,<0.14"
@@ -36,3 +40,7 @@ select = ["E4", "E7", "E9", "F", "I"]
 python_version = "3.12"
 files = ["src", "tests"]
 strict = true
+
+[[tool.mypy.overrides]]
+module = ["h5py"]
+ignore_missing_imports = true
