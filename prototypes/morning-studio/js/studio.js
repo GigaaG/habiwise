@@ -62,11 +62,6 @@
     if (!p || p.status === "real") return "";
     return provDetail(p);
   }
-  // Open-Meteo requires attribution with a link next to its data.
-  function weatherCredit(p) {
-    if (!p || p.status !== "real" || p.sourceLabel !== "Open-Meteo") return "";
-    return '<a class="credit" href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" tabindex="-1">Weerdata: Open-Meteo.com</a>';
-  }
   // The "why" sheets name the source in full, without a status dot when fresh.
   function provDetail(p) {
     if (!p) return "";
@@ -393,20 +388,23 @@
     }
     var cells = solarCells(w);
     var say = solarSay(w);
-    var hours = w.hourly.slice(0, 8).map(function (h, i) {
+    var shownHours = w.hourly.slice(0, 8);
+    // The precipitation line only takes room when some hour has something to say.
+    var anyPp = shownHours.some(function (h) { return h.precipitationMm > 0 || h.precipitationProbability >= 20; });
+    var hours = shownHours.map(function (h, i) {
       var label = h.hour === Math.floor(nowHour) && i === 0 ? "Nu" : String(h.hour).padStart(2, "0") + ":00";
       var pp = h.precipitationMm > 0 ? nl.decimal(Math.round(h.precipitationMm * 10) / 10) + " mm" : h.precipitationProbability >= 20 ? h.precipitationProbability + "%" : "";
       return '<div class="hour' + (i === 0 ? " is-now" : "") + '"><span class="t">' + label + "</span>" +
-        icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.deg(h.temperatureC) + '</span><span class="pp">' + esc(pp) + "</span>" + (cells ? cells[i] || "" : "") + "</div>";
+        icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.deg(h.temperatureC) + '</span>' + (anyPp || !cells ? '<span class="pp">' + esc(pp) + "</span>" : "") + (cells ? cells[i] || "" : "") + "</div>";
     }).join("");
     var wind = c.windBft === null ? "" : "<span>" + icon("wind") + esc(c.windDirection || "") + " " + c.windBft + " Bft</span>";
     return '<div class="w-left' + (say ? " has-solar" : "") + (cells ? " has-cells" : "") + '"><div class="w-top"><div class="w-now"><span class="w-icon">' + icon(weatherSymbol(c.condition, Math.floor(nowHour), w.solar)) + "</span>" +
       '<div class="w-temp">' + nl.deg(c.temperatureC) + "</div>" +
       '<div class="w-text"><div class="w-cond">' + esc(nl.condition(c.condition)) + "</div>" +
       '<div class="w-meta"><span>Voelt als ' + nl.deg(c.feelsLikeC) + "</span>" + wind +
-      "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span>" + (b.context.mode === "live" ? provChip(w.provenance) || weatherCredit(w.provenance) : "") + "</div></div></div>" +
+      "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span>" + (b.context.mode === "live" ? provChip(w.provenance) : "") + "</div></div></div>" +
       '<div class="w-side">' + w.advice.slice(0, 2).map(function (a) { return adviceCard(a); }).join("") + "</div></div>" +
-      '<div class="card w-hourly">' + hours + "</div>" +
+      '<div class="card w-hourly' + (cells && !anyPp ? " no-pp" : "") + '">' + hours + "</div>" +
       rainCard + dayStrip(w, say) + "</div>" + radar;
   }
 

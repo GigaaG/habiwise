@@ -222,8 +222,7 @@ button:focus { outline: none; }
 /* ---- Scene: Weather ------------------------------------------------------ */
 /* Left: now, 8-hour strip, two-hour precipitation and the day. Right: the radar. */
 .scene-weather { display: grid; grid-template-columns: minmax(0, 1fr) 640px; gap: 40px; }
-.w-left.has-solar { grid-template-rows: 128px 176px minmax(0, 1fr) 70px; gap: 14px; }
-.w-left.has-solar .w-side { grid-auto-rows: 58px; gap: 8px; }
+.w-left.has-solar { grid-template-rows: 140px 170px minmax(0, 1fr) 66px; gap: 14px; }
 .w-left { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 140px 144px minmax(0, 1fr) 62px; gap: 24px; min-height: 0; min-width: 0; }
 .w-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center; min-width: 0; }
 .w-now { display: flex; align-items: center; gap: 24px; }
@@ -603,7 +602,7 @@ button:focus { outline: none; }
 
 /* ---- Solar production (modelled gross output, amber accent) ------------- */
 .w-hourly:has(.sol) { padding-top: 10px; padding-bottom: 8px; }
-.hour:has(.sol) { grid-template-rows: 22px 34px 30px 24px 40px; }
+.hour:has(.sol) { grid-template-rows: 22px 34px 30px 24px 36px; }
 .sol { display: grid; grid-template-rows: 24px 8px; justify-items: start; align-items: end; width: 64px; row-gap: 2px; justify-self: center; }
 .sol b { justify-self: center; }
 .sol b { font: 500 20px / 24px var(--font-system); color: var(--solar); white-space: nowrap; }
@@ -653,3 +652,9 @@ button:focus { outline: none; }
 .solar-say > span { font-size: 20px; }
 .solar-say .l1 { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
 .solar-say .l1 .prov { font-size: 20px; }
+
+/* No precipitation text: the solar row takes the room instead of leaving a gap. */
+.w-hourly.no-pp .hour:has(.sol) { grid-template-rows: 22px 34px 30px minmax(0, 1fr); }
+.w-hourly.no-pp .sol { grid-template-rows: 26px 12px; align-self: center; row-gap: 6px; }
+.w-hourly.no-pp .sol b { font-size: 22px; }
+.w-hourly.no-pp .sol i { height: 12px; border-radius: 6px; }

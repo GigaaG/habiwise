@@ -98,7 +98,7 @@ it makes no request. Open `?scene=weather` and check the statement, the chart an
 animated map against a weather source of your choice.
 
 In step 4, check that the temperature, condition, wind and hourly strip match
-the forecast, that the weather shows the compact credit *Weerdata: Open-Meteo.com* (fresh data carries no other status label), that the price
+the forecast, that the weather carries no provider label when fresh (the Open-Meteo credit is in *Bronnen & licenties*), that the price
 chart shows the next 24 hours from the current quarter hour (including tomorrow's
 prices once published), and that
 intervals without published prices stay empty. Press
@@ -298,8 +298,7 @@ The settings sheet (sliders button, or `S`) has **Bronnen & licenties**: one cen
 list of every source with its licence, a link and what Habiwise changed (Open-Meteo CC
 BY 4.0, KNMI CC BY 4.0, Kadaster BRT via PDOK CC BY 4.0, HERE Platform Terms, NDW CC0,
 Zonneplan, NOS/NH Nieuws RSS). Non-commercial use is not treated as an exemption from
-attribution. Compact attributions stay on the screens that need them: *Weerdata:
-Open-Meteo.com* (linked) beside the weather, *Bron: KNMI · Kaartgegevens: Kadaster
+attribution. Compact attributions stay on the screens that need them: Open-Meteo is credited only in this sheet (the weather screen carries no label), *Bron: KNMI · Kaartgegevens: Kadaster
 (BRT), via PDOK* under the radar, *Route: © HERE · Kaartgegevens: Kadaster (BRT), via
 PDOK* on the route map, and the publisher on every news item. The Zonneplan terms
 check is still open (issue #77), so its attribution wording is unverified. The list
