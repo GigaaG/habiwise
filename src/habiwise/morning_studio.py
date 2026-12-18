@@ -755,6 +755,27 @@ def _solar(profile: HomeProfile, now: datetime) -> dict[str, object]:
     }
 
 
+def load_home_forecast(
+    directory: Path, profile: HomeProfile | None, now: datetime
+) -> tuple[dict[str, object] | None, str | None]:
+    """Read the stored real forecast for this home, or say why there is none.
+
+    Never returns another home's or a simulated forecast. A damaged or foreign
+    snapshot raises `IncompatibleSnapshot`. The reason uses the snapshot's
+    vocabulary: "not-refreshed", "home-changed", "missing-coordinates",
+    "missing-home" or "simulated".
+    """
+    record, _ = load_stored(directory / SNAPSHOT_NAME, now)
+    if record is None:
+        return None, _missing_weather(profile)
+    if record["provenance"] == "simulated":
+        return None, "simulated"
+    home = _home_key(profile)
+    if home is None or _stored_home(directory) != home:
+        return None, "home-changed" if home else _missing_weather(profile)
+    return record, None
+
+
 def _home_key(profile: HomeProfile | None) -> str | None:
     coordinates = profile.coordinates if profile else None
     if coordinates is None:

@@ -47,6 +47,12 @@ _FIELDS = {
     "cloudCoverPercent": WeatherVariable.CLOUD_COVER,
     "weatherCode": WeatherVariable.WEATHER_CODE,
 }
+# Hourly means over the preceding hour; they feed the solar production forecast.
+_IRRADIANCE_FIELDS = {
+    "globalHorizontalIrradianceWm2": WeatherVariable.GLOBAL_IRRADIANCE,
+    "directNormalIrradianceWm2": WeatherVariable.DIRECT_NORMAL_IRRADIANCE,
+    "diffuseHorizontalIrradianceWm2": WeatherVariable.DIFFUSE_IRRADIANCE,
+}
 # Upper bounds in m/s of Beaufort forces 0 to 11 (WMO).
 _BEAUFORT_LIMITS = (0.3, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7)
 
@@ -97,7 +103,8 @@ def forecast_record(
             forecast.current.valid_at, forecast.current.values, timezone
         ),
         "hourly": [
-            _values(hour.valid_at, hour.values, timezone) for hour in forecast.hourly
+            _values(hour.valid_at, hour.values, timezone, _IRRADIANCE_FIELDS)
+            for hour in forecast.hourly
         ],
     }
 
@@ -352,9 +359,14 @@ def _future(hourly: object, now: datetime) -> list[Record]:
     ]
 
 
-def _values(valid_at: datetime, values: WeatherValues, timezone: tzinfo) -> Record:
+def _values(
+    valid_at: datetime,
+    values: WeatherValues,
+    timezone: tzinfo,
+    extra: Mapping[str, WeatherVariable] = MappingProxyType({}),
+) -> Record:
     record: Record = {"validAt": _instant(valid_at, timezone)} | {
-        key: values.get(variable) for key, variable in _FIELDS.items()
+        key: values.get(variable) for key, variable in {**_FIELDS, **extra}.items()
     }
     record["condition"] = condition(
         values.get(WeatherVariable.WEATHER_CODE),
