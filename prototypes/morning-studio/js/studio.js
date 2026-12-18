@@ -294,8 +294,8 @@
       var ms = Date.parse(h.validAt);
       return p.hours.filter(function (x) { return x.startMs === ms; })[0] || null;
     });
-    // One honest scale: the clear-sky power of these hours, so a grey day looks small.
-    var top = SUN.niceMax(Math.max.apply(null, shown.map(function (x) { return x && x.state !== "unknown" ? Math.max(x.powerW || 0, x.clearW) : 0; }).concat([1])));
+    // Bars use the largest expected value of these hours; the labels carry the figures.
+    var top = SUN.niceMax(Math.max.apply(null, shown.map(function (x) { return x && x.state !== "unknown" ? (x.powerW || 0) : 0; }).concat([1])));
     return shown.map(function (x) {
       if (!x || x.state === "unknown") return '<span class="sol is-unknown"><em></em></span>';
       var on = x.powerW >= 0.5;
@@ -343,14 +343,6 @@
       var label = i === 0 && right - left > 14 ? "<em>geen weersverwachting</em>" : "";
       return '<div class="gap" style="left:' + left + "%;width:" + (right - left) + '%">' + label + "</div>";
     }).join("");
-    // Clear-sky reference: a dashed stepped line over the hours that have one.
-    var path = "";
-    g.bars.forEach(function (x) {
-      if (!(x.clearW > 0.5)) return;
-      var y = 100 - (x.clearW / g.scaleW) * 100;
-      path += "M" + Math.max(0, pos(x.startMs)).toFixed(3) + " " + y.toFixed(3) + "H" + Math.min(100, pos(x.endMs)).toFixed(3);
-    });
-    var ref = path ? '<svg class="clear-ref" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="' + path + '"/></svg>' : "";
     var dividers = "";
     var ticks = "";
     var axis = "";
@@ -368,8 +360,8 @@
     var note = "";
     if (!g.anyPower && !g.unknown.length) note = '<div class="solar-empty">Geen zonneopbrengst verwacht</div>';
     return '<div class="card chart solar-chart' + (p.status === "stale" ? " is-stale" : "") + '"><header><h3>Zonneopbrengst komende 24 uur · 0 tot ' + esc(scale) + "</h3>" +
-      '<div class="chart-legend">' + solarChip(p) + '<span class="swatch solar-sw">Verwacht</span><span class="swatch solar-ref-sw">Onbewolkt</span></div></header>' +
-      '<div class="bars solar">' + ticks + dividers + gaps + bars + ref + note + marker + '</div><div class="axis">' + axis + "</div>" + "</div>";
+      '<div class="chart-legend">' + solarChip(p) + "</div></header>" +
+      '<div class="bars solar">' + ticks + dividers + gaps + bars + note + marker + '</div><div class="axis">' + axis + "</div>" + "</div>";
   }
 
   function renderWeather(b) {

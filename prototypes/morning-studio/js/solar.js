@@ -159,9 +159,9 @@
     var maxW = 0;
     v.hours.forEach(function (h) {
       if (h.endMs <= startMs || h.startMs >= endMs) return;
-      if (h.state === "unknown") { unknown.push(h); maxW = Math.max(maxW, h.clearW); return; }
+      if (h.state === "unknown") { unknown.push(h); return; }
       bars.push(h);
-      maxW = Math.max(maxW, h.powerW || 0, h.clearW);
+      maxW = Math.max(maxW, h.powerW || 0);
     });
     var anyPower = bars.some(function (h) { return h.powerW > 0.5; });
     var firstUnknown = unknown.length ? Math.min.apply(null, unknown.map(function (h) { return h.startMs; })) : null;

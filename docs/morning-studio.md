@@ -281,14 +281,14 @@ all physics; `js/solar.js` only sums slices from the current clock, words the re
 Dutch and hides itself without an installation.
 
 - **Weer:** each of the eight hours of the weather strip shows its expected output
-  (W or kW, bar on a clear-sky scale, so a grey day looks small); the day strip says
+  (W or kW with a small bar; the precipitation line only takes room when some hour has precipitation); the day strip says
   *Meeste zonneopbrengst rond 14:00*, *Vandaag nog ongeveer 2,4 kWh verwacht* and, only
   when every hour of the day is covered, *hele dag … (berekend)*. Also *Nauwelijks
   zonneopbrengst verwacht*, *Vandaag geen opwekking meer verwacht* (with tomorrow), and a
   passed peak is never shown. The precipitation card keeps its full height.
 - **Thuis:** an hourly chart below the price chart, 0 to a stated W/kW maximum, same
   window, ticks, *nu* marker and midnight divider as the price chart; hourly bars are
-  not turned into quarter hours; a dashed line is the clear-sky reference; hours without
+  not turned into quarter hours; hours without
   a forecast are hatched and empty. Solar is gross production, not surplus or savings.
 - Stale data is dimmed and labelled; no weather gives a short reason.
 
