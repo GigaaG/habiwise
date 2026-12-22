@@ -215,6 +215,8 @@ and a certainty. The rules are deliberately simple and explain themselves.
   at least €0.20 and 30%. Tomorrow's day-ahead tariffs are not published at
   breakfast time, so that advice is labelled as an expectation. It avoids
   overlapping the dishwasher.
+- Both appliances follow [solar-aware timing](#solar-aware-appliance-timing) when
+  a fresh solar forecast exists.
 - **Waste** reminders appear only on collection day, before the put-out time.
 
 ## Actual household mode
@@ -476,6 +478,41 @@ assumption: from then on clients treat a missing tomorrow as `unknown`.
 | --- | --- |
 | `dishwasher-delay`, `dishwasher-anytime` | Daily. The cheapest quarter-hour start from now that finishes by 18:00; after that, the cheapest start that still finishes today. `delay` when it saves at least €0.05 against starting now. |
 | `washer-today`, `washer-postpone` | The cheapest start today that finishes by 22:00 and avoids the dishwasher run. Postpone only when tomorrow's prices are published and save at least €0.20 and 30%; then the advice is `known`, with tomorrow's start. A run today that costs nothing or earns money (zero or negative prices) is never postponed. |
+
+| `dishwasher-solar`, `washer-solar` | A solar-aware window replaced the cheapest one; see below. `params.solar` may also appear on the price-only kinds. |
+
+### Solar-aware appliance timing
+
+Task 031C. Inputs: the cached tariffs and the snapshot's `solarProduction` block,
+nothing else; no request is made and no device is controlled.
+
+- **Gross is not surplus.** The block holds modelled *gross* production. The
+  household keeps using electricity, and no meter reports how much, so a constant
+  base load of 300 W (documented assumption, `ASSUMED_BASE_LOAD_W`) is served first.
+  What remains per quarter hour is the *possible* surplus.
+- **No double counting.** Planned runs claim surplus in order (dishwasher, then
+  washing machine). An overlapping run counts only what is left. The washing machine
+  may overlap the dishwasher only when its own coverage is still `high`; otherwise
+  the existing rule to avoid the dishwasher run applies.
+- **Level, not savings.** A run's coverage is `high` (at least two thirds of its
+  energy fits the possible surplus), `partial` (at least a third) or `none`. Import and
+  export tariffs are unknown, so no euro saving, self-consumption percentage or
+  guarantee is derived from it.
+- **Price guard.** The cheapest published window stays unless another window lifts the
+  level by at least one step and costs at most €0.05 more. Among those, the one with
+  the most covered energy wins, then the cheaper, then the earlier. Negative prices
+  therefore keep winning unless the sunnier window is nearly as cheap. A window needs
+  every quarter hour to have both a price and a known production; unknown production
+  never counts as sunshine.
+- **Fallbacks.** Without a configured installation, with a stale, unavailable or
+  not-yet-refreshed production block, or when the production of the chosen window is
+  unknown, the advice is exactly the price-only advice and carries no `params.solar`.
+- **Postponing** the wash to tomorrow remains a price-only decision; solar only shapes
+  today's window.
+- **Wording.** Cards say *veel zon* or *wat zon* (modelled, not measured). The *Waarom*
+  text states that the saving depends on consumption and tariff, which are unknown.
+  Deadlines, daylight-saving changes (steps are taken in UTC) and DST are covered by
+  offline tests.
 
 Appliance profiles are fixed for now: dishwasher 1.05 kWh over 165 minutes,
 washing machine 1.4 kWh over 120 minutes, energy spread evenly. A run is only

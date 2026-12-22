@@ -109,8 +109,9 @@ def build_snapshot(
         last_refresh=last_refresh,
     )
     timezone = profile.timezone if profile else UTC
+    production = dict(solar_production or solar_briefing.not_configured())
     snapshot["household"] = household_block(
-        energy, now, timezone, missing=energy_missing
+        energy, now, timezone, missing=energy_missing, production=production
     )
     block = commute_briefing.evaluate(commute, now, missing=commute_missing)
     if commute_last_refresh is not None:
@@ -126,9 +127,7 @@ def build_snapshot(
     if radar_last_refresh is not None:
         precipitation_block["lastRefresh"] = dict(radar_last_refresh)
     snapshot["precipitation"] = precipitation_block
-    snapshot["solarProduction"] = dict(
-        solar_production or solar_briefing.not_configured()
-    )
+    snapshot["solarProduction"] = production
     return snapshot
 
 

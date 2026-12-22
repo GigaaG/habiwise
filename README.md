@@ -19,6 +19,13 @@ privacy-focused home intelligence.
   stays hidden without a configured installation. Modelled gross production, not
   measured; checked offline and with fixture screenshots, not yet by a live
   smoke test. [Studio guide](docs/morning-studio.md#solar-production)
+- **Solar-aware appliance timing (early):** When fresh modelled production is
+  available, the dishwasher and washing-machine advice may move a run into a
+  sunnier window if it costs at most €0.05 more than the cheapest one. The card
+  says only *veel zon* or *wat zon* (a coarse, modelled level), never a saving or a
+  percentage, because base load and export tariffs are unknown. Without a fresh
+  forecast the advice stays price-only. Offline checked, not yet by a live smoke
+  test. [Rules](docs/morning-studio.md#solar-aware-appliance-timing)
 - **Solar production forecast (early, command line):** Describe your PV
   installation in a local file (any number of arrays, orientations, tilts and
   inverters; the model works anywhere, while weather coverage follows the

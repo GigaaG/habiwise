@@ -660,8 +660,8 @@
   // adds display symbols. It never fills a gap with simulated data.
   var SYMBOL = {
     clothing: "jacket", umbrella: "umbrella", raincoat: "raincoat", frost: "frost",
-    "dishwasher-delay": "dishwasher", "dishwasher-anytime": "dishwasher",
-    "washer-today": "washer", "washer-postpone": "washer",
+    "dishwasher-delay": "dishwasher", "dishwasher-anytime": "dishwasher", "dishwasher-solar": "dishwasher",
+    "washer-today": "washer", "washer-postpone": "washer", "washer-solar": "washer",
   };
   var TIMES = ["from", "until", "at", "startAt", "finishAt", "tomorrowStartAt", "tomorrowFinishAt"];
   var COMPASS = ["N", "NO", "O", "ZO", "Z", "ZW", "W", "NW"];

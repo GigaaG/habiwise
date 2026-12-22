@@ -7,12 +7,20 @@ once they are cached: an unpublished tariff is never estimated or presented as
 known.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from decimal import Decimal
 
 from habiwise.energy import Commodity, TariffInterval, Unit
+from habiwise.solar_advice import (
+    ASSUMED_BASE_LOAD_W,
+    BASIS,
+    RANK,
+    Level,
+    Surplus,
+    surplus_from_block,
+)
 from habiwise.zonneplan_cache import TOMORROW_FROM_HOUR, ClockError, State, is_due
 
 SECTION = "electricity_tariffs"
@@ -20,6 +28,8 @@ STEP = timedelta(minutes=15)
 DISHWASHER_SAVING_EUR = 0.05
 WASHER_SAVING_EUR = 0.20
 WASHER_SAVING_SHARE = 0.30
+SOLAR_EXTRA_COST_EUR = 0.05
+"""A sunnier window may cost at most this much more than the cheapest window."""
 
 type Record = dict[str, object]
 type Slots = dict[datetime, float]
@@ -50,7 +60,12 @@ class _Run:
 
 
 def household_block(
-    state: State | None, now: datetime, timezone: tzinfo, *, missing: str = "no-cache"
+    state: State | None,
+    now: datetime,
+    timezone: tzinfo,
+    *,
+    missing: str = "no-cache",
+    production: Mapping[str, object] | None = None,
 ) -> Record:
     """Describe today's and tomorrow's cached prices and appliance advice at `now`."""
     if state is None:
@@ -106,7 +121,11 @@ def household_block(
         },
     }
     block["advice"] = appliance_advice(
-        prices, now, timezone, tomorrow_status=tomorrow_status
+        prices,
+        now,
+        timezone,
+        tomorrow_status=tomorrow_status,
+        surplus=surplus_from_block(production),
     )
     return block
 
@@ -117,8 +136,14 @@ def appliance_advice(
     timezone: tzinfo,
     *,
     tomorrow_status: str,
+    surplus: Surplus | None = None,
 ) -> list[Record]:
-    """Dishwasher and washing machine starts from published prices only."""
+    """Dishwasher and washing machine starts from published prices.
+
+    With a fresh solar production block (`surplus`), a window with clearly more
+    possible solar surplus replaces the cheapest one only if it costs at most
+    `SOLAR_EXTRA_COST_EUR` more. Without one the advice is price-only.
+    """
     slots = _slots(prices)
     local = now.astimezone(timezone)
     earliest = _ceil(now)
@@ -130,14 +155,35 @@ def appliance_advice(
     dish = before_dinner or _cheapest(slots, DISHWASHER, earliest, midnight)
     dish_window = None
     if dish is not None:
+        cheapest_dish = dish
+        dish_solar: _Solar | None = None
+        if surplus is not None:
+            dish_solar = _sunnier(
+                slots,
+                DISHWASHER,
+                earliest,
+                dinner if before_dinner is not None else midnight,
+                surplus,
+                dish,
+            )
+            dish = dish_solar.run
+            if dish_solar.used is not None:
+                surplus.claim(dish_solar.used)
         dish_window = (dish.start, dish.end(DISHWASHER))
         now_run = _cost(slots, DISHWASHER, earliest)
         savings = 0.0 if now_run is None else now_run - dish.cost
         delay = savings >= DISHWASHER_SAVING_EUR
+        changed = dish_solar is not None and dish_solar.changed
         advice.append(
             {
                 "id": "dishwasher",
-                "kind": "dishwasher-delay" if delay else "dishwasher-anytime",
+                "kind": (
+                    "dishwasher-solar"
+                    if changed
+                    else "dishwasher-delay"
+                    if delay
+                    else "dishwasher-anytime"
+                ),
                 "tone": "good",
                 "certainty": "known",
                 "params": {
@@ -148,8 +194,9 @@ def appliance_advice(
                     "savingsEur": round(max(savings, 0.0), 2),
                     "costEur": round(dish.cost, 2),
                     "energyKwh": DISHWASHER.energy_kwh,
-                },
-                "reason": {"kind": "published-tariffs", "params": {}},
+                }
+                | _solar_params(dish_solar),
+                "reason": _reason(dish_solar, cheapest_dish, dish, timezone),
             }
         )
 
@@ -157,6 +204,13 @@ def appliance_advice(
     today = _cheapest(slots, WASHER, earliest, finish, avoid=dish_window) or (
         _cheapest(slots, WASHER, earliest, finish)
     )
+    cheapest_today = today
+    washer_solar: _Solar | None = None
+    if surplus is not None and today is not None:
+        washer_solar = _sunnier(
+            slots, WASHER, earliest, finish, surplus, today, avoid=dish_window
+        )
+        today = washer_solar.run
     later = None
     if tomorrow_status == "published":
         start = datetime.combine(local.date() + timedelta(days=1), time(), timezone)
@@ -192,20 +246,113 @@ def appliance_advice(
             "tomorrowStartAt": _instant(later.start, timezone),
             "tomorrowFinishAt": _instant(later.end(WASHER), timezone),
         }
+    reason: Record = {
+        "kind": "published-tariffs" if postpone else "small-benefit",
+        "params": {"tomorrowStatus": tomorrow_status},
+    }
+    kind = "washer-postpone" if postpone else "washer-today"
+    if not postpone and washer_solar is not None:
+        # Postponing is decided on prices alone; solar only shapes today's window.
+        params |= _solar_params(washer_solar)
+        if washer_solar.changed:
+            assert cheapest_today is not None and today is not None
+            kind = "washer-solar"
+            reason = _reason(washer_solar, cheapest_today, today, timezone)
+            reason["params"] |= {"tomorrowStatus": tomorrow_status}  # type: ignore[operator]
     advice.append(
         {
             "id": "washer",
-            "kind": "washer-postpone" if postpone else "washer-today",
+            "kind": kind,
             "tone": "info" if postpone else "good",
             "certainty": "known",
             "params": params,
-            "reason": {
-                "kind": "published-tariffs" if postpone else "small-benefit",
-                "params": {"tomorrowStatus": tomorrow_status},
-            },
+            "reason": reason,
         }
     )
     return advice
+
+
+@dataclass(frozen=True, slots=True)
+class _Solar:
+    run: _Run
+    level: Level | None
+    changed: bool
+    used: dict[datetime, float] | None
+
+
+def _sunnier(
+    slots: Slots,
+    appliance: Appliance,
+    earliest: datetime,
+    finish_by: datetime,
+    surplus: Surplus,
+    cheapest: _Run,
+    *,
+    avoid: tuple[datetime, datetime] | None = None,
+) -> _Solar:
+    """The run with the clearest solar help among those not materially dearer.
+
+    The cheapest run stays unless another one lifts the level by at least one
+    step; an unknown production forecast never counts as help.
+    """
+    quarters = appliance.duration // STEP
+    base = surplus.coverage(cheapest.start, quarters, appliance.energy_kwh)
+    best = _Solar(cheapest, base[0] if base else None, False, base[1] if base else None)
+    base_rank = RANK[base[0]] if base else 0
+    best_covered = sum(base[1].values()) if base else 0.0
+    start = earliest.astimezone(UTC)
+    while start + appliance.duration <= finish_by:
+        end = start + appliance.duration
+        cost = _cost(slots, appliance, start)
+        if cost is not None and cost <= cheapest.cost + SOLAR_EXTRA_COST_EUR:
+            found = surplus.coverage(start, quarters, appliance.energy_kwh)
+            if found is not None:
+                level, used = found
+                covered = sum(used.values())
+                # Overlapping the other appliance is fine only when the sun covers both.
+                overlaps = avoid is not None and start < avoid[1] and end > avoid[0]
+                lifts = RANK[level] > base_rank
+                # Among the windows that lift the level, the best covered one wins,
+                # then the cheaper, then the earlier.
+                better = (
+                    not best.changed
+                    or covered > best_covered + 1e-6
+                    or (
+                        abs(covered - best_covered) <= 1e-6
+                        and cost < best.run.cost - 1e-9
+                    )
+                )
+                if lifts and better and (not overlaps or level == "high"):
+                    best = _Solar(_Run(start, cost), level, True, used)
+                    best_covered = covered
+        start += STEP
+    return best
+
+
+def _solar_params(solar: _Solar | None) -> Record:
+    if solar is None or solar.level is None:
+        return {}
+    return {
+        "solar": {
+            "level": solar.level,
+            "basis": BASIS,
+            "assumedBaseLoadW": ASSUMED_BASE_LOAD_W,
+        }
+    }
+
+
+def _reason(
+    solar: _Solar | None, cheapest: _Run, chosen: _Run, timezone: tzinfo
+) -> Record:
+    if solar is None or not solar.changed:
+        return {"kind": "published-tariffs", "params": {}}
+    return {
+        "kind": "solar-window",
+        "params": {
+            "cheapestStartAt": _instant(cheapest.start, timezone),
+            "extraCostEur": round(max(chosen.cost - cheapest.cost, 0.0), 2),
+        },
+    }
 
 
 def _cheapest(

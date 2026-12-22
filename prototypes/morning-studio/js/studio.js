@@ -507,7 +507,9 @@
     var context = {
       "dishwasher-delay": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
       "dishwasher-anytime": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
+      "dishwasher-solar": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
       "washer-today": "Wasmachine · vandaag",
+      "washer-solar": "Wasmachine · vandaag",
       "washer-postpone": "Wasmachine · kan wachten",
       "waste-out": "Afval · vóór " + p.outBy,
     }[a.kind] || "";
