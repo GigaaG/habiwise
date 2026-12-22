@@ -48,6 +48,12 @@ DISHWASHER = Appliance(1.05, timedelta(minutes=165), time(18, 0))
 """Runs daily; finishing before dinner is preferred but not required."""
 WASHER = Appliance(1.4, timedelta(minutes=120), time(22, 0))
 """May wait until tomorrow when tomorrow's published prices make it worth it."""
+DRYER = Appliance(2.0, timedelta(minutes=120), time(22, 0))
+"""ASSUMPTION (not measured): a heat-pump dryer cycle. Advised only in the sun."""
+ROBOT_VACUUM = Appliance(0.05, timedelta(minutes=60), time(17, 0))
+"""ASSUMPTION (not measured): one cleaning round. Advised only in the sun."""
+
+type Window = tuple[datetime, datetime]
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,7 +159,7 @@ def appliance_advice(
     dinner = datetime.combine(local.date(), DISHWASHER.finish_by, timezone)
     before_dinner = _cheapest(slots, DISHWASHER, earliest, dinner)
     dish = before_dinner or _cheapest(slots, DISHWASHER, earliest, midnight)
-    dish_window = None
+    taken: list[Window] = []
     if dish is not None:
         cheapest_dish = dish
         dish_solar: _Solar | None = None
@@ -169,7 +175,7 @@ def appliance_advice(
             dish = dish_solar.run
             if dish_solar.used is not None:
                 surplus.claim(dish_solar.used)
-        dish_window = (dish.start, dish.end(DISHWASHER))
+        taken.append((dish.start, dish.end(DISHWASHER)))
         now_run = _cost(slots, DISHWASHER, earliest)
         savings = 0.0 if now_run is None else now_run - dish.cost
         delay = savings >= DISHWASHER_SAVING_EUR
@@ -201,14 +207,14 @@ def appliance_advice(
         )
 
     finish = datetime.combine(local.date(), WASHER.finish_by, timezone)
-    today = _cheapest(slots, WASHER, earliest, finish, avoid=dish_window) or (
+    today = _cheapest(slots, WASHER, earliest, finish, avoid=taken) or (
         _cheapest(slots, WASHER, earliest, finish)
     )
     cheapest_today = today
     washer_solar: _Solar | None = None
     if surplus is not None and today is not None:
         washer_solar = _sunnier(
-            slots, WASHER, earliest, finish, surplus, today, avoid=dish_window
+            slots, WASHER, earliest, finish, surplus, today, avoid=taken
         )
         today = washer_solar.run
     later = None
@@ -219,7 +225,7 @@ def appliance_advice(
         )
         later = _cheapest(slots, WASHER, start, tomorrow_finish)
     if today is None and later is None:
-        return advice
+        return advice + _sun_only(slots, earliest, local, timezone, surplus, taken)
     params: Record = {"tomorrowStatus": tomorrow_status}
     if today is not None:
         params |= {
@@ -269,7 +275,106 @@ def appliance_advice(
             "reason": reason,
         }
     )
+    if not postpone and today is not None:
+        taken.append((today.start, today.end(WASHER)))
+        if washer_solar is not None and washer_solar.used is not None:
+            surplus.claim(washer_solar.used)  # type: ignore[union-attr]
+    return advice + _sun_only(slots, earliest, local, timezone, surplus, taken)
+
+
+def _sun_only(
+    slots: Slots,
+    earliest: datetime,
+    local: datetime,
+    timezone: tzinfo,
+    surplus: Surplus | None,
+    taken: list[Window],
+) -> list[Record]:
+    """Dryer and robot vacuum: advised only where modelled solar surplus covers them.
+
+    Without a usable production forecast, or without a window that is covered well
+    enough, these appliances get no advice at all; prices alone never trigger it.
+    """
+    if surplus is None:
+        return []
+    advice: list[Record] = []
+    for name, appliance, avoid in (
+        ("dryer", DRYER, taken),
+        ("robot-vacuum", ROBOT_VACUUM, []),
+    ):
+        finish = datetime.combine(local.date(), appliance.finish_by, timezone)
+        found = _sunniest(slots, appliance, earliest, finish, surplus, avoid)
+        if found is None:
+            continue
+        run, used, extra = found
+        surplus.claim(used)
+        if name == "dryer":
+            taken.append((run.start, run.end(appliance)))
+        advice.append(
+            {
+                "id": name,
+                "kind": f"{name}-solar",
+                "tone": "good",
+                "certainty": "known",
+                "params": {
+                    "startAt": _instant(run.start, timezone),
+                    "finishAt": _instant(run.end(appliance), timezone),
+                    "readyBefore": appliance.finish_by.strftime("%H:%M"),
+                    "costEur": round(run.cost, 2),
+                    "energyKwh": appliance.energy_kwh,
+                }
+                | {"solar": {"basis": BASIS, "assumedBaseLoadW": ASSUMED_BASE_LOAD_W}},
+                "reason": {"kind": "solar-window", "params": {"extraCostEur": extra}},
+            }
+        )
     return advice
+
+
+def _sunniest(
+    slots: Slots,
+    appliance: Appliance,
+    earliest: datetime,
+    finish_by: datetime,
+    surplus: Surplus,
+    avoid: Sequence[Window],
+) -> tuple[_Run, dict[datetime, float], float] | None:
+    """The best covered window that costs at most `SOLAR_EXTRA_COST_EUR` over the cheapest."""
+    quarters = appliance.duration // STEP
+    total = appliance.energy_kwh * 1000
+    cheapest = _cheapest(slots, appliance, earliest, finish_by)
+    if cheapest is None:
+        return None
+    best: tuple[_Run, dict[datetime, float], float] | None = None
+    best_covered = 0.0
+    start = earliest.astimezone(UTC)
+    while start + appliance.duration <= finish_by:
+        end = start + appliance.duration
+        cost = _cost(slots, appliance, start)
+        found = surplus.coverage(start, quarters, appliance.energy_kwh)
+        if cost is not None and found is not None:
+            covered, used = found
+            overlaps = any(start < w[1] and end > w[0] for w in avoid)
+            if (
+                cost <= cheapest.cost + SOLAR_EXTRA_COST_EUR
+                and covered >= GAIN_SHARE * total
+                and (not overlaps or covered >= FULL_SHARE * total)
+                and (
+                    best is None
+                    or covered > best_covered + 1e-6
+                    or (
+                        abs(covered - best_covered) <= 1e-6
+                        and cost < best[0].cost - 1e-9
+                    )
+                )
+            ):
+                best = (
+                    _Run(start, cost),
+                    used,
+                    round(max(cost - cheapest.cost, 0.0), 2),
+                )
+                best_covered = covered
+        start += STEP
+    return best
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,7 +392,7 @@ def _sunnier(
     surplus: Surplus,
     cheapest: _Run,
     *,
-    avoid: tuple[datetime, datetime] | None = None,
+    avoid: Sequence[Window] = (),
 ) -> _Solar:
     """The window with the most covered energy among those not materially dearer.
 
@@ -309,7 +414,7 @@ def _sunnier(
             if found is not None:
                 covered, used = found
                 # Overlapping the other appliance is fine only when the sun covers both.
-                overlaps = avoid is not None and start < avoid[1] and end > avoid[0]
+                overlaps = any(start < w[1] and end > w[0] for w in avoid)
                 lifts = covered >= base_covered + GAIN_SHARE * total
                 better = (
                     not best.changed
@@ -352,14 +457,14 @@ def _cheapest(
     earliest: datetime,
     finish_by: datetime,
     *,
-    avoid: tuple[datetime, datetime] | None = None,
+    avoid: Sequence[Window] = (),
 ) -> _Run | None:
     best = None
     # Step in UTC so that daylight saving transitions keep real durations.
     start = earliest.astimezone(UTC)
     while start + appliance.duration <= finish_by:
         end = start + appliance.duration
-        overlaps = avoid is not None and start < avoid[1] and end > avoid[0]
+        overlaps = any(start < w[1] and end > w[0] for w in avoid)
         cost = None if overlaps else _cost(slots, appliance, start)
         if cost is not None and (best is None or cost < best.cost - 1e-9):
             best = _Run(start, cost)

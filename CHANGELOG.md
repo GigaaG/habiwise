@@ -9,7 +9,11 @@
   at most €0.05 more than the cheapest window; new advice kinds `dishwasher-solar` and
   `washer-solar`, additive `params.solar` (basis and assumed base load) and reason
   `solar-window`. The ranking follows modelled production per window (angle and ground
-  reflection included), not the sun's height. Stale, missing or unknown production keeps
+  reflection included), not the sun's height. A dryer and a robot vacuum are advised
+  (`dryer-solar`, `robot-vacuum-solar`) only when modelled solar surplus covers at
+  least half of their energy; prices alone never trigger them. Their profiles
+  (dryer 2 kWh in 2 hours, robot vacuum 0.05 kWh in 1 hour, by 17:00) are assumptions,
+  not measurements. Stale, missing or unknown production keeps
   the price-only advice. No levels, savings, percentages or export income are shown. Postponing the wash stays a
   price-only decision.
 - Show modelled solar production in Morning Studio (Task 031B, #92). `morning_studio

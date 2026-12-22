@@ -92,13 +92,15 @@
     },
     "dishwasher-solar": function (p) { return "Dan klaar om " + p.finishAt + ", " + sunDetail(p) + "."; },
     "washer-solar": function (p) { return "Dan klaar om " + p.finishAt + ", " + sunDetail(p) + "."; },
+    "dryer-solar": function (p) { return "Dan klaar om " + p.finishAt + ", " + sunDetail(p) + "."; },
+    "robot-vacuum-solar": function (p) { return "Klaar om " + p.finishAt + ", " + sunDetail(p) + "."; },
     "washer-postpone": function (p, a) {
       return a.certainty === "known" && p.tomorrowStartAt ? "Morgen om " + p.tomorrowStartAt + " starten." : "Morgen starten is naar verwachting voordeliger.";
     },
   };
 
   // Modelled sunshine, not measured and not a saving: the card only names the window.
-  function sunDetail() { return "in de uren met de meeste zonneopbrengst"; }
+  function sunDetail() { return "met de meeste zon"; }
   function sunWhy(a, appliance) {
     var extra = a.reason && a.reason.params ? a.reason.params.extraCostEur : 0;
     return "Rond dit moment verwachten we de meeste zonneopbrengst (berekend, niet gemeten) die naast het gewone verbruik van het huis kan overblijven. De keuze volgt de berekende opbrengst per uur, met hoek en weerkaatsing, niet de hoogste zonnestand. " +
@@ -197,14 +199,26 @@
         };
       case "dishwasher-solar":
         return {
-          title: "Vaatwasser om " + p.startAt + " starten",
+          title: "Start om " + p.startAt,
           detail: "Dan klaar om " + p.finishAt + ", " + sunDetail(p) + ".",
           why: sunWhy(a),
         };
       case "washer-solar":
         return {
-          title: "Wasmachine vandaag om " + p.startAt,
+          title: "Start om " + p.startAt,
           detail: "Dan klaar om " + p.finishAt + ", " + sunDetail(p) + ".",
+          why: sunWhy(a),
+        };
+      case "dryer-solar":
+        return {
+          title: "Start om " + p.startAt,
+          detail: "Dan klaar om " + p.finishAt + ", " + sunDetail(p) + ".",
+          why: sunWhy(a),
+        };
+      case "robot-vacuum-solar":
+        return {
+          title: "Start om " + p.startAt,
+          detail: "Klaar om " + p.finishAt + ", " + sunDetail(p) + ".",
           why: sunWhy(a),
         };
       case "dishwasher-anytime":

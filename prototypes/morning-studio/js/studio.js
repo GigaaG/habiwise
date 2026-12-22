@@ -508,6 +508,8 @@
       "dishwasher-delay": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
       "dishwasher-anytime": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
       "dishwasher-solar": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
+      "dryer-solar": "Droger · vandaag",
+      "robot-vacuum-solar": "Robotstofzuiger",
       "washer-today": "Wasmachine · vandaag",
       "washer-solar": "Wasmachine · vandaag",
       "washer-postpone": "Wasmachine · kan wachten",
@@ -542,7 +544,7 @@
     function add(row, markup) { rows.push(row); html += markup; }
 
     if (h.advice.length) {
-      add(solarOn ? "232px" : "280px", '<div class="h-actions" style="--n:' + h.advice.length + '">' + h.advice.map(actionCard).join("") + "</div>");
+      add(solarOn ? (h.advice.length > 3 ? "276px" : "232px") : "280px", '<div class="h-actions" style="--n:' + h.advice.length + '">' + h.advice.map(actionCard).join("") + "</div>");
     }
 
     // One 24-hour window for both charts: the price chart's when it exists.

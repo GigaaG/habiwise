@@ -44,6 +44,8 @@
     clock: { sf: "clock.fill", svg: '<circle cx="16" cy="16" r="12"/><path d="M16 9v7l5 3"/>' },
     dishwasher: { sf: "dishwasher.fill", svg: '<rect x="6" y="4" width="20" height="24" rx="3"/><path d="M6 10h20M10 7h.5M14 7h.5"/><circle cx="16" cy="19" r="5"/><path d="M13.5 19a2.5 2.5 0 0 1 2.5-2.5"/>' },
     washer: { sf: "washer.fill", svg: '<rect x="6" y="4" width="20" height="24" rx="3"/><path d="M6 10h20M10 7h.5M21 7h2"/><circle cx="16" cy="19" r="5.5"/><path d="M11 19c2 1.5 4 -1.5 6 0s3.5 1 5 0"/>' },
+    dryer: { sf: "dryer.fill", svg: '<rect x="6" y="4" width="20" height="24" rx="3"/><path d="M6 10h20M10 7h.5M21 7h2"/><circle cx="16" cy="19" r="5.5"/><path d="M13 17.5c1-1 2 1 3 0s2 1 3 0M13 20.5c1-1 2 1 3 0s2 1 3 0"/>' },
+    "robot-vacuum": { sf: "robotic.vacuum.fill", svg: '<circle cx="16" cy="16" r="11"/><circle cx="16" cy="16" r="3.5"/><path d="M8 9.5a11 11 0 0 1 5-3M25 22l-3 3"/>' },
     waste: { sf: "trash.fill", svg: '<path d="M5 8h22M12 8V5h8v3M8 8l1.5 19h13L24 8"/><path d="M13 13v9M19 13v9"/>' },
     bolt: { sf: "bolt.fill", svg: '<path d="M18 3 7 18h8l-2 11 11-15h-8z"/>' },
     newspaper: { sf: "newspaper.fill", svg: '<path d="M6 6h17v19a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM23 11h3v14a2 2 0 0 1-4 0"/><path d="M10 11h9M10 15h9M10 19h5"/>' },

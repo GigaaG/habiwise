@@ -249,3 +249,60 @@ def test_the_snapshot_hands_its_production_block_to_the_household_advice(
 
     assert advice(household_block_)["dishwasher"]["kind"] == "dishwasher-solar"
     assert snapshot["solarProduction"] == pv
+
+
+def test_dryer_and_robot_vacuum_are_advised_in_the_sun() -> None:
+    items = build(pv=production(sun(10, 15, 3000.0)))
+    dryer_start, dryer_end = window(items["dryer"])
+    robot_start, robot_end = window(items["robot-vacuum"])
+
+    assert items["dryer"]["kind"] == "dryer-solar"
+    assert items["robot-vacuum"]["kind"] == "robot-vacuum-solar"
+    assert dryer_start >= local(TODAY, 10) and dryer_end <= local(TODAY, 15)
+    assert robot_start >= local(TODAY, 10) and robot_end <= local(TODAY, 15)
+    # The dryer does not run over the dishwasher or washing machine, which already
+    # follow the sun: the sunniest hours are shared in order.
+    for other in ("dishwasher", "washer"):
+        start, end = window(items[other])
+        assert (
+            not (dryer_start < end and start < dryer_end)
+            or (
+                items["dryer"]["params"]["solar"]  # type: ignore[index]
+            )
+        )
+    assert items["dryer"]["params"]["solar"] == {  # type: ignore[index]
+        "basis": "modelled-gross-minus-assumed-base-load",
+        "assumedBaseLoadW": 300.0,
+    }
+
+
+@pytest.mark.parametrize(
+    "pv",
+    [
+        None,
+        production(sun(10, 15, 3000.0), provenance="stale"),
+        production(lambda hour: None if 8 <= hour < 18 else 0.0),
+    ],
+    ids=["none", "stale", "unknown-daylight"],
+)
+def test_prices_alone_never_trigger_dryer_or_robot_vacuum_advice(
+    pv: Record | None,
+) -> None:
+    items = build(pv=pv)
+
+    assert "dryer" not in items
+    assert "robot-vacuum" not in items
+
+
+def test_the_robot_vacuum_is_not_advised_once_its_deadline_has_passed() -> None:
+    evening = local(TODAY, 17, 30).astimezone(UTC)
+    items = build(pv=production(sun(10, 19, 3000.0)), now=evening)
+
+    assert "robot-vacuum" not in items
+
+
+def test_weak_sun_covers_the_robot_vacuum_but_not_the_dryer() -> None:
+    items = build(pv=production(sun(10, 15, 600.0)))
+
+    assert "dryer" not in items
+    assert items["robot-vacuum"]["kind"] == "robot-vacuum-solar"

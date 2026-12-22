@@ -20,7 +20,9 @@ privacy-focused home intelligence.
   measured; checked offline and with fixture screenshots, not yet by a live
   smoke test. [Studio guide](docs/morning-studio.md#solar-production)
 - **Solar-aware appliance timing (early):** When fresh modelled production is
-  available, the dishwasher and washing-machine advice may move a run into a
+  available, a dryer and a robot vacuum get a recommended start in the sunniest
+  hours (assumed profiles, never on prices alone) and the dishwasher and
+  washing-machine advice may move a run into a
   sunnier window if it costs at most €0.05 more than the cheapest one. The card
   names the sunnier window without a threshold label, a saving or a percentage,
   because base load and export tariffs are unknown. Without a fresh

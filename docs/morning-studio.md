@@ -479,7 +479,7 @@ assumption: from then on clients treat a missing tomorrow as `unknown`.
 | `dishwasher-delay`, `dishwasher-anytime` | Daily. The cheapest quarter-hour start from now that finishes by 18:00; after that, the cheapest start that still finishes today. `delay` when it saves at least €0.05 against starting now. |
 | `washer-today`, `washer-postpone` | The cheapest start today that finishes by 22:00 and avoids the dishwasher run. Postpone only when tomorrow's prices are published and save at least €0.20 and 30%; then the advice is `known`, with tomorrow's start. A run today that costs nothing or earns money (zero or negative prices) is never postponed. |
 
-| `dishwasher-solar`, `washer-solar` | A solar-aware window replaced the cheapest one; see below. `params.solar` may also appear on the price-only kinds. |
+| `dishwasher-solar`, `washer-solar`, `dryer-solar`, `robot-vacuum-solar` | A solar-aware window replaced the cheapest one; see below. `params.solar` may also appear on the price-only kinds. |
 
 ### Solar-aware appliance timing
 
@@ -511,6 +511,14 @@ nothing else; no request is made and no device is controlled.
 - **Fallbacks.** Without a configured installation, with a stale, unavailable or
   not-yet-refreshed production block, or when the production of the chosen window is
   unknown, the advice is exactly the price-only advice and carries no `params.solar`.
+- **Dryer and robot vacuum** are advised only in the sun: there must be a fresh forecast
+  and a window whose energy is covered for at least half by possible surplus (price guard
+  as above, order: dishwasher, washing machine, dryer, robot vacuum; the dryer does not
+  overlap the other two unless the sun covers it in full, the robot vacuum may overlap).
+  Otherwise no card appears, so homes without solar see exactly the earlier advice. The
+  profiles are **assumptions, not measurements**: dryer 2 kWh over 120 minutes, done by
+  22:00; robot vacuum 0.05 kWh over 60 minutes, done by 17:00 (`DRYER`, `ROBOT_VACUUM`
+  in `energy_briefing.py`).
 - **Postponing** the wash to tomorrow remains a price-only decision; solar only shapes
   today's window.
 - **Wording.** Cards say the run is timed for the hours with the most solar production
