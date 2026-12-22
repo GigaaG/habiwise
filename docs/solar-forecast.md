@@ -5,12 +5,15 @@ will generate today and tomorrow. The estimate is **modelled gross production**
 from your installation, the sun's position and the stored weather forecast. It
 needs no inverter, meter or other hardware, and it makes no network request.
 
-Status: implemented (Task 031A, command line and Python model). Not yet
-implemented: Studio graphs (031B), solar-aware advice (031C), the visual
-configuration wizard (031D), measured production, forecast archive and
-calibration, local shading ([#95](https://github.com/GigaaG/habiwise/issues/95),
+Status: implemented are the model and command (Task 031A), the Studio production
+view (031B) and a first [setup wizard](solar-wizard.md) (031D). Not yet implemented:
+solar-aware advice (031C), measured production, forecast archive and calibration, and
+local shading ([#95](https://github.com/GigaaG/habiwise/issues/95),
 [#96](https://github.com/GigaaG/habiwise/issues/96),
 [#97](https://github.com/GigaaG/habiwise/issues/97)).
+
+You can create the installation file with the [visual setup wizard](solar-wizard.md)
+or edit it by hand.
 
 ## Quick start
 

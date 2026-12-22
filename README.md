@@ -19,6 +19,11 @@ privacy-focused home intelligence.
   stays hidden without a configured installation. Modelled gross production, not
   measured; checked offline and with fixture screenshots, not yet by a live
   smoke test. [Studio guide](docs/morning-studio.md#solar-production)
+- **Solar setup wizard (first version):** Set up your panels visually instead of
+  editing a file: find your roof on an aerial photo (Netherlands), draw each panel
+  area and its direction or use a compass, and check the modelled cloudless-day
+  profile before saving. Dutch and English, touch and mouse. Automatic roof data is
+  not yet verified live. [Wizard guide](docs/solar-wizard.md)
 - **Solar production forecast (early, command line):** Describe your PV
   installation in a local file (any number of arrays, orientations, tilts and
   inverters; the model works anywhere, while weather coverage follows the

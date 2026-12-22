@@ -1,0 +1,152 @@
+"""Read roof surfaces near one position from the experimental 3DBAG API.
+
+Direction and slope are computed from each roof polygon itself (its outward
+normal in RD coordinates), then corrected from RD grid north to true north. The
+documented `b3_azimut` and `b3_hellingshoek` attributes are only a cross-check:
+a surface whose attributes disagree with its geometry gets no direction.
+"""
+
+import json
+import math
+from collections.abc import Callable, Sequence
+from http.client import HTTPException
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import build_opener
+
+from habiwise import rd
+from habiwise._provider_http import NoRedirects
+from habiwise.solar_roof import RoofSurface, bearing
+
+ENDPOINT = "https://api.3dbag.nl/collections/pand/items"
+ATTRIBUTION = "Dakgeometrie: 3DBAG (TU Delft, 3DGI), CC BY 4.0"
+RADIUS_M = 20.0
+FLAT_TILT_DEG = 5.0
+_MAX_BYTES = 4 * 1024 * 1024
+_MAX_SURFACES = 400
+_DISAGREEMENT_DEG = 15.0
+_OPENER = build_opener(NoRedirects())
+
+type Vector = tuple[float, float, float]
+
+
+class RoofsUnavailable(ValueError):
+    """No usable roof geometry could be obtained."""
+
+
+def _download(url: str) -> bytes:
+    with _OPENER.open(url, timeout=15) as response:
+        body: bytes = response.read(_MAX_BYTES + 1)
+    return body
+
+
+def fetch_roofs(
+    latitude: float,
+    longitude: float,
+    download: Callable[[str], bytes] = _download,
+) -> tuple[RoofSurface, ...]:
+    x, y = rd.from_wgs84(latitude, longitude)
+    box = f"{x - RADIUS_M:.0f},{y - RADIUS_M:.0f},{x + RADIUS_M:.0f},{y + RADIUS_M:.0f}"
+    url = f"{ENDPOINT}?{urlencode({'bbox': box, 'limit': 20})}"
+    try:
+        body = download(url)
+    except HTTPError as error:
+        error.close()
+        raise RoofsUnavailable("3DBAG is unavailable.") from None
+    except (OSError, HTTPException):
+        raise RoofsUnavailable("3DBAG is unavailable.") from None
+    if len(body) > _MAX_BYTES:
+        raise RoofsUnavailable("The 3DBAG response is too large.")
+    try:
+        return parse_roofs(json.loads(body))
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError):
+        raise RoofsUnavailable("3DBAG returned an unexpected response.") from None
+
+
+def parse_roofs(document: dict[str, object]) -> tuple[RoofSurface, ...]:
+    """CityJSONFeature collection to roof surfaces, from the LoD 2.2 geometry."""
+    shared = document.get("metadata")
+    features = document.get("features", [document.get("feature")])
+    assert isinstance(features, list)
+    surfaces: list[RoofSurface] = []
+    for feature in features:
+        transform = feature.get("transform") or shared["transform"]  # type: ignore[index]
+        scale, move = transform["scale"], transform["translate"]
+        vertices = [
+            (
+                v[0] * scale[0] + move[0],
+                v[1] * scale[1] + move[1],
+                v[2] * scale[2] + move[2],
+            )
+            for v in feature["vertices"]
+        ]
+        for name, item in feature["CityObjects"].items():
+            for geometry in item.get("geometry", []):
+                if str(geometry.get("lod")) != "2.2":
+                    continue
+                surfaces.extend(_roofs_of(name, geometry, vertices))
+                if len(surfaces) > _MAX_SURFACES:
+                    return tuple(surfaces[:_MAX_SURFACES])
+    return tuple(surfaces)
+
+
+def _roofs_of(
+    name: str, geometry: dict[str, object], vertices: Sequence[Vector]
+) -> list[RoofSurface]:
+    boundaries = geometry["boundaries"]
+    semantics = geometry["semantics"]
+    assert isinstance(boundaries, list) and isinstance(semantics, dict)
+    values = semantics["values"]
+    if geometry.get("type") == "Solid":
+        boundaries = [face for shell in boundaries for face in shell]
+        values = [value for shell in values for value in shell]
+    roofs = []
+    for index, (face, value) in enumerate(zip(boundaries, values, strict=True)):
+        if value is None or semantics["surfaces"][value]["type"] != "RoofSurface":
+            continue
+        ring = [vertices[i] for i in face[0]]
+        surface = _surface(f"{name}-{index}", ring, semantics["surfaces"][value])
+        if surface is not None:
+            roofs.append(surface)
+    return roofs
+
+
+def _surface(
+    identifier: str, ring: Sequence[Vector], attributes: dict[str, object]
+) -> RoofSurface | None:
+    if len(ring) < 3:
+        return None
+    nx = ny = nz = 0.0
+    # Newell's method: robust for polygons with many, nearly collinear points.
+    for (x1, y1, z1), (x2, y2, z2) in zip(ring, [*ring[1:], ring[0]], strict=True):
+        nx += (y1 - y2) * (z1 + z2)
+        ny += (z1 - z2) * (x1 + x2)
+        nz += (x1 - x2) * (y1 + y2)
+    length = math.sqrt(nx * nx + ny * ny + nz * nz)
+    if length < 1e-6:
+        return None
+    if nz < 0:
+        nx, ny, nz = -nx, -ny, -nz
+    tilt = math.degrees(math.acos(min(1.0, nz / length)))
+    grid = math.degrees(math.atan2(nx, ny)) % 360.0
+    azimuth = None
+    if tilt >= FLAT_TILT_DEG and _agrees(attributes, grid, tilt):
+        azimuth = (grid + _grid_north(ring[0][0], ring[0][1])) % 360.0
+    outline = tuple(rd.to_wgs84(x, y) for x, y, _ in ring)
+    return RoofSurface(identifier, outline, azimuth, tilt)
+
+
+def _agrees(attributes: dict[str, object], grid: float, tilt: float) -> bool:
+    slope = attributes.get("b3_hellingshoek")
+    if isinstance(slope, (int, float)) and abs(slope - tilt) > _DISAGREEMENT_DEG:
+        return False
+    azimuth = attributes.get("b3_azimut")
+    if isinstance(azimuth, (int, float)):
+        return abs((azimuth - grid + 180) % 360 - 180) <= _DISAGREEMENT_DEG
+    return True
+
+
+def _grid_north(x: float, y: float) -> float:
+    """True azimuth of RD grid north at this position, in degrees."""
+    angle = bearing(rd.to_wgs84(x, y), rd.to_wgs84(x, y + 100.0))
+    return (angle + 180.0) % 360.0 - 180.0
