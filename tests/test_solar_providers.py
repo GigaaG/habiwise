@@ -10,7 +10,7 @@ from urllib.request import Request
 
 import pytest
 
-from habiwise import bag3d, pdok_aerial, rd
+from habiwise import bag3d, pdok_aerial, pdok_parcel, rd
 
 JPEG = b"\xff\xd8\xff\xe0 fake"
 LAT, LON = 52.1, 5.2
@@ -196,3 +196,29 @@ def test_roof_paging_is_bounded() -> None:
 def test_unexpected_roof_responses_are_unavailable(body: bytes) -> None:
     with pytest.raises(bag3d.RoofsUnavailable):
         bag3d.fetch_roofs(LAT, LON, lambda url: body)
+
+
+def parcel_document(*rings: list[list[float]]) -> bytes:
+    features = [
+        {"geometry": {"type": "MultiPolygon", "coordinates": [[ring]]}}
+        for ring in rings
+    ]
+    return json.dumps({"features": features}).encode()
+
+
+def ring(west: float, south: float) -> list[list[float]]:
+    d = 0.001
+    return [[west, south], [west + d, south], [west + d, south + d], [west, south + d]]
+
+
+def test_only_the_parcel_holding_the_position_is_returned() -> None:
+    body = parcel_document(ring(5.3, 52.1), ring(LON - 0.0005, LAT - 0.0005))
+    outline = pdok_parcel.fetch_parcel(LAT, LON, lambda url: body)
+    assert outline[0] == (LAT - 0.0005, LON - 0.0005)
+    assert pdok_parcel.fetch_parcel(48.0, LON, lambda url: body) == ()
+
+
+@pytest.mark.parametrize("body", [b"nope", b'{"features": [{}]}'])
+def test_unexpected_parcel_responses_are_unavailable(body: bytes) -> None:
+    with pytest.raises(pdok_parcel.ParcelUnavailable):
+        pdok_parcel.fetch_parcel(LAT, LON, lambda url: body)

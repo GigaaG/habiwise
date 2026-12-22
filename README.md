@@ -20,10 +20,10 @@ privacy-focused home intelligence.
   measured; checked offline and with fixture screenshots, not yet by a live
   smoke test. [Studio guide](docs/morning-studio.md#solar-production)
 - **Solar setup wizard (first version):** Set up your panels visually instead of
-  editing a file: find your roof on an aerial photo (Netherlands), draw each panel
-  area and its direction or use a compass, and check the modelled cloudless-day
-  profile before saving. Dutch and English, touch and mouse. In the Netherlands it
-  can propose direction and slope from 3DBAG roof data. [Wizard guide](docs/solar-wizard.md)
+  editing a file: one question per screen, in Dutch or English. In the Netherlands
+  you see your parcel on an aerial photo and tap the roofs with panels, which sets
+  direction and slope from 3DBAG roof data; elsewhere you turn a compass arrow.
+  A modelled cloudless-day yield is shown before saving. [Wizard guide](docs/solar-wizard.md)
 - **Solar production forecast (early, command line):** Describe your PV
   installation in a local file (any number of arrays, orientations, tilts and
   inverters; the model works anywhere, while weather coverage follows the

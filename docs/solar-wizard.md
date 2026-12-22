@@ -22,29 +22,37 @@ production profile.
 
 ## Steps
 
-1. **Home.** Drag the aerial photo until your home is in the middle.
-2. **Panels.** For each array: tap the corners, then draw the direction arrow
-   from the top of the array to the side the panels face. Without a photo, use
-   the compass. Choose the mounting and slope, and enter the number of panels and
-   their Wp, or the total. The photo may be older than your panels.
-3. **Inverter.** Enter its maximum AC power. "I don't know" uses the total panel
-   power and records that as an estimate.
-4. **Review.** A cloudless-day profile per array for today, 21 March, 21 June or
-   21 December. It exposes a wrong direction or slope; it is not a measurement.
-   Saving needs an explicit confirmation.
+The wizard asks one question per screen and follows your device's language
+(Dutch or English). Drag the map to move it; pinch or scroll to zoom.
+
+1. **Is this your home?** The aerial photo shows your cadastral parcel in yellow.
+2. **Tap the roofs with panels.** Only the roof faces on your parcel are offered.
+   Direction and slope come from the face you tap.
+3. **How many panels** are on each roof. *Change* opens direction, slope,
+   mounting, shade, panel power, total power and inverters.
+4. **Power of one panel** (Wp), then **power of the inverter**. "I don't know"
+   uses the total panel power and records that as an estimate.
+5. **Is this right?** A cloudless-day yield for today, summer or winter, which
+   exposes a wrong direction or slope. It is not a measurement. Nothing is
+   written until you press *Save*.
+
+When your roof face is missing, or without Dutch data, turn a compass arrow to the
+direction of the panels and choose pitched (35°), flat-roof rack (10°), upright or
+your own slope. Reopening the wizard starts at the review screen.
 
 ## What is recorded
 
 Every geometry value keeps its source: **confirmed** (you typed or set it),
-**derived** (from your arrow or roof data) or **estimated** (the 35° pitched or
-10° flat-rack slope, only when you choose it; neither is measured or optimal).
+**derived** (from roof data) or **estimated** (the 35° pitched or
+10° flat-rack slope; neither is measured or optimal). A flat roof face you tap
+gets the 10° estimate, because it says nothing about the rack on it.
 Panel power is never derived from imagery. A reported shade is written as a
 comment and is not calculated.
 
 Settings the wizard does not show (albedo, elevation, losses, temperature
 coefficient, inverter efficiency) are kept; comments you added by hand are not.
 The previous file is saved as `solar.previous.local.toml`. If the file changed
-while the wizard was open, saving is refused. Drawn outlines and arrows are not
+while the wizard was open, saving is refused. The parcel and roof outlines are not
 stored.
 
 ## Data sources and privacy
@@ -55,12 +63,15 @@ For a home in the Netherlands:
   (Beeldmateriaal Nederland, CC BY 4.0), WMS layer `Actueel_orthoHR`, one square of
   25 to 200 m per view in Web Mercator, so north on screen is true north. Images are
   held in memory only.
+- [Kadastrale Kaart](https://www.pdok.nl/introductie/-/article/kadastrale-kaart)
+  (Kadaster via PDOK, CC BY 4.0): the parcel at the centre of the map, to
+  recognise your home and to limit the roof faces to it. Its boundaries are
+  indicative.
 - [3DBAG](https://docs.3dbag.nl/en/copyright/) (CC BY 4.0, shown as
-  "© 3DBAG by tudelft3d and 3DGI"), only when you press *Find roof surfaces*: a
-  30 m box, at most five pages of its experimental API. Habiwise computes direction
+  "© 3DBAG by tudelft3d and 3DGI"), once you confirm your home: a 30 m box, at most five pages of its experimental API. Habiwise computes direction
   and slope from the roof polygons, corrects RD grid north to true north, and
-  withholds a direction when `b3_azimut` or `b3_hellingshoek` disagrees. You confirm
-  a match before it is used, and it is never used for flat-roof racks or vertical
+  withholds a direction when `b3_azimut` or `b3_hellingshoek` disagrees. You choose the
+  faces yourself, and it is never used for flat-roof racks or vertical
   panels. Checked on 2026-12-22 against one live response for a public location:
   computed and published angles agreed within 0.1° on 18 roof faces, so
   `b3_azimut` is clockwise from RD grid north. The data is modelled from airborne
@@ -83,9 +94,8 @@ uv run --locked python -m habiwise.resolve_home household.local.toml
 uv run --locked python -m habiwise.solar_wizard household.local.toml --lan
 ```
 
-Check that: the photo shows your home; north is up; an arrow you draw reads the
-direction you expect; *Find roof surfaces* either proposes a roof that matches
-reality or says it is unavailable; the June profile of an east roof peaks before
-noon; nothing is written before you confirm; reopening shows the saved values;
-the printed phone address works on your phone. Then run the
+Check that: the yellow parcel is yours; the offered roof faces and their
+directions match reality; the summer yield of an east roof peaks before noon;
+nothing is written before *Save*; reopening shows the saved values; the printed
+phone address works on your phone, including drag and pinch. Then run the
 [forecast command](solar-forecast.md#quick-start) with the saved file.

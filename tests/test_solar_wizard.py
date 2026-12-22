@@ -51,6 +51,7 @@ def app(tmp_path: Path) -> solar_wizard.WizardApp:
         TOKEN,
         aerial=lambda lat, lon, span: b"\xff\xd8\xff",
         roofs=lambda lat, lon: (roof,),
+        parcel=lambda lat, lon: ((52.0, 5.1), (52.0, 5.3), (52.2, 5.3)),
     )
 
 
@@ -98,21 +99,11 @@ def test_context_offers_imagery_only_in_the_netherlands(
     assert call(abroad, "/api/imagery?lat=52.1&lon=5.2&span=50")[0] == 502
 
 
-def test_derive_returns_the_arrow_direction_and_roof_match(
-    app: solar_wizard.WizardApp,
-) -> None:
-    call(app, "/api/roofs?lat=52.1&lon=5.2")
-    status, result = call(
-        app,
-        "/api/derive",
-        {
-            "arrow": [[52.1, 5.2], [52.0999, 5.2]],
-            "outline": [[52.1, 5.2], [52.1, 5.2001], [52.1001, 5.2001]],
-        },
-    )
-    assert status == 200
-    assert result["arrow_azimuth"] == 180
-    assert (result["match"], result["surface"]["azimuth_deg"]) == ("matched", 123)
+def test_the_map_gets_roof_faces_and_the_parcel(app: solar_wizard.WizardApp) -> None:
+    status, roofs = call(app, "/api/roofs?lat=52.1&lon=5.2")
+    assert (status, roofs["surfaces"][0]["azimuth_deg"]) == (200, 123)
+    status, parcel = call(app, "/api/parcel?lat=52.1&lon=5.2")
+    assert (status, len(parcel["outline"])) == (200, 3)
 
 
 def test_saving_needs_confirmation_and_round_trips(

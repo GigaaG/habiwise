@@ -4,13 +4,14 @@
 
 - Add the visual solar setup wizard (Task 031D, #94), first version.
   `python -m habiwise.solar_wizard household.local.toml` starts a short-lived local
-  web page (Dutch and English, touch and mouse) that writes the same
-  `solar.local.toml` the forecast reads: confirm the home on a north-up PDOK aerial
-  photo, draw each panel array and its direction (or use a compass), set mounting,
-  slope, panel power and inverter, and check a clear-sky profile before saving. Every
-  value keeps its source; nothing is written without confirmation and the previous
-  file is kept. Outside the Netherlands the compass flow works without imagery.
-  Roof direction and slope from 3DBAG are proposed for confirmation. `--lan` optionally serves a phone on your own network.
+  web page that writes the same `solar.local.toml` the forecast reads, one question
+  per screen in the device's language (Dutch or English): confirm your home on a
+  north-up aerial photo with its cadastral parcel, tap the roof faces with panels
+  (direction and slope from 3DBAG), enter panel count, panel and inverter power, and
+  check a clear-sky yield before saving. A compass covers missing roof data and
+  homes outside the Netherlands. Every value keeps its source; nothing is written
+  without confirmation and the previous file is kept. `--lan` optionally serves a
+  phone on your own network.
 
 - Show modelled solar production in Morning Studio (Task 031B, #92). `morning_studio
   --solar solar.local.toml` adds a separate `solarProduction` snapshot block built by

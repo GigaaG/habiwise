@@ -95,8 +95,8 @@ and forecast outputs have no vendor, country or imagery-provider dependency.
 
 The [setup wizard](solar-wizard.md) is an on-demand local process, not a service:
 `solar_setup` validates a draft with the same parser and writes the same file,
-`solar_roof` holds provider-neutral roof geometry, and `pdok_aerial` and `bag3d`
-are the only Dutch-specific adapters. The page talks only to that process.
+`solar_roof` holds provider-neutral roof geometry, and `pdok_aerial`, `pdok_parcel`
+and `bag3d` are the only Dutch-specific adapters. The page talks only to that process.
 
 ### Waste collection dates
 

@@ -1,7 +1,7 @@
 """Run the visual solar setup wizard as a short-lived local web page.
 
 The page talks only to this process. This process contacts PDOK and 3DBAG only
-when the user opens the aerial image or asks for roof geometry, and writes the
+when the user opens the map, and writes the
 solar file only after an explicit confirmation. Stop it with Ctrl+C.
 """
 
@@ -20,10 +20,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from habiwise import bag3d, pdok_aerial, solar_setup
+from habiwise import bag3d, pdok_aerial, pdok_parcel, solar_setup
 from habiwise._cli import SafeArgumentParser
 from habiwise.home import HomeProfile
-from habiwise.solar_roof import GeoPoint, RoofSurface, bearing, match_surface
+from habiwise.solar_roof import GeoPoint, RoofSurface
 from habiwise.startup import ConfigurationError, load_home_profile
 
 _PROTOTYPES = Path(__file__).resolve().parents[2] / "prototypes"
@@ -55,13 +55,16 @@ class WizardApp:
         token: str,
         aerial: Callable[[float, float, int], bytes] = pdok_aerial.fetch_aerial,
         roofs: Callable[[float, float], tuple[RoofSurface, ...]] = bag3d.fetch_roofs,
+        parcel: Callable[
+            [float, float], tuple[GeoPoint, ...]
+        ] = pdok_parcel.fetch_parcel,
     ) -> None:
         self.profile = profile
         self.solar_path = solar_path
         self.token = token
         self._aerial = lru_cache(maxsize=48)(aerial)
         self._roofs = lru_cache(maxsize=8)(roofs)
-        self._surfaces: tuple[RoofSurface, ...] = ()
+        self._parcel = lru_cache(maxsize=8)(parcel)
 
     @property
     def dutch(self) -> bool:
@@ -98,6 +101,8 @@ class WizardApp:
             return _error(400, "invalid", str(error))
         except pdok_aerial.AerialUnavailable as error:
             return _error(502, "imagery", str(error))
+        except pdok_parcel.ParcelUnavailable as error:
+            return _error(502, "parcel", str(error))
         except bag3d.RoofsUnavailable as error:
             return _error(502, "roofs", str(error))
         except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
@@ -125,6 +130,7 @@ class WizardApp:
                         "imagery": pdok_aerial.ATTRIBUTION,
                         "roofs": bag3d.ATTRIBUTION,
                         "roofs_url": bag3d.ATTRIBUTION_URL,
+                        "parcel": pdok_parcel.ATTRIBUTION,
                     },
                     "file": self.solar_path.name,
                     "draft": solar_setup.draft_of(existing) if existing else None,
@@ -139,25 +145,15 @@ class WizardApp:
         if path == "/api/roofs":
             latitude, longitude = _position(query["lat"], query["lon"])
             self._require_dutch()
-            self._surfaces = self._roofs(latitude, longitude)
-            return _json({"surfaces": [asdict(item) for item in self._surfaces]})
+            surfaces = self._roofs(latitude, longitude)
+            return _json({"surfaces": [asdict(item) for item in surfaces]})
+        if path == "/api/parcel":
+            latitude, longitude = _position(query["lat"], query["lon"])
+            self._require_dutch()
+            return _json({"outline": self._parcel(latitude, longitude)})
         return _error(404, "not-found", "Not found.")
 
     def _post(self, path: str, document: dict[str, object]) -> Response:
-        if path == "/api/derive":
-            arrow = _points(document.get("arrow"), 0, 2)
-            outline = _points(document.get("outline"), 0, 32)
-            match = match_surface(outline, self._surfaces)
-            direction = None
-            if len(arrow) == 2:
-                direction = round(bearing(arrow[0], arrow[1]), 1) % 360
-            return _json(
-                {
-                    "arrow_azimuth": direction,
-                    "match": match.status.value,
-                    "surface": asdict(match.surface) if match.surface else None,
-                }
-            )
         draft = document["draft"]
         if not isinstance(draft, dict):
             raise ValueError
@@ -203,20 +199,6 @@ def _position(latitude: str, longitude: str) -> tuple[float, float]:
         raise ValueError
     # About 1 cm: enough for the map and keeps the image cache effective.
     return round(lat, 7), round(lon, 7)
-
-
-def _points(value: object, minimum: int, maximum: int) -> list[GeoPoint]:
-    if value is None:
-        return []
-    if not isinstance(value, list) or not minimum <= len(value) <= maximum:
-        raise ValueError
-    points = []
-    for item in value:
-        lat, lon = float(item[0]), float(item[1])
-        if not (abs(lat) <= 90 and abs(lon) <= 180):
-            raise ValueError
-        points.append((lat, lon))
-    return points
 
 
 def _json(value: object, status: int = 200) -> Response:
