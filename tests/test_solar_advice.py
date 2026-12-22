@@ -92,13 +92,11 @@ def test_equal_prices_move_the_dishwasher_into_the_sun() -> None:
     assert start >= local(TODAY, 11) and end <= local(TODAY, 15)
     params = dish["params"]
     assert isinstance(params, dict)
+    # Qualitative only: no level, solar share, export income or solar saving.
     assert params["solar"] == {
-        "level": "high",
         "basis": "modelled-gross-minus-assumed-base-load",
         "assumedBaseLoadW": 300.0,
     }
-    # Qualitative only: no solar share, no export income, no solar saving.
-    assert set(params["solar"]) == {"level", "basis", "assumedBaseLoadW"}
     assert dish["reason"]["kind"] == "solar-window"  # type: ignore[index]
     assert dish["reason"]["params"]["extraCostEur"] == 0.0  # type: ignore[index]
 
@@ -134,7 +132,7 @@ def test_a_sunny_window_that_costs_too_much_more_is_not_chosen() -> None:
 
     assert items["dishwasher"]["kind"] == baseline["dishwasher"]["kind"]
     assert window(items["dishwasher"]) == window(baseline["dishwasher"])
-    assert items["dishwasher"]["params"]["solar"]["level"] == "none"  # type: ignore[index]
+    assert "solar" not in items["dishwasher"]["params"]  # type: ignore[operator]
 
 
 def test_negative_prices_still_beat_a_sunny_window() -> None:
@@ -164,10 +162,10 @@ def test_sunshine_is_not_claimed_twice_by_overlapping_runs() -> None:
     start = local(TODAY, 11).astimezone(UTC)
 
     first = surplus.coverage(start, 11, 1.05)
-    assert first is not None and first[0] == "high"
+    assert first is not None and first[0] == pytest.approx(1050.0)
     surplus.claim(first[1])
     second = surplus.coverage(start, 11, 1.05)
-    assert second is not None and second[0] == "none"
+    assert second is not None and second[0] < 0.35 * 1050.0
 
 
 def test_the_washer_does_not_overlap_the_dishwasher_without_enough_sun() -> None:

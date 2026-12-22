@@ -5,11 +5,12 @@
 - Add solar-aware dishwasher and washing-machine timing (Task 031C, #93). A fresh
   `solarProduction` block can move a run to a window with clearly more possible
   solar surplus (modelled gross production minus a documented 300 W base load, shared
-  between overlapping runs) when it costs at most €0.05 more than the cheapest
-  window; new advice kinds `dishwasher-solar` and `washer-solar`, an additive
-  `params.solar.level` (`high`, `partial`, `none`) and reason `solar-window`. Stale,
-  missing or unknown production keeps the price-only advice. Only a qualitative level
-  is shown; no savings, percentages or export income. Postponing the wash stays a
+  between overlapping runs) when it covers at least half a run's energy more and costs
+  at most €0.05 more than the cheapest window; new advice kinds `dishwasher-solar` and
+  `washer-solar`, additive `params.solar` (basis and assumed base load) and reason
+  `solar-window`. The ranking follows modelled production per window (angle and ground
+  reflection included), not the sun's height. Stale, missing or unknown production keeps
+  the price-only advice. No levels, savings, percentages or export income are shown. Postponing the wash stays a
   price-only decision.
 - Show modelled solar production in Morning Studio (Task 031B, #92). `morning_studio
   --solar solar.local.toml` adds a separate `solarProduction` snapshot block built by

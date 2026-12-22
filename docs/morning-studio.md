@@ -494,23 +494,27 @@ nothing else; no request is made and no device is controlled.
   washing machine). An overlapping run counts only what is left. The washing machine
   may overlap the dishwasher only when its own coverage is still `high`; otherwise
   the existing rule to avoid the dishwasher run applies.
-- **Level, not savings.** A run's coverage is `high` (at least two thirds of its
-  energy fits the possible surplus), `partial` (at least a third) or `none`. Import and
+- **Window, not savings.** For each candidate start the covered energy is the part of
+  the run's energy that fits the possible surplus, quarter by quarter. Import and
   export tariffs are unknown, so no euro saving, self-consumption percentage or
-  guarantee is derived from it.
-- **Price guard.** The cheapest published window stays unless another window lifts the
-  level by at least one step and costs at most €0.05 more. Among those, the one with
-  the most covered energy wins, then the cheaper, then the earlier. Negative prices
-  therefore keep winning unless the sunnier window is nearly as cheap. A window needs
-  every quarter hour to have both a price and a known production; unknown production
-  never counts as sunshine.
+  guarantee is derived and no "high/low sun" label is shown. The ranking follows the
+  modelled production per window, which already includes the angle of incidence and
+  ground reflection per array, so a lower sun that yields more output can win over
+  the sun's highest point (ground reflection uses a constant albedo, not a measured one).
+- **Price guard.** The cheapest published window stays unless another window is covered
+  by at least half of the run's energy more and costs at most €0.05 more (internal
+  thresholds, `GAIN_SHARE` and `SOLAR_EXTRA_COST_EUR`). Among those, the one with the
+  most covered energy wins, then the cheaper, then the earlier. Negative prices therefore
+  keep winning unless the sunnier window is nearly as cheap. A window needs every quarter
+  hour to have both a price and a known production; unknown production never counts as
+  sunshine. Overlapping the other appliance additionally needs the run to be covered in full.
 - **Fallbacks.** Without a configured installation, with a stale, unavailable or
   not-yet-refreshed production block, or when the production of the chosen window is
   unknown, the advice is exactly the price-only advice and carries no `params.solar`.
 - **Postponing** the wash to tomorrow remains a price-only decision; solar only shapes
   today's window.
-- **Wording.** Cards say *veel zon* or *wat zon* (modelled, not measured). The *Waarom*
-  text states that the saving depends on consumption and tariff, which are unknown.
+- **Wording.** Cards say the run is timed for the hours with the most solar production
+  (modelled, not measured). The *Waarom* text states that the saving depends on consumption and tariff, which are unknown.
   Deadlines, daylight-saving changes (steps are taken in UTC) and DST are covered by
   offline tests.
 

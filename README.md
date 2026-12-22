@@ -22,8 +22,8 @@ privacy-focused home intelligence.
 - **Solar-aware appliance timing (early):** When fresh modelled production is
   available, the dishwasher and washing-machine advice may move a run into a
   sunnier window if it costs at most €0.05 more than the cheapest one. The card
-  says only *veel zon* or *wat zon* (a coarse, modelled level), never a saving or a
-  percentage, because base load and export tariffs are unknown. Without a fresh
+  names the sunnier window without a threshold label, a saving or a percentage,
+  because base load and export tariffs are unknown. Without a fresh
   forecast the advice stays price-only. Offline checked, not yet by a live smoke
   test. [Rules](docs/morning-studio.md#solar-aware-appliance-timing)
 - **Solar production forecast (early, command line):** Describe your PV

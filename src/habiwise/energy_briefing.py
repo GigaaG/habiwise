@@ -16,8 +16,8 @@ from habiwise.energy import Commodity, TariffInterval, Unit
 from habiwise.solar_advice import (
     ASSUMED_BASE_LOAD_W,
     BASIS,
-    RANK,
-    Level,
+    FULL_SHARE,
+    GAIN_SHARE,
     Surplus,
     surplus_from_block,
 )
@@ -275,7 +275,6 @@ def appliance_advice(
 @dataclass(frozen=True, slots=True)
 class _Solar:
     run: _Run
-    level: Level | None
     changed: bool
     used: dict[datetime, float] | None
 
@@ -290,16 +289,17 @@ def _sunnier(
     *,
     avoid: tuple[datetime, datetime] | None = None,
 ) -> _Solar:
-    """The run with the clearest solar help among those not materially dearer.
+    """The window with the most covered energy among those not materially dearer.
 
-    The cheapest run stays unless another one lifts the level by at least one
-    step; an unknown production forecast never counts as help.
+    The cheapest run stays unless another one is covered by at least `GAIN_SHARE`
+    of the run's energy more; an unknown production forecast never counts as help.
     """
     quarters = appliance.duration // STEP
+    total = appliance.energy_kwh * 1000
     base = surplus.coverage(cheapest.start, quarters, appliance.energy_kwh)
-    best = _Solar(cheapest, base[0] if base else None, False, base[1] if base else None)
-    base_rank = RANK[base[0]] if base else 0
-    best_covered = sum(base[1].values()) if base else 0.0
+    best = _Solar(cheapest, False, base[1] if base else None)
+    base_covered = base[0] if base else 0.0
+    best_covered = base_covered
     start = earliest.astimezone(UTC)
     while start + appliance.duration <= finish_by:
         end = start + appliance.duration
@@ -307,13 +307,10 @@ def _sunnier(
         if cost is not None and cost <= cheapest.cost + SOLAR_EXTRA_COST_EUR:
             found = surplus.coverage(start, quarters, appliance.energy_kwh)
             if found is not None:
-                level, used = found
-                covered = sum(used.values())
+                covered, used = found
                 # Overlapping the other appliance is fine only when the sun covers both.
                 overlaps = avoid is not None and start < avoid[1] and end > avoid[0]
-                lifts = RANK[level] > base_rank
-                # Among the windows that lift the level, the best covered one wins,
-                # then the cheaper, then the earlier.
+                lifts = covered >= base_covered + GAIN_SHARE * total
                 better = (
                     not best.changed
                     or covered > best_covered + 1e-6
@@ -322,23 +319,17 @@ def _sunnier(
                         and cost < best.run.cost - 1e-9
                     )
                 )
-                if lifts and better and (not overlaps or level == "high"):
-                    best = _Solar(_Run(start, cost), level, True, used)
+                if lifts and better and (not overlaps or covered >= FULL_SHARE * total):
+                    best = _Solar(_Run(start, cost), True, used)
                     best_covered = covered
         start += STEP
     return best
 
 
 def _solar_params(solar: _Solar | None) -> Record:
-    if solar is None or solar.level is None:
+    if solar is None or not solar.changed:
         return {}
-    return {
-        "solar": {
-            "level": solar.level,
-            "basis": BASIS,
-            "assumedBaseLoadW": ASSUMED_BASE_LOAD_W,
-        }
-    }
+    return {"solar": {"basis": BASIS, "assumedBaseLoadW": ASSUMED_BASE_LOAD_W}}
 
 
 def _reason(

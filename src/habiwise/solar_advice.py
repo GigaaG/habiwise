@@ -7,24 +7,24 @@ no meter or inverter reports how much. The documented assumption is a constant
 base load that the sun serves first; only what exceeds it counts as possible
 surplus, and a run claims surplus that an earlier-planned overlapping run has
 not already used. Export and import tariffs are unknown, so the result is a
-coarse qualitative level, never a saving, a percentage or a guarantee.
+qualitative choice of window, never a saving, a percentage or a guarantee. The
+ranking uses the modelled production of each window (which already includes the
+angle of incidence and ground reflection per array), not the height of the sun.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Literal
 
 ASSUMED_BASE_LOAD_W = 300.0
 """Documented assumption: electricity the household uses regardless of the appliance."""
 BASIS = "modelled-gross-minus-assumed-base-load"
-HIGH_SHARE = 2 / 3
-PARTIAL_SHARE = 1 / 3
+GAIN_SHARE = 0.5
+"""A sunnier window must cover this share of the run's energy more than the cheapest one."""
+FULL_SHARE = 0.99
+"""Overlapping another appliance needs the run's energy to be covered in full."""
 STEP = timedelta(minutes=15)
 SLICE = timedelta(minutes=10)
-
-type Level = Literal["high", "partial", "none"]
-RANK: dict[Level, int] = {"none": 0, "partial": 1, "high": 2}
 
 
 @dataclass(slots=True)
@@ -47,28 +47,18 @@ class Surplus:
 
     def coverage(
         self, start: datetime, quarters: int, energy_kwh: float
-    ) -> tuple[Level, dict[datetime, float]] | None:
-        """The level of a run and the surplus it would claim; None if any quarter is unknown."""
+    ) -> tuple[float, dict[datetime, float]] | None:
+        """The energy (Wh) of a run that possible surplus could cover, and the surplus
+        it would claim; None if the production of any quarter is unknown."""
         per_quarter = energy_kwh * 1000 / quarters
         used: dict[datetime, float] = {}
-        covered = 0.0
         for index in range(quarters):
             quarter = (start + index * STEP).astimezone(UTC)
             available = self.available(quarter)
             if available is None:
                 return None
-            take = min(per_quarter, available)
-            used[quarter] = take
-            covered += take
-        share = covered / (energy_kwh * 1000)
-        level: Level = (
-            "high"
-            if share >= HIGH_SHARE
-            else "partial"
-            if share >= PARTIAL_SHARE
-            else "none"
-        )
-        return level, used
+            used[quarter] = min(per_quarter, available)
+        return sum(used.values()), used
 
     def claim(self, used: Mapping[datetime, float]) -> None:
         for quarter, amount in used.items():
