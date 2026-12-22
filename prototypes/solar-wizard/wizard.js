@@ -651,8 +651,10 @@
     $("map").hidden = !showMap;
     $("layout").classList.toggle("with-map", showMap);
     if (showMap) {
-      $("credit").textContent = state.context.attribution.imagery +
-        (state.surfaces ? ` · ${state.context.attribution.roofs}` : "");
+      const { imagery, roofs, roofs_url: url } = state.context.attribution;
+      // 3DBAG asks for this credit with a link to its licence page.
+      $("credit").replaceChildren(imagery, ...(state.surfaces
+        ? [" · ", h("a", { href: url, target: "_blank", rel: "noreferrer" }, roofs)] : []));
       drawTools(); drawMap(); loadPhoto();
     }
     let content;

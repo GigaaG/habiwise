@@ -1,10 +1,12 @@
 """PDOK aerial and 3DBAG adapters against fabricated responses."""
 
+import io
 import json
 import math
 from typing import Any
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
+from urllib.request import Request
 
 import pytest
 
@@ -142,7 +144,50 @@ def test_roof_request_is_a_small_rd_box() -> None:
     west, south, east, north = map(
         float, parse_qs(urlsplit(urls[0]).query)["bbox"][0].split(",")
     )
-    assert (east - west, north - south) == (40, 40)
+    assert (east - west, north - south) == (30, 30)
+
+
+def test_roof_requests_name_the_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[Request] = []
+
+    def open_(request: Request, timeout: float) -> io.BytesIO:
+        opened.append(request)
+        return io.BytesIO(json.dumps(roof_document([EAST])).encode())
+
+    monkeypatch.setattr(bag3d._OPENER, "open", open_)
+    assert len(bag3d.fetch_roofs(LAT, LON)) == 1
+    assert opened[0].get_header("User-agent") == "Habiwise"
+
+
+def test_roof_pages_are_followed_only_on_the_same_service() -> None:
+    urls: list[str] = []
+
+    def download(url: str) -> bytes:
+        urls.append(url)
+        document = roof_document([EAST])
+        following = (
+            f"{bag3d.ENDPOINT}?offset=11"
+            if len(urls) == 1
+            else "https://elsewhere.example/items"
+        )
+        document["links"] = [{"rel": "next", "href": following}]
+        return json.dumps(document).encode()
+
+    assert len(bag3d.fetch_roofs(LAT, LON, download)) == 2
+    assert urls[1:] == [f"{bag3d.ENDPOINT}?offset=11"]
+
+
+def test_roof_paging_is_bounded() -> None:
+    urls: list[str] = []
+
+    def download(url: str) -> bytes:
+        urls.append(url)
+        document = roof_document([EAST])
+        document["links"] = [{"rel": "next", "href": url}]
+        return json.dumps(document).encode()
+
+    bag3d.fetch_roofs(LAT, LON, download)
+    assert len(urls) == 5
 
 
 @pytest.mark.parametrize(

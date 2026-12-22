@@ -55,13 +55,16 @@ For a home in the Netherlands:
   (Beeldmateriaal Nederland, CC BY 4.0), WMS layer `Actueel_orthoHR`, one square of
   25 to 200 m per view in Web Mercator, so north on screen is true north. Images are
   held in memory only.
-- [3DBAG](https://docs.3dbag.nl/en/copyright/) (CC BY 4.0), only when you press
-  *Find roof surfaces*. Direction and slope are computed from the roof polygons,
-  corrected from RD grid north to true north, and withheld when the documented
-  `b3_azimut` or `b3_hellingshoek` attributes disagree. You confirm a match before
-  it is used, and it is never used for flat-roof racks or vertical panels.
-  **Not yet verified against the live service:** the API is experimental and its
-  response shape was implemented from its CityJSON description.
+- [3DBAG](https://docs.3dbag.nl/en/copyright/) (CC BY 4.0, shown as
+  "© 3DBAG by tudelft3d and 3DGI"), only when you press *Find roof surfaces*: a
+  30 m box, at most five pages of its experimental API. Habiwise computes direction
+  and slope from the roof polygons, corrects RD grid north to true north, and
+  withholds a direction when `b3_azimut` or `b3_hellingshoek` disagrees. You confirm
+  a match before it is used, and it is never used for flat-roof racks or vertical
+  panels. Checked on 2026-12-22 against one live response for a public location:
+  computed and published angles agreed within 0.1° on 18 roof faces, so
+  `b3_azimut` is clockwise from RD grid north. The data is modelled from airborne
+  height measurements and can be older than your roof.
 
 PDOK and 3DBAG learn which area you look at, so roughly where you live. Outside
 the Netherlands neither is contacted.

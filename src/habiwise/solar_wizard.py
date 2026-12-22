@@ -124,6 +124,7 @@ class WizardApp:
                     "attribution": {
                         "imagery": pdok_aerial.ATTRIBUTION,
                         "roofs": bag3d.ATTRIBUTION,
+                        "roofs_url": bag3d.ATTRIBUTION_URL,
                     },
                     "file": self.solar_path.name,
                     "draft": solar_setup.draft_of(existing) if existing else None,

@@ -12,17 +12,21 @@ from collections.abc import Callable, Sequence
 from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import build_opener
+from urllib.request import Request, build_opener
 
 from habiwise import rd
 from habiwise._provider_http import NoRedirects
 from habiwise.solar_roof import RoofSurface, bearing
 
 ENDPOINT = "https://api.3dbag.nl/collections/pand/items"
-ATTRIBUTION = "Dakgeometrie: 3DBAG (TU Delft, 3DGI), CC BY 4.0"
-RADIUS_M = 20.0
+ATTRIBUTION = "© 3DBAG by tudelft3d and 3DGI"
+ATTRIBUTION_URL = "https://docs.3dbag.nl/en/copyright/"
+RADIUS_M = 15.0
 FLAT_TILT_DEG = 5.0
 _MAX_BYTES = 4 * 1024 * 1024
+_MAX_PAGES = 5
+# The limit counts buildings and their parts, so ask well above a small box.
+_PAGE_SIZE = 100
 _MAX_SURFACES = 400
 _DISAGREEMENT_DEG = 15.0
 _OPENER = build_opener(NoRedirects())
@@ -35,7 +39,9 @@ class RoofsUnavailable(ValueError):
 
 
 def _download(url: str) -> bytes:
-    with _OPENER.open(url, timeout=15) as response:
+    # api.3dbag.nl answers 403 to urllib's default client name.
+    request = Request(url, headers={"User-Agent": "Habiwise"})
+    with _OPENER.open(request, timeout=15) as response:
         body: bytes = response.read(_MAX_BYTES + 1)
     return body
 
@@ -47,20 +53,40 @@ def fetch_roofs(
 ) -> tuple[RoofSurface, ...]:
     x, y = rd.from_wgs84(latitude, longitude)
     box = f"{x - RADIUS_M:.0f},{y - RADIUS_M:.0f},{x + RADIUS_M:.0f},{y + RADIUS_M:.0f}"
-    url = f"{ENDPOINT}?{urlencode({'bbox': box, 'limit': 20})}"
+    url: str | None = f"{ENDPOINT}?{urlencode({'bbox': box, 'limit': _PAGE_SIZE})}"
+    surfaces: list[RoofSurface] = []
     try:
-        body = download(url)
+        for _ in range(_MAX_PAGES):
+            if url is None:
+                break
+            body = download(url)
+            if len(body) > _MAX_BYTES:
+                raise RoofsUnavailable("The 3DBAG response is too large.")
+            document = json.loads(body)
+            surfaces.extend(parse_roofs(document))
+            url = _next_page(document)
     except HTTPError as error:
         error.close()
         raise RoofsUnavailable("3DBAG is unavailable.") from None
     except (OSError, HTTPException):
         raise RoofsUnavailable("3DBAG is unavailable.") from None
-    if len(body) > _MAX_BYTES:
-        raise RoofsUnavailable("The 3DBAG response is too large.")
-    try:
-        return parse_roofs(json.loads(body))
+    except RoofsUnavailable:
+        raise
     except (ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError):
         raise RoofsUnavailable("3DBAG returned an unexpected response.") from None
+    return tuple(surfaces[:_MAX_SURFACES])
+
+
+def _next_page(document: dict[str, object]) -> str | None:
+    """The server's own next page, only when it stays on the same endpoint."""
+    links = document.get("links", [])
+    assert isinstance(links, list)
+    for link in links:
+        if link.get("rel") == "next" and str(link.get("href")).startswith(
+            f"{ENDPOINT}?"
+        ):
+            return str(link["href"])
+    return None
 
 
 def parse_roofs(document: dict[str, object]) -> tuple[RoofSurface, ...]:
