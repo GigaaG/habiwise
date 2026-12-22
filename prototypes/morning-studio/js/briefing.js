@@ -918,7 +918,13 @@
     var demo = build(base, {});
     var solar = liveSolar(live, options.today || local.date);
     var weather = liveWeather(live.weather, now, solar, livePrecipitation(live.precipitation, now));
-    var household = liveHousehold(live.household, now, nowMin, options.today || local.date, live.timezone || "Europe/Amsterdam");
+    var zone = { timeZone: live.timezone || "Europe/Amsterdam" };
+    var household = liveHousehold(live.household, now, nowMin, options.today || local.date, zone.timeZone);
+    // Modelled solar production (null without a configured installation: the
+    // screens then show nothing). Real or stale, it never comes from simulated data.
+    var production = H.solar.view(live.solarProduction, now.getTime(), zone);
+    weather.production = production;
+    household.production = production;
     var frost = weather.advice.filter(function (a) { return a.kind === "frost"; })[0];
     var rain = weather.advice.filter(function (a) { return a.kind === "umbrella" || a.kind === "raincoat"; })[0];
     var c = weather.current;

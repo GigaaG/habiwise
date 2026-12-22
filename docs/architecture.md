@@ -83,6 +83,16 @@ and intervals backed by an offline ephemeris. These values have their own
 contract independent of observations and `CapabilityPort`.
 [Solar geometry guide](solar-geometry.md)
 
+### Solar production forecast
+
+`solar_installation` parses a local, provider-neutral PV description with value
+provenance; `solar_model` holds pure formulas; `solar_forecast` combines them
+with `SolarGeometry` and stored weather into a presentation-neutral
+`SolarForecast`. The engine performs no I/O and receives the weather and clock;
+only the command line reads the Morning Studio snapshot. Installation inputs
+and forecast outputs have no vendor, country or imagery-provider dependency.
+[Solar forecast guide](solar-forecast.md)
+
 ### Waste collection dates
 
 `WasteCollection` represents a local date, waste type, source and optional
@@ -94,7 +104,8 @@ measurement observations and capability discovery. [HVC guide](integrations/hvc.
 ### Weather forecasts
 
 The Open-Meteo adapter returns a `WeatherForecast` with model-derived current
-conditions and hourly predictions. The forecast contract lives alongside the
+conditions and hourly predictions (including hourly irradiance, which the solar
+forecast consumes). The forecast contract lives alongside the
 other domain values and carries UTC validity, retrieval time, model provenance,
 requested and grid coordinates, units and aggregation semantics. The CLI
 loads the Home Profile, uses its effective coordinates for one explicit fetch

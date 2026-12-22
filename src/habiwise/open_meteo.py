@@ -27,6 +27,9 @@ _ENDPOINT = "https://api.open-meteo.com/v1/forecast"
 _TIMEOUT = 5
 _MAX_BYTES = 256 * 1024
 _HOURS = 48
+_PAST_HOURS = 26
+"""Earlier hours in the same request: a local day is at most 25 hours long, so
+the elapsed part of today is always covered (no extra request)."""
 _HOUR = timedelta(hours=1)
 _CURRENT_INTERVAL = 900
 _MAX_CURRENT_AGE = timedelta(minutes=30)
@@ -84,6 +87,7 @@ def fetch_forecast(coordinates: Coordinates) -> WeatherForecast:
             "longitude": coordinates.longitude,
             "models": MODEL,
             "forecast_hours": _HOURS + 1,
+            "past_hours": _PAST_HOURS,
             "timezone": "GMT",
             "timeformat": "unixtime",
             "wind_speed_unit": "kmh",
@@ -121,7 +125,7 @@ def fetch_forecast(coordinates: Coordinates) -> WeatherForecast:
             raise ValueError
         grid = Coordinates.parse(document["latitude"], document["longitude"])
         current = _current(document)
-        hourly = _hourly(document, current.valid_at)
+        earlier, hourly = _hourly(document, current.valid_at)
     except (KeyError, ValueError, TypeError, RecursionError, OverflowError, OSError):
         raise WeatherProviderError(
             "Open-Meteo returned an invalid or incomplete forecast."
@@ -138,7 +142,14 @@ def fetch_forecast(coordinates: Coordinates) -> WeatherForecast:
         raise WeatherProviderError("Open-Meteo's current conditions are too old.")
 
     return WeatherForecast(
-        PROVIDER, MODEL, coordinates, grid, retrieved_at, current, hourly
+        PROVIDER,
+        MODEL,
+        coordinates,
+        grid,
+        retrieved_at,
+        current,
+        hourly,
+        earlier=earlier,
     )
 
 
@@ -201,20 +212,20 @@ def _current(document: dict[str, object]) -> CurrentConditions:
 
 def _hourly(
     document: dict[str, object], current_at: datetime
-) -> tuple[HourlyForecast, ...]:
+) -> tuple[tuple[HourlyForecast, ...], tuple[HourlyForecast, ...]]:
     hourly = _object(document["hourly"])
     units = _object(document["hourly_units"])
     times = hourly["time"]
     if (
         units["time"] != "unixtime"
         or not isinstance(times, list)
-        or len(times) != _HOURS + 1
+        or len(times) != _PAST_HOURS + _HOURS + 1
     ):
         raise ValueError
     timestamps = [_timestamp(value, 3600) for value in times]
     first_hour = current_at.replace(minute=0, second=0, microsecond=0)
     if any(
-        timestamp != first_hour + index * _HOUR
+        timestamp != first_hour + (index - _PAST_HOURS) * _HOUR
         for index, timestamp in enumerate(timestamps)
     ):
         raise ValueError
@@ -233,8 +244,10 @@ def _hourly(
         for row, value in zip(rows, values, strict=True):
             row[variable] = value
 
-    # forecast_hours includes the current hour, which precedes the future window.
-    return tuple(
+    # The current hour and the earlier hours precede the future window.
+    samples = tuple(
         HourlyForecast(timestamp, _HOUR, MappingProxyType(row))
-        for timestamp, row in zip(timestamps[1:], rows[1:], strict=True)
+        for timestamp, row in zip(timestamps, rows, strict=True)
     )
+    split = _PAST_HOURS + 1
+    return samples[:split], samples[split:]

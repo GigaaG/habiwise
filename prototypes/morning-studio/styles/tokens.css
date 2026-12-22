@@ -52,6 +52,9 @@
   --color-indigo: #5e5cE6;
   --color-purple: #bf5af2;
   --color-frost: #a8e6ff;
+  /* Modelled solar production: a quiet amber, never a status colour. */
+  --solar: #ffb340;
+  --solar-soft: rgba(255, 179, 64, 0.34);
 
   /* Advice severity. */
   --tone-info: var(--color-cyan);

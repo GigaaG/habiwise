@@ -48,7 +48,7 @@
   function statementHtml(nc, nowMs) {
     var st = nc.provenance.status;
     if (st === "unavailable") {
-      return '<div class="rain-statement"><div class="rs-title muted">Geen neerslagverwachting</div><div class="rs-detail">' +
+      return '<div class="rain-statement"><div class="rs-title muted">Neerslagverwachting niet beschikbaar</div><div class="rs-detail">' +
         reasonHtml(nl.radarReason[nc.provenance.reason] || nl.unavailableReason[nc.provenance.reason] || "Niet beschikbaar.") + "</div></div>";
     }
     if (st === "simulated") {

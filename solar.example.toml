@@ -1,0 +1,51 @@
+# Copy to solar.local.toml (Git ignores *.local.toml). Fictional installation.
+# See docs/solar-forecast.md. Angles: azimuth clockwise from true north
+# (north 0, east 90, south 180, west 270); tilt from horizontal (0 flat, 90 vertical).
+#
+# Every value is user-confirmed unless it is written as a table with
+# source = "confirmed" | "derived" | "estimated" and an optional basis. A
+# visual wizard can write "derived" values; correct one by editing its value
+# and setting source = "confirmed". Capacity, azimuth and tilt are required:
+# Habiwise never invents them.
+revision = 1                       # optional; raise it when you change the file
+
+[site]                             # optional
+albedo = 0.2                       # ground reflectance, 0 to 1 (assumed 0.2 when omitted)
+elevation_m = 8                    # metres above sea level (assumed 0 when omitted)
+
+[[inverters]]
+id = "inverter-1"
+ac_rating_w = 3680                 # maximum AC output; clipping applies above it
+efficiency = 0.96                  # optional nominal efficiency (assumed 0.96)
+
+[[arrays]]
+id = "roof-east"
+name = "East roof"
+inverter = "inverter-1"            # arrays on one inverter share its AC limit
+capacity_wp = 3000                 # installed DC capacity (sum of module ratings)
+azimuth_deg = 90
+tilt_deg = { value = 35, source = "estimated", basis = "typical pitched roof, not measured" }
+mounting = "close_mount"           # open_rack | close_mount | insulated_back (assumed close_mount)
+system_loss_fraction = 0.14        # optional; PVWatts default 14 % (soiling, wiring, mismatch, ...)
+temperature_coefficient_per_k = -0.0035   # optional; power change per kelvin (assumed -0.35 %/K)
+
+[[arrays]]
+id = "roof-west"
+name = "West roof"
+inverter = "inverter-1"
+capacity_wp = 2400
+azimuth_deg = 270
+tilt_deg = { value = 35, source = "estimated", basis = "typical pitched roof, not measured" }
+
+[[inverters]]
+id = "inverter-2"
+ac_rating_w = 800
+
+[[arrays]]
+id = "balcony"
+name = "Balcony rail"
+inverter = "inverter-2"            # an array with its own inverter clips independently
+capacity_wp = 880
+azimuth_deg = { value = 200, source = "derived", basis = "aerial image, unreviewed" }
+tilt_deg = 90
+mounting = "open_rack"

@@ -32,7 +32,9 @@ failures. An HTTP 400 can indicate that the location is outside model coverage.
 The [Morning Studio snapshot](../morning-studio.md#local-data-snapshot) reuses
 the same adapter through `python -m habiwise.morning_studio household.local.toml --refresh`.
 It stores the forecast locally for offline reuse and makes no request within
-15 minutes of its previous attempt.
+15 minutes of its previous attempt. The stored hourly records include the
+three irradiance means, which the [solar production forecast](../solar-forecast.md)
+reads without further requests.
 
 ## Variables and units
 
@@ -68,6 +70,12 @@ sunrise, sunset and daylight duration through its offline solar integration.
 · [Solar geometry](../solar-geometry.md)
 
 ## Window and provenance
+
+Since Task 031B the request also sends `past_hours=26`, so the response holds 75
+hourly rows (26 before, the current hour and 48 after). The 27 rows up to and
+including the current hour are returned as `WeatherForecast.earlier`: model
+estimates for the elapsed hours of the local day (used by the solar forecast),
+never measurements, and not part of the 48-hour window below.
 
 The API's `forecast_hours` parameter counts from the beginning of the provider's
 current UTC hour. Habiwise requests 49 timestamps and drops that first point

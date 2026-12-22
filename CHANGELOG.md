@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+- Show modelled solar production in Morning Studio (Task 031B, #92). `morning_studio
+  --solar solar.local.toml` adds a separate `solarProduction` snapshot block built by
+  Python (hourly gross output in W and Wh with ten-minute slices, a clear-sky reference,
+  per-day totals, provenance and sources); the page only adds up and words it, with no
+  physics and no request. Weer shows the expected output under each hour of the weather
+  strip and Dutch statements (best moment, energy still to come, full day only when
+  complete); Thuis adds an hourly production chart under the price chart on exactly the
+  same time axis, now marker and midnight divider. Nothing is shown without an
+  installation; unknown hours stay empty. The single Open-Meteo request now also asks for
+  the elapsed hours of the day (`past_hours=26`, same call weight), stored as `earlier`
+  model estimates, never measurements, so today's full-day total can be complete. The
+  stored snapshot gains `weather.earlier` (additive). Sources sheet lists the
+  computation. The Thuis layout adapts to the content (advice, prices and solar render
+  independently, compact unavailable lines), and an unavailable radar now reads
+  "Neerslagverwachting niet beschikbaar" instead of implying dry weather.
+  Fixed: solar freshness is judged after the weather request (a fresh forecast no
+  longer reads as stale when the clock advances during the fetch, regression-tested);
+  the solar chart heading shows the modelled energy of the visible 24 hours with the
+  power scale stated separately; household advice descriptions get two lines.
+
+- Add the solar forecast engine (Task 031A, #91): a provider-neutral, local
+  `solar.local.toml` installation (arrays with capacity, azimuth clockwise from true
+  north, tilt, mounting, losses; independent or shared inverters; per-value provenance
+  confirmed, derived, estimated or assumed), a small published-model chain (Hay-Davies,
+  ASHRAE, Sandia cell temperature, PVWatts DC and inverter with clipping, Ineichen-Perez
+  clear sky) implemented without a new dependency and checked against pvlib 0.16.1, and
+  `python -m habiwise.solar_forecast` reporting gross production for today and tomorrow
+  from the stored weather, with per-array and per-hour detail, honest unknown, night and
+  partial-day states and a clear-sky reference. The Morning Studio snapshot's hourly
+  records gain `globalHorizontalIrradianceWm2`, `directNormalIrradianceWm2` and
+  `diffuseHorizontalIrradianceWm2` (additive; refresh once to store them). No new
+  requests. See the [guide](docs/solar-forecast.md).
+
 - Add one shared geographic basemap to Morning Studio (Task 030): a provider-neutral
   `basemap` model and a PDOK BRT Achtergrondkaart adapter (vector tiles in the Dutch RD
   grid, no key, CC BY 4.0, attribution shown) replace the Natural Earth background in

@@ -98,7 +98,7 @@ it makes no request. Open `?scene=weather` and check the statement, the chart an
 animated map against a weather source of your choice.
 
 In step 4, check that the temperature, condition, wind and hourly strip match
-the forecast, that the weather shows the compact credit *Weerdata: Open-Meteo.com* (fresh data carries no other status label), that the price
+the forecast, that the weather carries no provider label when fresh (the Open-Meteo credit is in *Bronnen & licenties*), that the price
 chart shows the next 24 hours from the current quarter hour (including tomorrow's
 prices once published), and that
 intervals without published prices stay empty. Press
@@ -149,6 +149,7 @@ their wording does (*verwacht*, *mogelijk*).
 | Weer | Current conditions, feels-like temperature, two advice cards, a 12-hour strip, a rolling two-hour precipitation chart with a practical statement, the day's developments with sunrise and sunset, and the regional KNMI radar map with calm animation (observed and forecast frames labelled; one still frame with reduced motion). Without radar data the demonstration shows a labelled simulated forecast and the radar says why it is unavailable. | Always |
 | Onderweg | The route drawn at true shape and scale (north up) on the shared PDOK basemap with road shields, place names and an attribution line with dotted alternatives. The left column is kept short: journey time, arrival time and the difference with typical, then your route and up to two alternatives as compact rows with road shields, minutes and the difference. Later departures are compared **by arrival time** in the departure advice's explanation sheet. Reported events and road surface conditions appear only when relevant; older than 15 minutes the column is dimmed and reads *Verouderd · berekend om HH:MM*, never as current advice. In **Vandaag** it comes from your [commute](commute.md#morning-studio); the demonstration scenarios use fictional routes and say so. | Office days only (demonstrations); when a commute is configured (Vandaag) |
 | Thuis | Waste, washing machine and dishwasher as equal action cards in time order, a rolling 24-hour tariff chart (plain bars; the appliance windows live on the cards, which may overlap). The window starts at the current quarter hour and moves with the studio clock without any provider request; it includes tomorrow's published prices, a dashed divider labelled *morgen* marks midnight, and the *nu* marker is always at the left edge. Bars are placed by absolute time, so midnight and daylight-saving changes need no special case. Minimum and maximum cover the visible published intervals; unknown intervals stay empty with a short note (*Vanaf HH:MM nog niet bekend*). Only complete published days are used, and a snapshot stays usable after midnight until its `validUntil`. | Always |
+| Weer / Thuis (solar) | With `--solar solar.local.toml`, see [Solar production](#solar-production). | When an installation is configured |
 | Nieuws | One rotating lead story followed by the next stories. On each turn the list moves up while the lead slides out to the left, and the top story becomes the new lead. In **Vandaag** with [news feeds](integrations/news-rss.md) configured the stories are real: a photo-led lead when a source allows photographs (the photograph with a dark translucent panel holding headline, publisher and age) or a typography-led lead otherwise (scope, headline, optional introduction, publisher logo or name and age), a list of upcoming stories with publisher and age, a status chip and a note when a source is unavailable. Enter on a story opens a sheet with a real link to the publisher's page. Without any configured news file, and in the demonstrations, the stories are fictional with illustrations and a QR concept, clearly labelled. | When stories exist |
 
 Morning audio is a concept sheet behind the music control: three playlists,
@@ -268,18 +269,46 @@ instructions: unavailable states read as short Dutch messages (for example *De r
 is nog niet beschikbaar.*); how to refresh is in the guides. One unavailable provider
 leaves the other sections unaffected.
 
+### Solar production
+
+`python -m habiwise.morning_studio household.local.toml --solar solar.local.toml`
+adds the `solarProduction` block (no extra request; it uses the stored weather, and
+never simulated weather). It holds `provenance` (real, stale or unavailable with a
+reason, or `not-configured`), `source`, `capacityWp`, `acRatingW`, `hourly[]` (start, end,
+`state` estimated, night or unknown, `powerW`, `energyWh`, six `slicesWh`, clear-sky
+values) and `days[]` (complete flag, full-day, covered and clear-sky Wh). Python does
+all physics; `js/solar.js` only sums slices from the current clock, words the result in
+Dutch and hides itself without an installation.
+
+- **Weer:** each of the eight hours of the weather strip shows its expected output
+  (W or kW with a bar scaled to the largest visible value, never enlarged; confirmed zero reads *0 W*, a missing forecast is dashed). The strip has only the rows with content: time, icon and temperature always; precipitation only when some visible hour has any; solar only when some visible hour has positive production; the day strip shows sunrise and sunset
+  on one line and the solar statement on a second:
+  *Meeste zonneopbrengst rond 14:00 · Vandaag nog ongeveer 2,4 kWh verwacht* (the full-day
+  estimate is in the snapshot, not on this screen). Also *Nauwelijks
+  zonneopbrengst verwacht*, *Vandaag geen opwekking meer verwacht* (with tomorrow), and a
+  passed peak is never shown. The precipitation card keeps its full height.
+- **Thuis:** the layout follows the content: advice cards only when there is advice, and the price chart and the solar chart are independent. Both available: two vertically aligned charts. Only solar: its chart takes the space (stale data stays visible and labelled *Verouderd*). An unavailable source is one compact line, and with neither the scene shows one calm line. No fictional values fill a gap. The solar chart is an hourly chart below the price chart. Its heading gives the
+  modelled energy inside exactly the visible 24-hour window (*ongeveer 12,4 kWh*; with
+  hours that have no forecast only *bekende uren ongeveer …*, never a guaranteed
+  minimum), and the power scale is stated separately (*schaal 0 tot 5 kW*). This rolling
+  total is not the calendar-day total (that stays in `days[]`). Same window, ticks, *nu* marker and midnight divider as the price chart; hourly bars are
+  not turned into quarter hours; hours without
+  a forecast are hatched and empty. The clear-sky reference is in the snapshot and the
+  command-line report but is deliberately not drawn: on grey days it dwarfed the expected
+  output. Solar is gross production, not surplus or savings.
+- Stale data is dimmed and labelled; no weather gives a short reason.
+
 ### Sources and licences
 
 The settings sheet (sliders button, or `S`) has **Bronnen & licenties**: one central
 list of every source with its licence, a link and what Habiwise changed (Open-Meteo CC
 BY 4.0, KNMI CC BY 4.0, Kadaster BRT via PDOK CC BY 4.0, HERE Platform Terms, NDW CC0,
 Zonneplan, NOS/NH Nieuws RSS). Non-commercial use is not treated as an exemption from
-attribution. Compact attributions stay on the screens that need them: *Weerdata:
-Open-Meteo.com* (linked) beside the weather, *Bron: KNMI · Kaartgegevens: Kadaster
+attribution. Compact attributions stay on the screens that need them: Open-Meteo is credited only in this sheet (the weather screen carries no label), *Bron: KNMI · Kaartgegevens: Kadaster
 (BRT), via PDOK* under the radar, *Route: © HERE · Kaartgegevens: Kadaster (BRT), via
 PDOK* on the route map, and the publisher on every news item. The Zonneplan terms
 check is still open (issue #77), so its attribution wording is unverified. The list
-lives in `js/studio.js` (`SOURCES`).
+lives in `js/studio.js` (`SOURCES`); it includes the calculated solar production.
 
 The briefing contract (`habiwise.morning-briefing`, version `0.1.0`) is
 **unstable** and evolves directly while this is a prototype. Its shape:
@@ -375,7 +404,10 @@ weather   provenance (real|stale|unavailable|simulated), reason (when unavailabl
                    windBeaufort, windDirectionDegrees, windGustKmh,
                    cloudCoverPercent, weatherCode}
           outlook {hours, until, minTemperatureC, maxTemperatureC, precipitationMm}
-          hourly[] future hours only, same fields as current without windBeaufort
+          hourly[] future hours only, same fields as current without windBeaufort,
+                   plus globalHorizontalIrradianceWm2, directNormalIrradianceWm2 and
+                   diffuseHorizontalIrradianceWm2 (W/m², preceding-hour means; the
+                   studio ignores them, the solar forecast reads them)
           advice[] id, kind, tone, certainty, params, reason {kind, params}
           lastRefresh {attemptedAt, result (stored|provider-error)}
 ```

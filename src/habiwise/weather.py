@@ -99,3 +99,7 @@ class WeatherForecast:
     hourly: tuple[HourlyForecast, ...]
     model_initialized_at: datetime | None = None
     model_published_at: datetime | None = None
+    earlier: tuple[HourlyForecast, ...] = ()
+    """Model estimates for the hours up to and including the current hour,
+    returned by the same request. They are earlier model values, never
+    measurements."""
