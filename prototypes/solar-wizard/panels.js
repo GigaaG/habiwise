@@ -13,10 +13,11 @@
   }, false);
 
   /* `polygon` is [[east, north]] in metres; azimuth is the downslope direction.
+     `scale` draws smaller panels, for a count that would not fit otherwise.
      Returns the largest set of rectangles (four [east, north] corners each)
      found, ordered from the middle of the face outwards, so that any first few
      of them form one group. */
-  function layout(polygon, azimuth, tilt) {
+  function layout(polygon, azimuth, tilt, scale = 1) {
     const a = azimuth * Math.PI / 180;
     const across = [Math.cos(a), -Math.sin(a)];
     const down = [Math.sin(a), Math.cos(a)];
@@ -28,7 +29,7 @@
     const squeeze = Math.max(Math.cos(tilt * Math.PI / 180), 0.15);
     const flat = tilt < 12;
     let best = [];
-    for (const [w, l] of [[WIDTH, LENGTH], [LENGTH, WIDTH]]) {
+    for (const [w, l] of [[WIDTH, LENGTH], [LENGTH, WIDTH]].map((size) => size.map((side) => side * scale))) {
       const height = l * squeeze;
       const stepV = height + (flat ? l * 0.45 : GAP);
       for (let du = 0; du < 4; du += 1) {

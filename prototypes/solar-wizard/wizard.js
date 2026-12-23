@@ -205,14 +205,14 @@
   const arrayOfFace = (face) => state.arrays.find((a) => a.face === face.id);
   const faceOfArray = (array) => (state.faces || []).find((f) => f.id === array.face);
   const layouts = new Map();
-  function panelsOn(array) {
+  function panelsOn(array, scale = 1) {
     const face = faceOfArray(array);
     if (!face || !array.azimuth || !array.tilt) return null;
-    const key = `${face.id}|${array.azimuth.value}|${array.tilt.value}`;
+    const key = `${face.id}|${array.azimuth.value}|${array.tilt.value}|${scale}`;
     if (!layouts.has(key)) {
       const k = Math.cos(face.outline[0][0] * Math.PI / 180);
       const [x0, y0] = merc(...face.outline[0]);
-      layouts.set(key, window.PANELS.layout(ground(face.outline), array.azimuth.value, array.tilt.value)
+      layouts.set(key, window.PANELS.layout(ground(face.outline), array.azimuth.value, array.tilt.value, scale)
         .map((panel) => panel.map(([e, n]) => unmerc(x0 + e / k, y0 + n / k))));
     }
     return layouts.get(key);
@@ -223,6 +223,18 @@
   const MIN_SPAN = 15;
   const MAX_SPAN = 200;
   const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /* As many as were entered, smaller when the face seems too small for them:
+     the picture never shows another number than the words do. */
+  function drawnOn(array) {
+    const count = Math.floor(number(array.panels) || 0);
+    for (const scale of [1, 0.85, 0.7, 0.55, 0.4, 0.3, 0.2]) {
+      const panels = panelsOn(array, scale);
+      if (!panels) return [];
+      if (panels.length >= count) return panels.slice(0, count);
+    }
+    return [];
+  }
+
   let photoKey = "";
   async function loadPhoto(view = state.view) {
     const spans = state.context.spans;
@@ -261,6 +273,14 @@
       if (key !== photoKey) return;
       photoKey = "";
       state.photoFailed = true;
+      // Go back to what the last photo does cover, rather than showing a gap.
+      const last = $("photo").geo;
+      if (last) {
+        halt();
+        const [lat, lon] = unmerc(last.x, last.y);
+        Object.assign(state.view, { lat, lon, span: last.size * Math.cos(lat * Math.PI / 180) / 1.1 });
+        applyCamera();
+      }
       mapState();
       if (state.screen === "home") render();
     }
@@ -268,7 +288,7 @@
   /* What the map is waiting for, or why it is empty. */
   function mapState() {
     const failed = state.photoFailed;
-    $("mapstate").hidden = !failed && Boolean($("photo").geo);
+    $("mapstate").hidden = Boolean($("photo").geo) && (!failed || Boolean(state.lost));
     $("frame").classList.toggle("waiting", !failed && !$("photo").geo);
     $("mapstate").classList.toggle("failed", failed);
     $("mapstate-text").textContent = failed ? T.noPhoto : T.loadingMap;
@@ -395,12 +415,10 @@
       : ["review", "saved"].includes(state.screen) ? state.arrays.map(faceOfArray).filter(Boolean) : [];
     if (!faces.length || framed === state.screen) return;
     framed = state.screen;
-    // The credit lies over the foot of the map; keep the roofs above it.
     const { box } = frame();
-    const room = { width: box.width, height: box.height - 0.8 * $("credit").offsetHeight };
     // A small map has no room to spare around the house.
     const air = (state.screen === "home" ? 1.9 : 1.5) * (box.height < 260 ? 0.75 : 1);
-    const target = viewOf(faces.flatMap((f) => f.outline), air, room);
+    const target = viewOf(faces.flatMap((f) => f.outline), air);
     if (state.screen === "faces") state.roofSpan = target.span;
     moveTo(target);
   }
@@ -426,9 +444,7 @@
     }
     let laid = 0;
     for (const array of state.arrays) {
-      const fits = panelsOn(array);
-      if (!fits) continue;
-      for (const panel of fits.slice(0, number(array.panels) || 0)) {
+      for (const panel of drawnOn(array)) {
         const node = arriving(s("polygon", { class: "panel-shape", points: points(panel) }), array.face);
         // Saved: the panels are laid on the roof, one after the other.
         if (state.screen === "saved" && state.laid && !still()) {
@@ -687,6 +703,9 @@
   async function review() {
     const run = ++previewRun;
     state.preview = null;
+    state.lost = "";
+    state.message = "";
+    if (state.photoFailed) loadPhoto();
     if (state.screen !== "review") go("review", null);
     else render();
     try {
@@ -755,7 +774,7 @@
     const update = () => {
       needle.setAttribute("transform", `rotate(${array.azimuth?.value ?? 180})`);
       needle.setAttribute("opacity", array.azimuth ? 1 : 0.35);
-      readout.textContent = array.azimuth ? T.names[sector(array.azimuth.value)] : "–";
+      readout.textContent = array.azimuth ? T.names[sector(array.azimuth.value)] : "\u00a0";
       dial.setAttribute("aria-valuetext", readout.textContent);
       drawMap();
     };
@@ -876,7 +895,7 @@
       const none = !loading && !ownFaces().length;
       const ready = state.arrays.length && state.arrays.every(complete);
       const chosen = state.arrays.length
-        ? [h("p", { className: "caption" }, T.count), h("div", { className: "list" }, ...state.arrays.map(roofRow))] : [];
+        ? [h("div", { className: "list" }, ...state.arrays.map(roofRow))] : [];
       const down = state.roofsFailed && !state.arrays.length;
       const retry = () => { loadArea(); render(); };
       const title = down ? T.roofsDown : none && !state.arrays.length ? (imagery() ? T.noFaces : T.faces) : T.faces;
@@ -942,11 +961,12 @@
       const given = state.arrays.every((a) => wpOf(a));
       const power = wp.length ? fill(T.watt, { v: wp.map((v) => fixed(v)).join(" / ") }) : null;
       return {
-        content: [...heading(T.day, imagery() && state.arrays.some(faceOfArray) ? T.drawn : null),
+        content: [...heading(T.day, !imagery() || !state.arrays.some(faceOfArray) ? null
+          : state.arrays.every(faceOfArray) ? T.drawn : T.drawnPartly),
           preview === false ? h("p", { className: "secondary" }, T.noChart) : days,
           // The same room while waiting, so nothing below jumps.
-          preview === false ? null : h("div", { className: "result" }, ...(preview === null ? [busy(T.computing)]
-            : preview === "failed" ? state.lost ? [] : [h("p", { className: "secondary" }, T.noPreview),
+          preview === false || state.lost && preview === "failed" ? null : h("div", { className: "result" }, ...(preview === null ? [busy(T.computing)]
+            : preview === "failed" ? [h("p", { className: "secondary" }, T.noPreview),
               h("button", { type: "button", className: "link", on: { click: () => review() } }, T.retry)]
               : [h("p", { className: "yield", role: "status" }, h("strong", {}, fill(T.kwh, { v: fixed(preview.total_kwh, 1) })), ` ${T.onDay[state.day]}`), chart(preview)])),
           h("h2", {}, T.details),
@@ -958,8 +978,7 @@
                 unknown ? h("small", {}, T.noLimit) : null),
               unknown ? T.shadeunknown : fill(T.watt, { v: fixed(ratingOf(inverter).value) }), () => go("inverter", null));
             }),
-            row(T.add, null, () => { go("faces", null); if (imagery() && !state.faces) loadArea(); })),
-          h("p", { className: "secondary note" }, T.later)],
+            row(T.add, null, () => { go("faces", null); if (imagery() && !state.faces) loadArea(); }))],
         primary: state.lost ? [T.retry, state.lost === "save" ? save : review]
           : [state.saving ? T.saving : state.retrySave ? T.retrySave : T.save,
             preview === null || state.saving || !state.arrays.every(complete) ? null : save],
@@ -1073,8 +1092,10 @@
     remember();
     const view = state.context || state.screen === "error" ? screens[state.screen]()
       : { content: [busy(T.opening)] };
+    // The ending only shows the photo when it can show every roof.
     const showMap = Boolean(state.context) && imagery() && MAPPED.includes(state.screen)
-      && (!["review", "saved"].includes(state.screen) || state.arrays.some(faceOfArray));
+      && (state.screen !== "review" || state.arrays.some(faceOfArray))
+      && (state.screen !== "saved" || state.arrays.every(faceOfArray));
     $("map").hidden = !showMap;
     $("layout").classList.toggle("with-map", showMap);
     $("layout").dataset.screen = state.screen;
@@ -1112,6 +1133,7 @@
     $("credit").replaceChildren(`${credit.imagery} · ${credit.parcel} · `,
       h("a", { href: credit.roofs_url, target: "_blank", rel: "noreferrer" }, credit.roofs));
     frameRoofs();
+    mapState();
     if (!flight && !state.photoFailed) loadPhoto();
     applyCamera();
   }

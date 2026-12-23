@@ -33,7 +33,9 @@ it moves there directly.
    give the number of panels on it; tapping it again removes it, and once more
    brings it back with what you typed.
    Direction and slope come from the face you tap. The panels drawn on it show
-   *which* roof you chose; their exact place is an illustration.
+   *which* roof you chose; their exact place is an illustration. There are as
+   many as you entered, drawn smaller when the face seems too small for them.
+   Roofs you add by hand are not on the photo.
    The aerial photo is not a true orthophoto: tall roofs lean a little (about 2 m
    on the public building checked), while the outlines sit at ground position. A
    tap within 2.5 m beside a roof therefore still selects it.
