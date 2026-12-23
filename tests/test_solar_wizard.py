@@ -240,7 +240,9 @@ def test_the_context_names_the_resolved_address(tmp_path: Path) -> None:
     )
     profile = HomeProfile("NL", ZoneInfo("Europe/Amsterdam"), resolution=resolved)
     with_address = solar_wizard.WizardApp(profile, tmp_path / "s.local.toml", TOKEN)
-    assert call(with_address, "/api/context")[1]["address"] == resolved.canonical_address
+    assert (
+        call(with_address, "/api/context")[1]["address"] == resolved.canonical_address
+    )
 
     manual = solar_wizard.WizardApp(PROFILE, tmp_path / "s.local.toml", TOKEN)
     assert call(manual, "/api/context")[1]["address"] is None
