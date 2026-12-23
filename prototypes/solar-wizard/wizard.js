@@ -11,6 +11,7 @@
   const token = location.hash.slice(1);
   const ROOF = "3DBAG roof surface";
   const PANEL_WP = 400;
+  const UNKNOWN_RATING = "unknown; set to total panel capacity";
   const state = {
     context: null, screen: "home", trail: [], view: null,
     arrays: [], inverters: [], base: null, current: null,
@@ -120,7 +121,7 @@
   function ratingOf(inverter) {
     const value = number(inverter.ac);
     if (!(value > 0))
-      return { value: wpOn(inverter.id), source: "estimated", basis: "unknown; set to total panel capacity" };
+      return { value: wpOn(inverter.id), source: "estimated", basis: UNKNOWN_RATING };
     return inverter.rating?.value === value ? inverter.rating : { value, source: "confirmed" };
   }
   function draft() {
@@ -382,10 +383,10 @@
     spots.clear();
     // Reopened from the file: find the faces its values were taken from.
     for (const array of state.arrays) {
-      if (array.face || array.azimuth?.basis !== ROOF || array.tilt?.basis !== ROOF) continue;
+      if (array.face || array.azimuth?.basis !== ROOF) continue;
       array.face = state.faces.find((f) => f.azimuth_deg !== null && !arrayOfFace(f)
         && Math.round(f.azimuth_deg * 10) / 10 % 360 === array.azimuth.value
-        && Math.round(f.tilt_deg) === array.tilt.value)?.id || null;
+        && (array.tilt.basis !== ROOF || Math.round(f.tilt_deg) === array.tilt.value))?.id || null;
     }
     // On the first step a dragged map stays where it was put.
     if (state.screen !== "home") framed = "";
@@ -1039,7 +1040,8 @@
           list(row(T.direction, T.names[sector(array.azimuth.value)], () => go("direction")),
             row(T.tilt, `${fixed(array.tilt.value)}°`, () => go("tilt")),
             row(T.mounting, typeName[array.type], cycle("type", ["pitched", "integrated", "flat", "vertical"])),
-            row(T.shade, T[`shade${array.shade}`], cycle("shade", ["unknown", "none", "some"])),
+            row(h("span", {}, T.shade, h("small", { className: "hint" }, T.shadeNotYet)),
+              T[`shade${array.shade}`], cycle("shade", ["unknown", "none", "some"])),
             textRow(T.name, nameOf(array), (v) => { array.name = v; array.named = true; }, { type: "text", maxLength: 120 })),
           h("button", { type: "button", className: "link danger", on: { click: (event) => {
             if (event.target.textContent !== T.removeSure) return (event.target.textContent = T.removeSure);
@@ -1153,8 +1155,8 @@
       return;
     }
     state.inverters = saved.inverters.map((i) => ({ id: i.id, rating: i.ac_rating_w,
-      // An estimate stays open, so it follows the panels when they change.
-      ac: i.ac_rating_w.source === "estimated" ? "" : String(i.ac_rating_w.value) }));
+      // The wizard's own estimate stays open, so it follows the panels.
+      ac: i.ac_rating_w.basis === UNKNOWN_RATING ? "" : String(i.ac_rating_w.value) }));
     state.arrays = saved.arrays.map((a) => {
       const type = a.mounting === "insulated_back" ? "integrated"
         : a.mounting === "close_mount" ? "pitched" : a.tilt_deg.value >= 80 ? "vertical" : "flat";
@@ -1162,8 +1164,13 @@
       const assumed = a.capacity_wp.source === "estimated" && each && Number(each[2]) === PANEL_WP;
       return { id: a.id, name: a.name, named: true, inverter: a.inverter, type, azimuth: a.azimuth_deg, tilt: a.tilt_deg,
         panels: each ? each[1] : "", counted: a.capacity_wp.source === "confirmed", wp: each && !assumed ? each[2] : "",
-        total: each ? "" : String(a.capacity_wp.value), capacity: a.capacity_wp, shade: "unknown", face: null };
+        total: each ? "" : String(a.capacity_wp.value), capacity: a.capacity_wp, shade: a.shade, face: null };
     });
+    // A name the wizard made up keeps following the roof.
+    for (const array of state.arrays) {
+      const made = describe(array);
+      array.named = !(array.name === made || array.name.startsWith(`${made} (`) && /^\(\d+\)$/.test(array.name.slice(made.length + 1)));
+    }
   }
 
   /* What was entered survives a reload of this tab, and nothing else: it is

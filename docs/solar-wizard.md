@@ -46,7 +46,10 @@ it moves there directly.
 When your roof is missing, or without Dutch data, turn a compass arrow and pick
 how the panels are mounted. Under *Details* you can change the panel power,
 inverters, and per roof the direction, slope, mounting, shade and name. Reopening
-the wizard starts at the solar day.
+the wizard starts at the solar day with what was saved. Roofs chosen on the map
+are found again by their direction; flat roofs, roofs added by hand and roofs
+of another building than the one at your address stay in the list but are not
+drawn on the photo.
 
 ## When something goes wrong
 
@@ -83,8 +86,8 @@ data) or **estimated**, which the wizard marks as *schatting*:
 The number of panels is always yours to give.
 
 These are round working assumptions, not measurements and not claimed optimal.
-Panel power is never derived from imagery. A reported shade is written as a
-comment and is not calculated.
+Panel power is never derived from imagery. A reported shade is saved as `shade`
+and is not yet counted in the calculation.
 
 Settings the wizard does not show (albedo, elevation, losses, temperature
 coefficient, inverter efficiency) are kept; comments you added by hand are not.

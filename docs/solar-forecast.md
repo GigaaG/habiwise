@@ -51,7 +51,9 @@ inverter brand is assumed. Arrays that share an inverter share its AC limit.
 
 Each array: `id`, optional `name`, `inverter`, `capacity_wp`, `azimuth_deg`,
 `tilt_deg`, optional `mounting` (`open_rack`, `close_mount`, `insulated_back`),
-`system_loss_fraction` and `temperature_coefficient_per_k`. Optional `[site]`:
+`system_loss_fraction`, `temperature_coefficient_per_k` and `shade` (`none` or
+`some`: what the household says; recorded, **not yet counted** in the
+forecast). Optional `[site]`:
 `albedo` and `elevation_m`. Optional `revision` is yours to raise when you
 change the file. Unknown fields, ranges, duplicates and unused inverters are
 rejected, and messages never repeat what you typed.

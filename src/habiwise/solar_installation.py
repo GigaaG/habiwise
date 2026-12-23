@@ -56,6 +56,13 @@ class Mounting(StrEnum):
     """Modules integrated into or insulated from the surface behind them."""
 
 
+class Shade(StrEnum):
+    """What the household says about shade; recorded, not yet in the forecast."""
+
+    NONE = "none"
+    SOME = "some"
+
+
 @dataclass(frozen=True, slots=True)
 class Quantity:
     value: float
@@ -88,6 +95,8 @@ class PvArray:
     mounting_source: Provenance
     system_loss: Quantity
     temperature_coefficient_per_k: Quantity
+    shade: Shade | None = None
+    """None when the household has not said."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,6 +218,7 @@ def _array(entry: dict[str, object], path: str, inverters: set[str]) -> PvArray:
             "mounting",
             "system_loss_fraction",
             "temperature_coefficient_per_k",
+            "shade",
         },
     )
     inverter = entry.get("inverter")
@@ -246,7 +256,19 @@ def _array(entry: dict[str, object], path: str, inverters: set[str]) -> PvArray:
             default=DEFAULT_TEMPERATURE_COEFFICIENT,
             required=False,
         ),
+        _shade(entry, path),
     )
+
+
+def _shade(entry: Mapping[str, object], path: str) -> Shade | None:
+    value = entry.get("shade")
+    if value is None:
+        return None
+    try:
+        return Shade(str(value))
+    except ValueError:
+        options = ", ".join(item.value for item in Shade)
+        raise ConfigurationError(f"{path}.shade must be one of {options}.") from None
 
 
 def _azimuth(entry: dict[str, object], path: str) -> Quantity:

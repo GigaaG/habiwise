@@ -10,7 +10,7 @@ import pytest
 
 from habiwise import solar_setup, solar_wizard
 from habiwise.home import Coordinates, HomeProfile, ResolvedAddress
-from habiwise.solar_installation import Provenance, load_installation
+from habiwise.solar_installation import Provenance, Shade, load_installation
 from habiwise.solar_roof import RoofSurface
 
 TOKEN = "test-token"
@@ -23,7 +23,9 @@ def quantity(value: float, source: str = "confirmed", **extra: str) -> dict[str,
     return {"value": value, "source": source, **extra}
 
 
-def draft(azimuth: float = 90, name: str = "East roof") -> dict[str, Any]:
+def draft(
+    azimuth: float = 90, name: str = "East roof", shade: str = "some"
+) -> dict[str, Any]:
     return {
         "inverters": [{"id": "inverter-1", "ac_rating_w": quantity(3680)}],
         "arrays": [
@@ -35,7 +37,7 @@ def draft(azimuth: float = 90, name: str = "East roof") -> dict[str, Any]:
                 "capacity_wp": quantity(3000, basis="8 x 375 Wp"),
                 "azimuth_deg": quantity(azimuth, "derived"),
                 "tilt_deg": quantity(35, "estimated", basis="not measured"),
-                "shade": "some",
+                "shade": shade,
             }
         ],
     }
@@ -128,7 +130,7 @@ def test_saving_needs_confirmation_and_round_trips(
     assert array.azimuth_deg.source is Provenance.DERIVED
     assert array.tilt_deg.source is Provenance.ESTIMATED
     assert array.capacity_wp.basis == "8 x 375 Wp"
-    assert "not modelled" in app.solar_path.read_text(encoding="utf-8")
+    assert array.shade is Shade.SOME
     context = call(app, "/api/context")[1]
     assert context["draft"]["arrays"][0]["azimuth_deg"] == quantity(90, "derived")
 
@@ -246,3 +248,50 @@ def test_the_context_names_the_resolved_address(tmp_path: Path) -> None:
 
     manual = solar_wizard.WizardApp(PROFILE, tmp_path / "s.local.toml", TOKEN)
     assert call(manual, "/api/context")[1]["address"] is None
+
+
+@pytest.mark.parametrize("shade", ["unknown", "none", "some"])
+def test_reopening_keeps_the_shade_answer(
+    app: solar_wizard.WizardApp, shade: str
+) -> None:
+    body = {"draft": draft(shade=shade), "base": None, "confirm": True}
+    assert call(app, "/api/save", body)[0] == 200
+    reopened = call(app, "/api/context")[1]["draft"]
+    assert reopened["arrays"][0]["shade"] == shade
+
+
+@pytest.mark.parametrize(
+    "mounting",
+    ["", 'mounting = { value = "close_mount", source = "derived" }\n'],
+)
+def test_resaving_an_untouched_mounting_keeps_its_source(
+    app: solar_wizard.WizardApp, mounting: str
+) -> None:
+    app.solar_path.write_text(
+        '[[inverters]]\nid = "inverter-1"\nac_rating_w = 3000\n'
+        '[[arrays]]\nid = "array-1"\ninverter = "inverter-1"\ncapacity_wp = 3000\n'
+        "azimuth_deg = 90\ntilt_deg = 35\n" + mounting,
+        encoding="utf-8",
+    )
+    before = load_installation(app.solar_path).arrays[0].mounting_source
+    base = call(app, "/api/context")[1]["base"]
+    body = {"draft": draft(), "base": base, "confirm": True}
+    assert call(app, "/api/save", body)[0] == 200
+    assert load_installation(app.solar_path).arrays[0].mounting_source is before
+
+
+def test_reopening_keeps_a_second_inverter_and_its_roof(
+    app: solar_wizard.WizardApp,
+) -> None:
+    value = draft()
+    value["inverters"].append({"id": "inverter-2", "ac_rating_w": quantity(1500)})
+    value["arrays"].append(
+        value["arrays"][0] | {"id": "array-2", "name": "Shed", "inverter": "inverter-2"}
+    )
+    assert call(app, "/api/save", {"draft": value, "confirm": True})[0] == 200
+    reopened = call(app, "/api/context")[1]["draft"]
+    assert [i["id"] for i in reopened["inverters"]] == ["inverter-1", "inverter-2"]
+    assert [(a["name"], a["inverter"]) for a in reopened["arrays"]][1] == (
+        "Shed",
+        "inverter-2",
+    )

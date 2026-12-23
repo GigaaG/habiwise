@@ -17,6 +17,7 @@ from habiwise.local_credentials import write_private_text
 from habiwise.solar_forecast import forecast_solar
 from habiwise.solar_geometry import SolarGeometry
 from habiwise.solar_installation import (
+    Mounting,
     Provenance,
     Quantity,
     SolarInstallation,
@@ -25,7 +26,6 @@ from habiwise.solar_installation import (
 )
 from habiwise.startup import ConfigurationError
 
-_SHADE = ("unknown", "none", "some")
 _ARRAY_KEPT = ("system_loss_fraction", "temperature_coefficient_per_k")
 
 
@@ -48,7 +48,7 @@ def draft_of(installation: SolarInstallation) -> dict[str, object]:
                 "capacity_wp": _value(item.capacity_wp),
                 "azimuth_deg": _value(item.azimuth_deg),
                 "tilt_deg": _value(item.tilt_deg),
-                "shade": "unknown",
+                "shade": item.shade.value if item.shade else "unknown",
             }
             for item in installation.arrays
         ],
@@ -80,14 +80,19 @@ def build_table(
                 "capacity_wp",
                 "azimuth_deg",
                 "tilt_deg",
+                "shade",
             ),
         )
+        if table.get("shade") == "unknown":
+            del table["shade"]
         for key in ("capacity_wp", "azimuth_deg", "tilt_deg"):
             value = table.get(key)
             # Every geometry value must say where it came from.
             if not isinstance(value, dict):
                 raise ConfigurationError(f"{key} needs a value and a source.")
         previous = old_arrays.get(str(entry.get("id")))
+        if previous and table.get("mounting") == previous.mounting.value:
+            _keep_mounting_source(table, previous.mounting, previous.mounting_source)
         if previous:
             for key, quantity in zip(
                 _ARRAY_KEPT,
@@ -115,7 +120,17 @@ def build_table(
     return result
 
 
-def to_toml(table: Mapping[str, object], shade: Mapping[str, str]) -> str:
+def _keep_mounting_source(
+    table: dict[str, object], mounting: Mounting, source: Provenance
+) -> None:
+    """An untouched mounting is not turned into one the household confirmed."""
+    if source is Provenance.ASSUMED:
+        del table["mounting"]
+    elif source is not Provenance.CONFIRMED:
+        table["mounting"] = {"value": mounting.value, "source": source.value}
+
+
+def to_toml(table: Mapping[str, object]) -> str:
     lines = [
         "# Written by the Habiwise solar wizard. See docs/solar-forecast.md.",
         "# Azimuth is clockwise from true north; tilt is from horizontal.",
@@ -127,20 +142,8 @@ def to_toml(table: Mapping[str, object], shade: Mapping[str, str]) -> str:
     for section in ("inverters", "arrays"):
         for entry in _entries(table, section):
             lines += ["", f"[[{section}]]"]
-            if section == "arrays" and shade.get(str(entry["id"])) == "some":
-                lines.append("# The household reports some shade; it is not modelled.")
             lines += [f"{key} = {_toml(value)}" for key, value in entry.items()]
     return "\n".join(lines) + "\n"
-
-
-def shade_of(draft: Mapping[str, object]) -> dict[str, str]:
-    notes = {}
-    for entry in _entries(draft, "arrays"):
-        shade = entry.get("shade", "unknown")
-        if shade not in _SHADE:
-            raise ConfigurationError("shade must be unknown, none or some.")
-        notes[str(entry.get("id"))] = str(shade)
-    return notes
 
 
 def validate(
@@ -163,7 +166,7 @@ def save(path: Path, draft: Mapping[str, object], base: str | None) -> str:
         raise Conflict("The solar file changed since the wizard loaded it.")
     table = build_table(draft, existing)
     installation = parse_installation(table)
-    text = to_toml(table, shade_of(draft))
+    text = to_toml(table)
     if existing:
         write_private_text(
             path.with_name(

@@ -88,6 +88,7 @@ h2 { font-size: 1.176rem; margin: 20px 0 8px; }
 .yield { color: rgba(235, 235, 245, 0.6); margin-bottom: 4px; }
 .yield strong { display: block; color: #fff; font-size: 2rem; }
 .row small { display: block; font-size: 0.7647rem; color: var(--color-orange); }
+.row small.hint { color: rgba(235, 235, 245, 0.6); }
 .roof + .roof { border-top: 1px solid #38383a; }
 .roof .row { padding-right: 8px; }
 .roof .name { flex: 1; min-width: 0; min-height: 44px; padding: 0; text-align: left; }

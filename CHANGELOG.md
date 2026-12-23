@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The solar file takes an optional `shade` (`none` or `some`) per array. The
+  wizard saves it; the forecast does not count it yet.
 - Add the visual solar setup wizard (Task 031D, #94), first version.
   `python -m habiwise.solar_wizard household.local.toml` starts a short-lived local
   web page that writes the same `solar.local.toml` the forecast reads, in three
