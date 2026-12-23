@@ -166,7 +166,7 @@ def test_roof_pages_are_followed_only_on_the_same_service() -> None:
         urls.append(url)
         document = roof_document([EAST])
         following = (
-            f"{bag3d.ENDPOINT}?offset=11"
+            "https://api.3dbag.nl/v20261215/features/collections/pand/items?offset=11"
             if len(urls) == 1
             else "https://elsewhere.example/items"
         )
@@ -174,7 +174,7 @@ def test_roof_pages_are_followed_only_on_the_same_service() -> None:
         return json.dumps(document).encode()
 
     assert len(bag3d.fetch_roofs(LAT, LON, download)) == 2
-    assert urls[1:] == [f"{bag3d.ENDPOINT}?offset=11"]
+    assert [url.split("?")[1] for url in urls[1:]] == ["offset=11"]
 
 
 def test_roof_paging_is_bounded() -> None:
@@ -183,7 +183,7 @@ def test_roof_paging_is_bounded() -> None:
     def download(url: str) -> bytes:
         urls.append(url)
         document = roof_document([EAST])
-        document["links"] = [{"rel": "next", "href": url}]
+        document["links"] = [{"rel": "next", "href": url}]  # never ends
         return json.dumps(document).encode()
 
     bag3d.fetch_roofs(LAT, LON, download)

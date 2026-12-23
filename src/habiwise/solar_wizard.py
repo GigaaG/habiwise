@@ -32,6 +32,7 @@ _STATIC = {
     "/wizard.css": ("solar-wizard/wizard.css", "text/css; charset=utf-8"),
     "/wizard.js": ("solar-wizard/wizard.js", "text/javascript; charset=utf-8"),
     "/strings.js": ("solar-wizard/strings.js", "text/javascript; charset=utf-8"),
+    "/panels.js": ("solar-wizard/panels.js", "text/javascript; charset=utf-8"),
     "/tokens.css": ("morning-studio/styles/tokens.css", "text/css; charset=utf-8"),
 }
 _CSP = (

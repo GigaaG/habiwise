@@ -22,30 +22,36 @@ production profile.
 
 ## Steps
 
-The wizard asks one question per screen and follows your device's language
-(Dutch or English). Drag the map to move it; pinch or scroll to zoom.
+Three steps, in your device's language (Dutch or English). Drag the map to move
+it; pinch or scroll to zoom.
 
-1. **Is this your home?** The aerial photo shows your cadastral parcel in yellow.
-2. **Tap the roofs with panels.** Only the roof faces on your parcel are offered.
-   Direction and slope come from the face you tap.
-3. **How many panels** are on each roof. *Change* opens direction, slope,
-   mounting, shade, panel power, total power and inverters.
-4. **Power of one panel** (Wp), then **power of the inverter**. "I don't know"
-   uses the total panel power and records that as an estimate.
-5. **Is this right?** A cloudless-day yield for today, summer or winter, which
-   exposes a wrong direction or slope. It is not a measurement. Nothing is
-   written until you press *Save*.
+1. **Your home.** The aerial photo shows your cadastral parcel in yellow and the
+   rest dimmed. A plot larger than 100 m (a street or estate) is not shown.
+2. **Your roofs.** Tap a roof on your parcel and adjust the number of panels.
+   Direction and slope come from the face you tap. The panels drawn on it show
+   *which* roof you chose; their exact place is an illustration.
+3. **Your solar day.** The yield of a cloudless day today, in summer or in
+   winter, the roofs with their panels, and the details below. Nothing is written
+   until you press *Save*.
 
-When your roof face is missing, or without Dutch data, turn a compass arrow to the
-direction of the panels and choose pitched (35°), flat-roof rack (10°), upright or
-your own slope. Reopening the wizard starts at the review screen.
+When your roof is missing, or without Dutch data, turn a compass arrow and pick
+how the panels are mounted. Under *Details* you can change the panel power,
+inverters, and per roof the direction, slope, mounting, shade and name. Reopening
+the wizard starts at the solar day.
 
 ## What is recorded
 
-Every geometry value keeps its source: **confirmed** (you typed or set it),
-**derived** (from roof data) or **estimated** (the 35° pitched or
-10° flat-rack slope; neither is measured or optimal). A flat roof face you tap
-gets the 10° estimate, because it says nothing about the rack on it.
+Every value keeps its source: **confirmed** (you gave it), **derived** (from roof
+data) or **estimated**, which the wizard marks as *schatting*:
+
+| Value | Estimate when you give nothing |
+| --- | --- |
+| Number of panels | 8, or fewer when the drawn face holds fewer (8 for a roof added by hand) |
+| Power per panel | 400 Wp. Capacity counts as confirmed only when you set both the number and the power |
+| Inverter | Total panel power, so nothing is clipped |
+| Slope | Flat face or flat-roof rack 10°; added by hand: shallow 20°, pitched 35°, steep 50° |
+
+These are round working assumptions, not measurements and not claimed optimal.
 Panel power is never derived from imagery. A reported shade is written as a
 comment and is not calculated.
 
@@ -72,8 +78,9 @@ For a home in the Netherlands:
   and slope from the roof polygons, corrects RD grid north to true north, and
   withholds a direction when `b3_azimut` or `b3_hellingshoek` disagrees. You choose the
   faces yourself, and it is never used for flat-roof racks or vertical
-  panels. Checked on 2026-12-22 against one live response for a public location:
-  computed and published angles agreed within 0.1° on 18 roof faces, so
+  panels. Checked against live responses for public locations on 2026-12-22 (old
+  release, 18 faces, within 0.1°) and 2026-12-23 (v20261215, 31 faces, within
+  0.6°), so
   `b3_azimut` is clockwise from RD grid north. The data is modelled from airborne
   height measurements and can be older than your roof.
 

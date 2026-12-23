@@ -1,5 +1,6 @@
-/* Solar setup wizard. One question per screen; all data goes to the local
-   wizard process only. The language follows the device. */
+/* Solar setup wizard in three steps: your home, your roofs, your solar day.
+   What a household rarely knows is estimated, shown as an estimate and can be
+   changed later. All data goes to the local wizard process only. */
 "use strict";
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -9,6 +10,7 @@
   const T = window.STRINGS[lang];
   const token = location.hash.slice(1);
   const ROOF = "3DBAG roof surface";
+  const PANEL_WP = 400;
   const state = {
     context: null, screen: "home", trail: [], view: null,
     arrays: [], inverters: [], base: null, current: null,
@@ -37,15 +39,20 @@
     return String(value).trim() !== "" && Number.isFinite(parsed) ? parsed : null;
   };
   const fixed = (value, digits = 0) => value.toLocaleString(lang, { maximumFractionDigits: digits });
+  const fill = (text, values) => text.replace(/\{(\w)\}/g, (_, key) => values[key]);
   const sector = (deg) => Math.round(deg / 45) % 8;
   const heading = (title, text) => [h("h1", {}, title), text ? h("p", { className: "secondary" }, text) : null];
   const list = (...rows) => h("div", { className: "list" }, ...rows);
-  const row = (label, value, click) => click
-    ? h("button", { type: "button", className: value === null ? "row disclose" : "row", on: { click } },
-      h("span", {}, label), value === null ? null : h("span", { className: "value" }, value))
-    : h("div", { className: "row" }, h("span", {}, label), h("span", { className: "value" }, value));
+  const row = (label, value, click) => {
+    const text = typeof label === "string" ? h("span", {}, label) : label;
+    return click
+      ? h("button", { type: "button", className: value === null ? "row disclose" : "row", on: { click } },
+        text, value === null ? null : h("span", { className: "value" }, value))
+      : h("div", { className: "row" }, text, h("span", { className: "value" }, value));
+  };
   const textRow = (label, value, change, props) => h("label", { className: "row" }, h("span", {}, label),
     h("input", { value, ...props, on: { input: (e) => change(e.target.value) } }));
+  const numeric = (placeholder) => ({ type: "number", inputMode: "numeric", min: 1, placeholder });
 
   async function api(path, body) {
     const response = await fetch(path, {
@@ -66,7 +73,71 @@
   }
   const fail = (error) => say(T[error.code === "token" || error.code === "conflict" ? error.code : "failed"]);
 
-  /* ---------- map: drag to move, pinch or scroll to zoom, tap a roof ---------- */
+  /* ---------- roofs in words ---------- */
+  const slopeOf = (tilt) => (tilt >= 75 ? "upright" : tilt > 50 ? "steep" : tilt >= 25 ? "normal" : "gentle");
+  function describe(a) {
+    if (!a.azimuth || !a.tilt) return T.add;
+    const d = T.towards[sector(a.azimuth.value)];
+    if (a.type === "flat") return fill(T.flatText, { d });
+    if (a.type === "vertical") return fill(T.wallText, { d });
+    return `${T.side[sector(a.azimuth.value)]}, ${T.slope[slopeOf(a.tilt.value)]}`;
+  }
+  function nameOf(array) {
+    if (array.named) return array.name.trim() || array.id;
+    if (!array.azimuth) return T.add;
+    const d = T.towards[sector(array.azimuth.value)];
+    const plain = (a) => (a.type === "flat" ? T.flatName
+      : fill(a.type === "vertical" ? T.wallName : T.roofName, { d: T.towards[sector(a.azimuth.value)] }));
+    const name = plain(array);
+    const same = state.arrays.filter((a) => !a.named && a.azimuth && plain(a) === name);
+    return same.length > 1 ? `${name} (${same.indexOf(array) + 1})` : name || d;
+  }
+
+  /* ---------- values and where they come from ---------- */
+  function newArray() {
+    let index = 1;
+    while (state.arrays.some((a) => a.id === `array-${index}`)) index += 1;
+    return { id: `array-${index}`, name: "", named: false, inverter: state.inverters[0].id,
+      type: "pitched", azimuth: null, tilt: null, panels: "", counted: false, wp: "", total: "",
+      capacity: null, shade: "unknown", face: null };
+  }
+  const wpOf = (a) => number(a.wp) || number(state.wp);
+  function capacityOf(array) {
+    const panels = number(array.panels);
+    let built = null;
+    if (array.total === "" && panels > 0) {
+      const wp = wpOf(array) || PANEL_WP;
+      built = { value: panels * wp, basis: `${panels} x ${wp} Wp`,
+        // Confirmed only when the household gave both the count and the power.
+        source: array.counted && wpOf(array) ? "confirmed" : "estimated" };
+    } else if (number(array.total) > 0) built = { value: number(array.total), source: "confirmed" };
+    if (!built) return null;
+    // An untouched value from the file keeps its recorded source.
+    const old = array.capacity;
+    return old && old.value === built.value && (old.basis || "") === (built.basis || old.basis || "") ? old : built;
+  }
+  const complete = (a) => Boolean(a.azimuth && a.tilt && capacityOf(a));
+  const wpOn = (id) => state.arrays.filter((a) => a.inverter === id)
+    .reduce((sum, a) => sum + (capacityOf(a)?.value || 0), 0);
+  const usedInverters = () => state.inverters.filter((i) => state.arrays.some((a) => a.inverter === i.id));
+  function ratingOf(inverter) {
+    const value = number(inverter.ac);
+    if (!(value > 0))
+      return { value: wpOn(inverter.id), source: "estimated", basis: "unknown; set to total panel capacity" };
+    return inverter.rating?.value === value ? inverter.rating : { value, source: "confirmed" };
+  }
+  function draft() {
+    const mounting = { pitched: "close_mount", integrated: "insulated_back", flat: "open_rack", vertical: "open_rack" };
+    return {
+      inverters: usedInverters().map((i) => ({ id: i.id, ac_rating_w: ratingOf(i) })),
+      arrays: state.arrays.map((a) => ({
+        id: a.id, name: nameOf(a), inverter: a.inverter, mounting: mounting[a.type],
+        capacity_wp: capacityOf(a), azimuth_deg: a.azimuth, tilt_deg: a.tilt, shade: a.shade,
+      })),
+    };
+  }
+
+  /* ---------- map ---------- */
   const merc = (lat, lon) => [R * lon * Math.PI / 180, R * Math.asinh(Math.tan(lat * Math.PI / 180))];
   const unmerc = (x, y) => [Math.atan(Math.sinh(y / R)) * 180 / Math.PI, x / R * 180 / Math.PI];
   const imagery = () => Boolean(state.context?.imagery && state.view);
@@ -96,6 +167,58 @@
     const e = extent();
     return unmerc(e.left + px / 1024 * e.size, e.top - py / 1024 * e.size);
   };
+  /* Ground metres east and north of the first corner of an outline. */
+  function ground(outline) {
+    const k = Math.cos(outline[0][0] * Math.PI / 180);
+    const [x0, y0] = merc(...outline[0]);
+    return outline.map(([lat, lon]) => {
+      const [x, y] = merc(lat, lon);
+      return [(x - x0) * k, (y - y0) * k];
+    });
+  }
+  function area(outline) {
+    const points = ground(outline);
+    return Math.abs(points.reduce((sum, [x, y], i) => {
+      const [x2, y2] = points[(i + 1) % points.length];
+      return sum + x * y2 - x2 * y;
+    }, 0)) / 2;
+  }
+  const within = ([x, y], polygon) => polygon.reduce((inside, [x1, y1], i) => {
+    const [x2, y2] = polygon[(i + 1) % polygon.length];
+    return (y1 > y) !== (y2 > y) && x < x1 + (y - y1) / (y2 - y1) * (x2 - x1) ? !inside : inside;
+  }, false);
+  const centreOf = (points) => points.reduce((a, p) => [a[0] + p[0] / points.length, a[1] + p[1] / points.length], [0, 0]);
+  /* A street or a whole estate is not a plot that helps anyone find home. */
+  function plotSize() {
+    if (!state.parcel.length) return null;
+    const points = ground(state.parcel);
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    return size <= 100 ? size : null;
+  }
+  /* The faces on the household's own plot; all of them when the plot is unknown. */
+  function ownFaces() {
+    const all = state.faces || [];
+    if (!state.parcel.length) return all;
+    const own = all.filter((face) => within(centreOf(face.outline), state.parcel));
+    return own.length ? own : all;
+  }
+  const arrayOfFace = (face) => state.arrays.find((a) => a.face === face.id);
+  const faceOfArray = (array) => (state.faces || []).find((f) => f.id === array.face);
+  const layouts = new Map();
+  function panelsOn(array) {
+    const face = faceOfArray(array);
+    if (!face || !array.azimuth || !array.tilt) return null;
+    const key = `${face.id}|${array.azimuth.value}|${array.tilt.value}`;
+    if (!layouts.has(key)) {
+      const k = Math.cos(face.outline[0][0] * Math.PI / 180);
+      const [x0, y0] = merc(...face.outline[0]);
+      layouts.set(key, window.PANELS.layout(ground(face.outline), array.azimuth.value, array.tilt.value)
+        .map((panel) => panel.map(([e, n]) => unmerc(x0 + e / k, y0 + n / k))));
+    }
+    return layouts.get(key);
+  }
 
   let photoKey = "";
   async function loadPhoto() {
@@ -115,76 +238,90 @@
       fail(error);
     }
   }
+  /* Centre the picture on these positions, as close as leaves them some air. */
+  function fitTo(positions, air) {
+    const points = positions.map((p) => merc(...p));
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    const [lat, lon] = unmerc((Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2);
+    const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys))
+      * Math.cos(lat * Math.PI / 180) * air;
+    const spans = state.context.spans;
+    Object.assign(state.view, { lat, lon, span: spans.find((span) => span >= size) || spans[spans.length - 1] });
+  }
   let parcelRun = 0;
-  function loadParcel() {
+  function loadParcel(frameIt) {
     const run = ++parcelRun;
     const { lat, lon } = state.view;
+    state.anchor = { lat, lon };
     // The outline only helps to recognise the home; the flow works without it.
     api(`/api/parcel?lat=${lat.toFixed(7)}&lon=${lon.toFixed(7)}`)
-      .then((result) => { if (run === parcelRun) { state.parcel = result.outline; drawMap(); } })
-      .catch(() => {});
+      .then((result) => {
+        if (run !== parcelRun) return;
+        state.parcel = result.outline;
+        if (frameIt && plotSize()) fitTo(state.parcel, 1.15);
+        render();
+        if (frameIt && state.arrays.length) loadArea();
+      }).catch(() => {});
   }
   let areaRun = 0;
   async function loadArea() {
     const run = ++areaRun;
-    const at = `lat=${state.view.lat.toFixed(7)}&lon=${state.view.lon.toFixed(7)}`;
+    const { lat, lon } = state.anchor || state.view;
     state.faces = null;
-    // An enrichment: the roof can also be set by hand when this is unavailable.
-    const result = await api(`/api/roofs?${at}`).catch(() => ({ surfaces: [] }));
+    // An enrichment: the roof can also be added by hand when this is unavailable.
+    const result = await api(`/api/roofs?lat=${lat.toFixed(7)}&lon=${lon.toFixed(7)}`)
+      .catch(() => ({ surfaces: [] }));
     if (run !== areaRun) return;
-    // Sheds, gutters and dormer cheeks would only add noise to the choice.
+    // Gutters and dormer cheeks would only add noise to the choice.
     state.faces = result.surfaces.filter((f) => area(f.outline) >= 6);
+    layouts.clear();
+    // Reopened from the file: find the faces its values were taken from.
+    for (const array of state.arrays) {
+      if (array.face || array.azimuth?.basis !== ROOF || array.tilt?.basis !== ROOF) continue;
+      array.face = state.faces.find((f) => f.azimuth_deg !== null && !arrayOfFace(f)
+        && Math.round(f.azimuth_deg * 10) / 10 % 360 === array.azimuth.value
+        && Math.round(f.tilt_deg) === array.tilt.value)?.id || null;
+    }
+    // Come closer: the roofs are what there is to choose from.
+    const own = ownFaces();
+    if (imagery() && plotSize() && own.length) fitTo(own.flatMap((f) => f.outline), 1.8);
     render();
   }
-  function area(outline) {
-    const points = outline.map(([lat, lon]) => merc(lat, lon));
-    const k = Math.cos(outline[0][0] * Math.PI / 180) ** 2;
-    return Math.abs(points.reduce((sum, [x, y], i) => {
-      const [x2, y2] = points[(i + 1) % points.length];
-      return sum + x * y2 - x2 * y;
-    }, 0)) / 2 * k;
-  }
-  /* The faces on the household's own plot; all of them when the plot is unknown. */
-  function ownFaces() {
-    const all = state.faces || [];
-    if (!state.parcel.length) return all;
-    const plot = state.parcel.map(toPixel);
-    const own = all.filter((face) => {
-      const corners = face.outline.map(toPixel);
-      const centre = corners.reduce((a, p) => [a[0] + p[0] / corners.length, a[1] + p[1] / corners.length], [0, 0]);
-      return within(centre, plot);
-    });
-    return own.length ? own : all;
-  }
-  const within = ([x, y], polygon) => polygon.reduce((inside, [x1, y1], i) => {
-    const [x2, y2] = polygon[(i + 1) % polygon.length];
-    return (y1 > y) !== (y2 > y) && x < x1 + (y - y1) / (y2 - y1) * (x2 - x1) ? !inside : inside;
-  }, false);
-  const arrayOfFace = (face) => state.arrays.find((a) => a.face === face.id);
 
   function drawMap() {
     const svg = $("overlay");
     svg.replaceChildren();
     if (!state.view || $("map").hidden) return;
     const points = (outline) => outline.map((p) => toPixel(p).join(",")).join(" ");
-    if (state.parcel.length) svg.append(s("polygon", { class: "parcel", points: points(state.parcel) }));
-    const faces = state.screen === "home" ? [] : ownFaces();
-    for (const face of faces) {
-      const owner = arrayOfFace(face);
-      const current = owner && owner === state.current;
-      if (state.screen !== "faces" && !current) continue;
-      svg.append(s("polygon", { class: current ? "face current" : owner ? "face chosen" : "face", points: points(face.outline) }));
-      if (state.screen === "faces" && face.azimuth_deg !== null && area(face.outline) >= 12) {
-        const centre = face.outline.map(toPixel).reduce((a, p) => [a[0] + p[0] / face.outline.length, a[1] + p[1] / face.outline.length], [0, 0]);
-        svg.append(s("text", { class: "label", x: centre[0], y: centre[1] },
-          owner ? "✓" : T.points[sector(face.azimuth_deg)]));
+    if (plotSize()) {
+      // Everything outside the plot steps back, so the home stands out.
+      const ring = state.parcel.map((p) => toPixel(p).join(" ")).join(" L ");
+      svg.append(s("path", { class: "dim", "fill-rule": "evenodd", d: `M -2000 -2000 H 3000 V 3000 H -2000 Z M ${ring} Z` }));
+      svg.append(s("polygon", { class: "parcel", points: points(state.parcel) }));
+    } else if (state.screen === "home") svg.append(s("circle", { class: "pin", cx: 512, cy: 512, r: 14 }));
+    if (state.screen === "faces" || state.screen === "review") {
+      for (const face of ownFaces()) {
+        const owner = arrayOfFace(face);
+        if (!owner && state.screen === "review") continue;
+        svg.append(s("polygon", { class: owner ? "face chosen" : "face", points: points(face.outline) }));
+      }
+      for (const array of state.arrays) {
+        const fits = panelsOn(array);
+        if (!fits) continue;
+        for (const panel of fits.slice(0, number(array.panels) || 0))
+          svg.append(s("polygon", { class: "panel-shape", points: points(panel) }));
       }
     }
-    if (state.screen === "home" && !state.parcel.length) svg.append(s("circle", { class: "pin", cx: 512, cy: 512, r: 14 }));
-    if (state.screen === "direction" && state.current.azimuth) {
-      const g = s("g", { transform: `translate(512 512) rotate(${state.current.azimuth.value})` });
-      g.append(s("path", { class: "beam", d: "M0 -120 L38 -52 L14 -62 L14 40 L-14 40 L-14 -62 L-38 -52 Z" }));
-      svg.append(g);
+    if (state.screen === "direction" && state.current) {
+      const face = faceOfArray(state.current);
+      if (face) svg.append(s("polygon", { class: "face chosen", points: points(face.outline) }));
+      if (state.current.azimuth) {
+        const [x, y] = face ? centreOf(face.outline.map(toPixel)) : [512, 512];
+        const g = s("g", { transform: `translate(${x} ${y}) rotate(${state.current.azimuth.value})` });
+        g.append(s("path", { class: "beam", d: "M0 -120 L38 -52 L14 -62 L14 40 L-14 40 L-14 -62 L-38 -52 Z" }));
+        svg.append(g);
+      }
     }
   }
 
@@ -241,8 +378,8 @@
       $("overlay").style.transform = "";
       loadPhoto();
       drawMap();
-      if (state.screen === "home") loadParcel();
-    } else if (state.screen === "faces") tapFace(end);
+      if (state.screen === "home") loadParcel(false);
+    } else if (state.screen === "faces") tapFace(geoOf(end));
   }
   $("frame").addEventListener("pointerup", release);
   $("frame").addEventListener("pointercancel", release);
@@ -255,24 +392,15 @@
 
   function tapFace(point) {
     // The smallest face under the finger is the one meant (a dormer on a roof).
-    const face = ownFaces().filter((f) => within(point, f.outline.map(toPixel)))
+    const face = ownFaces().filter((f) => within(point, f.outline))
       .sort((a, b) => area(a.outline) - area(b.outline))[0];
     if (!face) return;
     const owner = arrayOfFace(face);
-    if (owner) state.arrays = state.arrays.filter((a) => a !== owner);
-    else if (state.arrays.length < 16) state.arrays.push(fromFace(face));
-    render();
-  }
-
-  /* ---------- arrays ---------- */
-  function newArray() {
-    let index = 1;
-    while (state.arrays.some((a) => a.id === `array-${index}`)) index += 1;
-    return { id: `array-${index}`, name: `${T.roof} ${index}`, inverter: state.inverters[0].id,
-      type: "pitched", azimuth: null, tilt: null, panels: "", wp: "", total: "", capacity: null,
-      shade: "unknown", face: null };
-  }
-  function fromFace(face) {
+    if (owner) {
+      state.arrays = state.arrays.filter((a) => a !== owner);
+      return render();
+    }
+    if (state.arrays.length >= 16) return;
     const array = newArray();
     array.face = face.id;
     const flat = face.tilt_deg < 10;
@@ -282,38 +410,12 @@
     // A flat roof says nothing about the rack standing on it.
     array.tilt = flat ? { value: 10, source: "estimated", basis: "flat-roof rack, not measured" }
       : { value: Math.round(face.tilt_deg), source: "derived", basis: ROOF };
-    return array;
-  }
-  function capacityOf(array) {
-    const panels = number(array.panels);
-    const wp = number(array.wp || state.wp);
-    if (array.total === "" && panels > 0 && wp > 0)
-      return { value: panels * wp, source: "confirmed", basis: `${panels} x ${wp} Wp` };
-    const total = number(array.total);
-    if (!(total > 0)) return null;
-    // An untouched value from the file keeps its recorded source.
-    return array.capacity?.value === total ? array.capacity : { value: total, source: "confirmed" };
-  }
-  const pending = () => state.arrays.filter((a) => !a.done);
-  const wpOn = (id) => state.arrays.filter((a) => a.inverter === id)
-    .reduce((sum, a) => sum + (capacityOf(a)?.value || 0), 0);
-  const usedInverters = () => state.inverters.filter((i) => state.arrays.some((a) => a.inverter === i.id));
-  function ratingOf(inverter) {
-    if (inverter.unknown)
-      return { value: wpOn(inverter.id), source: "estimated", basis: "unknown; set to total panel capacity" };
-    const value = number(inverter.ac);
-    if (!(value > 0)) return null;
-    return inverter.rating?.value === value ? inverter.rating : { value, source: "confirmed" };
-  }
-  function draft() {
-    const mounting = { pitched: "close_mount", integrated: "insulated_back", flat: "open_rack", vertical: "open_rack" };
-    return {
-      inverters: usedInverters().map((i) => ({ id: i.id, ac_rating_w: ratingOf(i) })),
-      arrays: state.arrays.map((a) => ({
-        id: a.id, name: a.name.trim() || a.id, inverter: a.inverter, mounting: mounting[a.type],
-        capacity_wp: capacityOf(a), azimuth_deg: a.azimuth, tilt_deg: a.tilt, shade: a.shade,
-      })),
-    };
+    state.arrays.push(array);
+    // A starting number the household adjusts; it stays an estimate until then.
+    const fits = window.PANELS.layout(ground(face.outline), face.azimuth_deg ?? 180, face.tilt_deg).length;
+    array.panels = String(Math.max(1, Math.min(8, fits)));
+    if (!array.azimuth) return go("direction", array);
+    render();
   }
 
   /* ---------- screens ---------- */
@@ -323,27 +425,29 @@
     render();
     $("panel").scrollTop = 0;
   }
-  function back() {
-    const previous = state.trail.pop();
-    if (!previous) return;
-    // A hand-made array abandoned before it is complete is dropped.
-    if (state.screen === "direction" && state.current && !state.current.done && !state.current.face)
-      state.arrays = state.arrays.filter((a) => a !== state.current);
-    if (state.screen === "count") state.current.done = false;
+  function show(previous) {
     Object.assign(state, previous, { message: "" });
     if (state.screen === "review") review();
     else render();
   }
-  /* The next unanswered question after the roofs are chosen. */
-  function proceed() {
-    const array = pending()[0];
-    if (array) return go(!array.azimuth ? "direction" : !array.tilt ? "pitch" : "count", array);
-    if (!state.wp && state.arrays.some((a) => a.total === "" && !a.wp)) return go("power", null);
-    if (usedInverters().some((i) => !ratingOf(i))) return go("inverter", null);
-    return review();
+  function back() {
+    const previous = state.trail.pop();
+    if (!previous) return;
+    // A roof abandoned before its direction is known is dropped.
+    if (state.screen === "direction" && state.current && !(state.current.azimuth && state.current.tilt))
+      state.arrays = state.arrays.filter((a) => a !== state.current);
+    show(previous);
+  }
+  /* Leave the questions about one roof and return to where they began. */
+  function finishRoof() {
+    while (state.trail.length) {
+      const previous = state.trail.pop();
+      if (!["direction", "pitch", "tilt"].includes(previous.screen)) return show(previous);
+    }
   }
   function addByHand() {
     const array = newArray();
+    array.panels = "8";
     state.arrays.push(array);
     go("direction", array);
   }
@@ -383,18 +487,18 @@
     });
     needle.append(s("path", { d: "M0 -60 L18 -26 L5 -31 L5 42 L-5 42 L-5 -31 L-18 -26 Z", fill: "#ffb340" }));
     dial.append(needle);
-    const readout = h("p", { className: "big", style: "text-align:center" });
-    const show = () => {
+    const readout = h("p", { className: "big centre" });
+    const update = () => {
       needle.setAttribute("transform", `rotate(${array.azimuth?.value ?? 180})`);
       needle.setAttribute("opacity", array.azimuth ? 1 : 0.35);
-      readout.textContent = array.azimuth ? `${T.names[sector(array.azimuth.value)]} · ${fixed(array.azimuth.value)}°` : "–";
+      readout.textContent = array.azimuth ? T.names[sector(array.azimuth.value)] : "–";
       dial.setAttribute("aria-valuetext", readout.textContent);
       drawMap();
     };
     const set = (value) => {
       array.azimuth = { value: ((value % 360) + 360) % 360, source: "confirmed" };
       say("");
-      show();
+      update();
     };
     const point = (event) => {
       const box = dial.getBoundingClientRect();
@@ -409,24 +513,18 @@
       event.preventDefault();
       set((array.azimuth?.value ?? 180) + step);
     });
-    queueMicrotask(show);
+    queueMicrotask(update);
     return [readout, dial];
   }
 
   function chart(preview) {
     const max = Math.max(100, ...preview.total_w);
-    const step = max > 4000 ? 2000 : max > 1500 ? 1000 : max > 600 ? 500 : 100;
-    const top = Math.ceil(max / step) * step;
-    const x = (i) => 40 + i / preview.hours.length * 312;
-    const y = (w) => 150 - w / top * 140;
-    const svg = s("svg", { viewBox: "0 0 360 176", class: "chart", role: "img",
-      "aria-label": T.kwh.replace("{v}", fixed(preview.total_kwh, 1)) });
-    for (let w = 0; w <= top; w += step) {
-      svg.append(s("line", { x1: 40, x2: 352, y1: y(w), y2: y(w), stroke: "#38383a" }));
-      svg.append(s("text", { x: 34, y: y(w) + 4, "text-anchor": "end" }, w >= 1000 ? `${fixed(w / 1000, 1)}k` : w));
-    }
+    const x = (i) => 18 + i / preview.hours.length * 334;
+    const y = (w) => 76 - w / max * 70;
+    const svg = s("svg", { viewBox: "0 0 360 98", class: "chart", role: "img",
+      "aria-label": fill(T.kwh, { v: fixed(preview.total_kwh, 1) }) });
     preview.hours.forEach((hour, i) => {
-      if (hour % 6 === 0) svg.append(s("text", { x: x(i), y: 170, "text-anchor": "middle" }, `${hour}:00`));
+      if (hour % 6 === 0) svg.append(s("text", { x: x(i), y: 94, "text-anchor": "middle" }, `${hour}:00`));
     });
     // Each value is the mean over its hour, so it sits in the middle of it.
     const points = preview.total_w.map((w, i) => `${x(i + 0.5)},${y(w)}`).join(" ");
@@ -435,29 +533,68 @@
     return svg;
   }
 
-  const summary = (a) => `${a.azimuth ? T.points[sector(a.azimuth.value)] : "–"} · ${fixed(a.tilt?.value ?? 0)}° · ${fixed((capacityOf(a)?.value || 0))} Wp`;
+  function stepper(array, changed) {
+    const input = h("input", { type: "number", inputMode: "numeric", min: 1, value: array.panels,
+      "aria-label": T.count, on: { input: (e) => set(e.target.value) } });
+    const set = (value) => {
+      Object.assign(array, { panels: value, counted: true, total: "" });
+      say("");
+      changed();
+    };
+    const nudge = (by) => h("button", { type: "button", "aria-label": by > 0 ? "+1" : "−1", on: { click: () => {
+      input.value = String(Math.max(1, (number(array.panels) || 0) + by));
+      set(input.value);
+    } } }, by > 0 ? "+" : "−");
+    return h("div", { className: "stepper" }, nudge(-1), input, nudge(1));
+  }
+  /* One chosen roof on the second step: what it is, and how many panels. */
+  function roofRow(array) {
+    const note = h("p", { className: "note" });
+    const check = () => {
+      const fits = panelsOn(array);
+      note.textContent = fits && number(array.panels) > fits.length ? T.tooMany : "";
+    };
+    check();
+    return h("div", { className: "roof" },
+      h("div", { className: "row" },
+        h("button", { type: "button", className: "name", on: { click: () => go("detail", array) } }, describe(array), h("span", { "aria-hidden": "true" }, " ›")),
+        stepper(array, () => { check(); drawMap(); })),
+      note);
+  }
+
+  const panelsText = (a) => (number(a.panels) === 1 ? T.onePanel : fill(T.panels, { n: number(a.panels) }));
+  const tag = (text, quantity) => (quantity.source === "estimated" ? `${text} · ${T.estimate}` : text);
+  const marked = (label, estimated) => h("span", {}, label,
+    estimated ? h("small", {}, T.estimate) : null);
 
   /* Each screen: its content, the one filled button, and at most one link. */
   const screens = {
     home() {
       const map = imagery();
       return {
-        content: heading(map ? T.home : T.homeNoMap, map ? T.homeText : T.homeNoMapText),
+        content: heading(map ? T.home : T.homeNoMap, map ? (plotSize() ? T.homePlot : T.homeText) : T.homeNoMapText),
         primary: [map ? T.homeYes : T.start, () => {
-          if (state.arrays.length) return review();
-          if (!map) return addByHand();
-          go("faces");
-          loadArea();
+          go("faces", null);
+          if (map) loadArea();
+          else state.faces = [];
+          render();
         }],
       };
     },
     faces() {
-      const loading = state.faces === null;
-      const none = !loading && !state.faces.length;
+      const loading = imagery() && state.faces === null;
+      const none = !loading && !ownFaces().length;
+      const ready = state.arrays.length && state.arrays.every(complete);
+      const chosen = state.arrays.length
+        ? [h("p", { className: "caption" }, T.count), h("div", { className: "list" }, ...state.arrays.map(roofRow))] : [];
+      const title = none && !state.arrays.length ? (imagery() ? T.noFaces : T.faces) : T.faces;
+      const text = loading ? T.loading : none ? (state.arrays.length ? null : imagery() ? T.noFacesText : null)
+        : state.arrays.length ? null : T.facesText;
       return {
-        content: heading(T.faces, loading ? T.loading : none ? T.noFaces : T.facesText),
-        primary: none ? [T.manualOnly, addByHand] : [T.next, state.arrays.length ? proceed : null],
-        link: loading || none ? null : [T.manual, addByHand],
+        content: [...heading(title, text), ...chosen],
+        primary: none && !state.arrays.length ? [T.addOwn, addByHand]
+          : [T.next, ready ? review : null],
+        link: loading || (none && !state.arrays.length) ? null : [none ? T.addOwn : T.missing, addByHand],
       };
     },
     direction() {
@@ -466,8 +603,7 @@
         content: [...heading(T.which, T.whichText), ...compass(array)],
         primary: [T.next, () => {
           if (!array.azimuth) return say(T.needDirection);
-          if (array.done) return back();
-          if (array.tilt) return proceed();
+          if (array.tilt) return finishRoof();
           go("pitch");
         }],
       };
@@ -477,105 +613,28 @@
       const choose = (type, tilt) => {
         array.type = type;
         array.tilt = { value: tilt, source: "estimated", basis: "mounting-type estimate, not measured" };
-        if (array.done) back(); else proceed();
+        finishRoof();
       };
       return {
         content: [...heading(T.pitch),
-          list(row(T.pitched, `${T.estimate} 35°`, () => choose("pitched", 35)),
-            row(T.flat, `${T.estimate} 10°`, () => choose("flat", 10)),
-            row(T.vertical, "90°", () => choose("vertical", 90)),
-            row(T.other, null, () => { array.tilt ||= { value: 35, source: "confirmed" }; go("tilt"); }))],
+          list(row(T.gentle, null, () => choose("pitched", 20)),
+            row(T.normal, null, () => choose("pitched", 35)),
+            row(T.steep, null, () => choose("pitched", 50)),
+            row(T.flatRack, null, () => choose("flat", 10)),
+            row(T.upright, null, () => choose("vertical", 90)),
+            row(T.exact, null, () => { array.tilt ||= { value: 35, source: "estimated" }; go("tilt"); }))],
       };
     },
     tilt() {
       const array = state.current;
-      const readout = h("p", { className: "big", style: "text-align:center" }, `${fixed(array.tilt.value)}°`);
+      const readout = h("p", { className: "big centre" }, `${fixed(array.tilt.value)}°`);
       return {
         content: [...heading(T.tilt), readout, h("input", { type: "range", min: 0, max: 90, value: array.tilt.value,
           "aria-label": T.tilt, on: { input: (e) => {
             array.tilt = { value: Number(e.target.value), source: "confirmed" };
             readout.textContent = `${e.target.value}°`;
           } } })],
-        primary: [T.done, () => (array.done ? back() : proceed())],
-      };
-    },
-    count() {
-      const array = state.current;
-      const faces = state.arrays.length;
-      const input = h("input", { type: "number", inputMode: "numeric", min: 1, value: array.panels,
-        placeholder: "0", "aria-label": T.panels, on: { input: (e) => { array.panels = e.target.value; array.total = ""; } } });
-      const nudge = (by) => h("button", { type: "button", "aria-label": by > 0 ? "+1" : "−1", on: { click: () => {
-        array.panels = String(Math.max(1, (number(array.panels) || 0) + by));
-        array.total = "";
-        input.value = array.panels;
-      } } }, by > 0 ? "+" : "−");
-      return {
-        content: [
-          faces > 1 ? h("p", { className: "secondary" }, T.countOf.replace("{n}", state.arrays.indexOf(array) + 1).replace("{m}", faces)) : null,
-          ...heading(T.count), h("div", { className: "stepper" }, nudge(-1), input, nudge(1)),
-          list(row(`${T.points[sector(array.azimuth.value)]} · ${fixed(array.tilt.value)}°`, T.adjust, () => go("detail")))],
-        primary: [T.next, () => {
-          if (!(number(array.panels) > 0)) return say(T.needCount);
-          array.done = true;
-          proceed();
-        }],
-      };
-    },
-    power() {
-      return {
-        content: [...heading(T.power, T.powerText),
-          list(textRow(T.powerUnit, state.wp, (v) => { state.wp = v; }, { type: "number", inputMode: "numeric", placeholder: "400" }))],
-        primary: [T.next, () => (number(state.wp) > 0 ? proceed() : say(T.needPower))],
-      };
-    },
-    inverter() {
-      const used = usedInverters();
-      return {
-        content: [...heading(T.inverter, T.inverterText),
-          list(...used.map((inverter, i) => textRow(used.length > 1 ? `${T.inverterName} ${i + 1}` : "W",
-            inverter.unknown ? "" : inverter.ac, (v) => { inverter.ac = v; inverter.unknown = false; },
-            { type: "number", inputMode: "numeric", placeholder: "3600" })))],
-        primary: [T.next, () => (used.every(ratingOf) ? review() : say(T.needPower))],
-        link: [T.inverterUnknown, () => {
-          for (const inverter of used) if (!ratingOf(inverter)) inverter.unknown = true;
-          review();
-        }],
-      };
-    },
-    detail() {
-      const array = state.current;
-      const cycle = (key, values) => () => { array[key] = values[(values.indexOf(array[key]) + 1) % values.length]; render(); };
-      const typeName = { pitched: T.onRoof, integrated: T.integrated, flat: T.flat, vertical: T.vertical };
-      return {
-        content: [...heading(array.name),
-          list(textRow(T.name, array.name, (v) => { array.name = v; }, { type: "text", maxLength: 120 }),
-            row(T.direction, `${T.points[sector(array.azimuth.value)]} ${fixed(array.azimuth.value)}°`, () => go("direction")),
-            row(T.tilt, `${fixed(array.tilt.value)}°`, () => go("tilt")),
-            row(T.mounted, typeName[array.type], cycle("type", ["pitched", "integrated", "flat", "vertical"])),
-            row(T.shade, T[`shade${array.shade}`], cycle("shade", ["unknown", "none", "some"]))),
-          list(textRow(T.panels, array.panels, (v) => { array.panels = v; array.total = ""; }, { type: "number", inputMode: "numeric" }),
-            textRow(`${T.power} (Wp)`, array.wp || state.wp, (v) => { array.wp = v; array.total = ""; }, { type: "number", inputMode: "numeric" }),
-            textRow(`${T.total} (Wp)`, array.total, (v) => { array.total = v; }, { type: "number", inputMode: "numeric" })),
-          state.inverters.length > 1 ? list(row(T.which_inverter,
-            `${T.inverterName} ${state.inverters.findIndex((i) => i.id === array.inverter) + 1}`,
-            cycle("inverter", state.inverters.map((i) => i.id)))) : null,
-          state.inverters.length < 8 && state.arrays.length > 1 ? list(row(T.more, null, () => {
-            let n = 1;
-            while (state.inverters.some((i) => i.id === `inverter-${n}`)) n += 1;
-            state.inverters.push({ id: `inverter-${n}`, ac: "", unknown: false, rating: null });
-            array.inverter = `inverter-${n}`;
-            render();
-          })) : null,
-          h("button", { type: "button", className: "link danger", on: { click: () => {
-            state.arrays = state.arrays.filter((a) => a !== array);
-            // Skip the screens that belonged to the removed roof face.
-            state.trail = state.trail.filter((entry) => entry.current !== array);
-            if (state.arrays.length) return review();
-            state.trail = [];
-            state.screen = "home";
-            render();
-          } } }, T.remove)],
-        primary: [T.done, () => (!array.done || capacityOf(array) ? back() : say(T.needPower))],
+        primary: [T.done, finishRoof],
       };
     },
     review() {
@@ -583,37 +642,113 @@
       const days = h("div", { className: "segmented", role: "group" }, ...["today", "summer", "winter"].map((day) =>
         h("button", { type: "button", "aria-pressed": String(state.day === day),
           on: { click: () => { state.day = day; review(); } } }, T[day])));
-      const missing = usedInverters().some((i) => !ratingOf(i)) || pending().length;
+      const wp = [...new Set(state.arrays.filter((a) => a.total === "").map((a) => wpOf(a) || PANEL_WP))];
+      const given = state.arrays.every((a) => wpOf(a));
+      const power = wp.length ? fill(T.watt, { v: wp.map((v) => fixed(v)).join(" / ") }) : null;
       return {
-        content: [...heading(T.review, preview === false ? T.noChart : T.reviewText),
-          preview === false ? null : days,
-          preview ? h("p", { className: "big" }, T.kwh.replace("{v}", fixed(preview.total_kwh, 1))) : null,
+        content: [...heading(T.day, imagery() && state.arrays.some(faceOfArray) ? `${T.dayText} ${T.drawn}` : null),
+          preview === false ? h("p", { className: "secondary" }, T.noChart) : days,
+          preview ? h("p", { className: "yield" }, h("strong", {}, fill(T.kwh, { v: fixed(preview.total_kwh, 1) })), ` ${T.onDay[state.day]}`) : null,
           preview ? chart(preview) : null,
-          list(...state.arrays.map((a) => row(a.name, summary(a), () => go("detail", a)))),
-          list(...usedInverters().map((i) => row(T.inverterName,
-            ratingOf(i) ? `${fixed(ratingOf(i).value)} W${i.unknown ? ` (${T.estimate.toLowerCase()})` : ""}` : "–",
-            () => { i.unknown = false; go("inverter", null); })),
-          row(T.add, null, () => (imagery() ? (go("faces", null), state.faces ?? loadArea()) : addByHand())))],
-        primary: [T.save, preview === null || missing ? null : save],
+          h("h2", {}, T.details),
+          list(...state.arrays.map((a) => row(marked(describe(a), capacityOf(a)?.source === "estimated"), panelsText(a), () => go("detail", a))),
+            power ? row(marked(T.power, !given), power, () => go("power", null)) : null,
+            ...usedInverters().map((inverter, i, all) => row(
+              marked(all.length > 1 ? fill(T.inverterN, { n: i + 1 }) : T.inverter, ratingOf(inverter).source === "estimated"),
+              fill(T.watt, { v: fixed(ratingOf(inverter).value) }), () => go("inverter", null))),
+            row(T.add, null, () => { go("faces", null); if (imagery() && !state.faces) loadArea(); })),
+          h("p", { className: "secondary note" }, T.later)],
+        primary: [T.save, preview === null || !state.arrays.every(complete) ? null : save],
       };
     },
-    saved: () => ({ content: heading(T.saved, T.savedText) }),
+    power() {
+      const common = state.wp || (state.arrays.every((a) => a.wp === state.arrays[0].wp) ? state.arrays[0].wp : "");
+      let typed = null;
+      return {
+        content: [...heading(T.power, T.powerText),
+          list(textRow(T.inWatt, common, (v) => { typed = v; }, numeric(String(PANEL_WP))))],
+        primary: [T.done, () => {
+          if (typed !== null) {
+            state.wp = typed;
+            for (const array of state.arrays) array.wp = "";
+          }
+          back();
+        }],
+      };
+    },
+    inverter() {
+      const used = usedInverters();
+      const label = (i) => fill(T.inverterN, { n: i + 1 });
+      return {
+        content: [...heading(T.inverter, T.inverterText),
+          list(...state.inverters.map((inverter, i) => textRow(state.inverters.length > 1 ? label(i) : T.inWatt,
+            inverter.ac, (v) => { inverter.ac = v; }, numeric(String(wpOn(inverter.id) || ""))))),
+          state.inverters.length > 1 ? h("h2", {}, T.connected) : null,
+          state.inverters.length > 1 ? list(...state.arrays.map((array) => row(describe(array),
+            label(state.inverters.findIndex((i) => i.id === array.inverter)), () => {
+              const ids = state.inverters.map((i) => i.id);
+              array.inverter = ids[(ids.indexOf(array.inverter) + 1) % ids.length];
+              render();
+            }))) : null],
+        primary: [T.done, back],
+        link: used.length && state.inverters.length < Math.min(8, state.arrays.length) ? [T.more, () => {
+          let n = 1;
+          while (state.inverters.some((i) => i.id === `inverter-${n}`)) n += 1;
+          state.inverters.push({ id: `inverter-${n}`, ac: "", rating: null });
+          state.arrays[state.arrays.length - 1].inverter = `inverter-${n}`;
+          render();
+        }] : null,
+      };
+    },
+    detail() {
+      const array = state.current;
+      const cycle = (key, values) => () => { array[key] = values[(values.indexOf(array[key]) + 1) % values.length]; render(); };
+      const typeName = { pitched: T.onRoof, integrated: T.integrated, flat: T.onRack, vertical: T.onWall };
+      const together = h("span", { className: "value" });
+      const sum = () => { const c = capacityOf(array); together.textContent = c ? tag(fill(T.watt, { v: fixed(c.value) }), c) : "–"; };
+      sum();
+      return {
+        content: [...heading(describe(array)),
+          list(array.total === "" ? h("div", { className: "row" }, h("span", {}, T.count), stepper(array, sum))
+            : textRow(T.totalField, array.total, (v) => { array.total = v; sum(); }, numeric("")),
+          array.total === "" ? textRow(T.power, array.wp || state.wp, (v) => { array.wp = v; sum(); }, numeric(String(PANEL_WP))) : null,
+          h("div", { className: "row" }, h("span", {}, T.total), together)),
+          list(row(T.direction, T.names[sector(array.azimuth.value)], () => go("direction")),
+            row(T.tilt, `${fixed(array.tilt.value)}°`, () => go("tilt")),
+            row(T.mounting, typeName[array.type], cycle("type", ["pitched", "integrated", "flat", "vertical"])),
+            row(T.shade, T[`shade${array.shade}`], cycle("shade", ["unknown", "none", "some"])),
+            textRow(T.name, nameOf(array), (v) => { array.name = v; array.named = true; }, { type: "text", maxLength: 120 })),
+          h("button", { type: "button", className: "link danger", on: { click: () => {
+            state.arrays = state.arrays.filter((a) => a !== array);
+            state.trail = state.trail.filter((entry) => entry.current !== array);
+            if (state.arrays.length) return back();
+            state.trail = [{ screen: "home", current: null }];
+            show({ screen: "faces", current: null });
+          } } }, T.remove)],
+        primary: [T.done, () => (capacityOf(array) ? back() : say(T.needCount))],
+      };
+    },
+    saved: () => ({ content: [h("div", { className: "tick", "aria-hidden": "true" }, "✓"),
+      h("div", { className: "centre" }, ...heading(T.saved, T.savedText))] }),
   };
 
-  const ORDER = { home: 0.08, faces: 0.25, direction: 0.4, pitch: 0.45, tilt: 0.45, count: 0.55,
-    power: 0.7, inverter: 0.8, detail: 0.9, review: 0.92, saved: 1 };
-  const MAPPED = ["home", "faces", "direction", "count"];
+  const STEP = { home: 1, faces: 2, review: 3 };
+  const MAPPED = ["home", "faces", "direction", "review"];
   let primary = null;
   let secondary = null;
   function render() {
     document.documentElement.lang = lang;
     $("back").textContent = `‹ ${T.back}`;
     $("back").style.visibility = state.trail.length ? "visible" : "hidden";
-    $("progress").firstElementChild.style.width = `${ORDER[state.screen] * 100}%`;
+    const step = STEP[state.screen] || [...state.trail].reverse().map((e) => STEP[e.screen]).find(Boolean) || 3;
+    $("progress").replaceChildren(...[1, 2, 3].map((n) => h("i", { className: n <= step ? "done" : "" })));
+    $("progress").setAttribute("aria-label", fill(T.step, { n: step }));
+    $("progress").style.visibility = state.screen === "saved" ? "hidden" : "visible";
     $("frame").setAttribute("aria-label", T.map);
     $("message").textContent = state.message;
     const view = state.context ? screens[state.screen]() : { content: [] };
-    const showMap = Boolean(state.context) && imagery() && MAPPED.includes(state.screen);
+    const showMap = Boolean(state.context) && imagery() && MAPPED.includes(state.screen)
+      && (state.screen !== "review" || state.arrays.some(faceOfArray));
     $("map").hidden = !showMap;
     $("layout").classList.toggle("with-map", showMap);
     $("layout").dataset.screen = state.screen;
@@ -633,21 +768,32 @@
     loadPhoto();
     drawMap();
   }
+  /* Typed counts change whether the step is complete, without redrawing it. */
+  $("panel").addEventListener("input", refresh);
+  $("panel").addEventListener("click", refresh);
+  function refresh() {
+    if (state.screen !== "faces" || !state.arrays.length) return;
+    primary = state.arrays.every(complete) ? review : null;
+    $("next").disabled = !primary;
+  }
 
   function fromFile(context) {
     const saved = context.draft;
     if (!saved) {
-      state.inverters = [{ id: "inverter-1", ac: "", unknown: false, rating: null }];
+      state.inverters = [{ id: "inverter-1", ac: "", rating: null }];
       return;
     }
-    state.inverters = saved.inverters.map((i) => ({ id: i.id, ac: i.ac_rating_w.value, unknown: false, rating: i.ac_rating_w }));
+    state.inverters = saved.inverters.map((i) => ({ id: i.id, rating: i.ac_rating_w,
+      // An estimate stays open, so it follows the panels when they change.
+      ac: i.ac_rating_w.source === "estimated" ? "" : String(i.ac_rating_w.value) }));
     state.arrays = saved.arrays.map((a) => {
       const type = a.mounting === "insulated_back" ? "integrated"
         : a.mounting === "close_mount" ? "pitched" : a.tilt_deg.value >= 80 ? "vertical" : "flat";
       const each = /^(\d+) x (\d+(?:\.\d+)?) Wp$/.exec(a.capacity_wp.basis || "");
-      return { id: a.id, name: a.name, inverter: a.inverter, type, azimuth: a.azimuth_deg, tilt: a.tilt_deg,
-        panels: each ? each[1] : "", wp: each ? each[2] : "", total: each ? "" : String(a.capacity_wp.value),
-        capacity: a.capacity_wp, shade: "unknown", face: null, done: true };
+      const assumed = a.capacity_wp.source === "estimated" && each && Number(each[2]) === PANEL_WP;
+      return { id: a.id, name: a.name, named: true, inverter: a.inverter, type, azimuth: a.azimuth_deg, tilt: a.tilt_deg,
+        panels: each ? each[1] : "", counted: a.capacity_wp.source === "confirmed", wp: each && !assumed ? each[2] : "",
+        total: each ? "" : String(a.capacity_wp.value), capacity: a.capacity_wp, shade: "unknown", face: null };
     });
   }
 
@@ -661,8 +807,10 @@
     fromFile(context);
     if (context.imagery) {
       state.view = { ...context.home, span: 50 };
-      loadParcel();
+      loadParcel(true);
     }
     render();
+    // A saved installation opens at the solar day.
+    if (state.arrays.length) review();
   }).catch(fail);
 })();

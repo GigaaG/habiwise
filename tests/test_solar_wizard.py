@@ -81,7 +81,14 @@ def test_data_needs_the_token(
 def test_pages_hold_no_private_data_and_other_paths_do_not_exist(
     app: solar_wizard.WizardApp,
 ) -> None:
-    for path in ("/", "/wizard.js", "/strings.js", "/wizard.css", "/tokens.css"):
+    for path in (
+        "/",
+        "/wizard.js",
+        "/strings.js",
+        "/panels.js",
+        "/wizard.css",
+        "/tokens.css",
+    ):
         status, _, body = app.handle("GET", path, {}, b"")
         assert status == 200 and b"52.1" not in body
     assert app.handle("GET", "/../pyproject.toml", {}, b"")[0] == 404

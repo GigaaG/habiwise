@@ -8,6 +8,7 @@ a surface whose attributes disagree with its geometry gets no direction.
 
 import json
 import math
+import re
 from collections.abc import Callable, Sequence
 from http.client import HTTPException
 from urllib.error import HTTPError
@@ -18,7 +19,13 @@ from habiwise import rd
 from habiwise._provider_http import NoRedirects
 from habiwise.solar_roof import RoofSurface, bearing
 
-ENDPOINT = "https://api.3dbag.nl/collections/pand/items"
+# `latest` serves the newest 3DBAG release; unversioned paths were retired with
+# v20261215 and now redirect to an archive.
+ENDPOINT = "https://api.3dbag.nl/latest/features/collections/pand/items"
+# The server answers with links under the release it served.
+_PAGE = re.compile(
+    r"https://api\.3dbag\.nl/(latest|v[0-9]{8})/features/collections/pand/items\?[^#\s]*"
+)
 ATTRIBUTION = "© 3DBAG by tudelft3d and 3DGI"
 ATTRIBUTION_URL = "https://docs.3dbag.nl/en/copyright/"
 RADIUS_M = 15.0
@@ -82,9 +89,7 @@ def _next_page(document: dict[str, object]) -> str | None:
     links = document.get("links", [])
     assert isinstance(links, list)
     for link in links:
-        if link.get("rel") == "next" and str(link.get("href")).startswith(
-            f"{ENDPOINT}?"
-        ):
+        if link.get("rel") == "next" and _PAGE.fullmatch(str(link.get("href"))):
             return str(link["href"])
     return None
 

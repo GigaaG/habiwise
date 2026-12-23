@@ -16,7 +16,7 @@ from habiwise._provider_http import NoRedirects
 ENDPOINT = "https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0"
 LAYER = "Actueel_orthoHR"
 ATTRIBUTION = "Luchtfoto: Beeldmateriaal Nederland, via PDOK (CC BY 4.0)"
-SPANS_M = (25, 50, 100, 200)
+SPANS_M = (25, 35, 50, 70, 100, 140, 200)
 PIXELS = 1024
 _EARTH_RADIUS = 6_378_137.0
 _MAX_BYTES = 3 * 1024 * 1024
