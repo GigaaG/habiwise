@@ -371,7 +371,7 @@
     return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
   };
   $("frame").addEventListener("pointerdown", (event) => {
-    if (!imagery()) return;
+    if (!imagery() || state.screen === "review") return;
     $("frame").setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, event);
     if (pointers.size === 1) gesture = { start: toImage(event), moved: false, pinch: 0, factor: 1 };
@@ -413,16 +413,36 @@
   $("frame").addEventListener("pointerup", release);
   $("frame").addEventListener("pointercancel", release);
   $("frame").addEventListener("wheel", (event) => {
-    if (!imagery()) return;
+    if (!imagery() || state.screen === "review") return;
     event.preventDefault();
     zoomTo(event.deltaY < 0 ? 2 : 0.5);
   }, { passive: false });
   window.addEventListener("resize", drawMap);
 
+  const NEAR_M = 2.5;
+  /* Ground metres from a position to the nearest edge of an outline. */
+  function distance(position, outline) {
+    const [[px, py], ...points] = ground([position, ...outline]).map(([x, y]) => [x, y]);
+    const local = points.map(([x, y]) => [x - px, y - py]);
+    return Math.min(...local.map(([x1, y1], i) => {
+      const [x2, y2] = local[(i + 1) % local.length];
+      const [dx, dy] = [x2 - x1, y2 - y1];
+      const t = Math.max(0, Math.min(1, -(x1 * dx + y1 * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(x1 + t * dx, y1 + t * dy);
+    }));
+  }
+
   function tapFace(point) {
     // The smallest face under the finger is the one meant (a dormer on a roof).
-    const face = ownFaces().filter((f) => within(point, f.outline))
+    let face = ownFaces().filter((f) => within(point, f.outline))
       .sort((a, b) => area(a.outline) - area(b.outline))[0];
+    // The photo leans tall roofs a little, so a tap just beside one still counts.
+    // It only ever adds: removing takes a tap on the face itself.
+    if (!face) {
+      const near = ownFaces().filter((f) => !arrayOfFace(f))
+        .map((f) => [distance(point, f.outline), f]).sort((a, b) => a[0] - b[0])[0];
+      if (near && near[0] <= NEAR_M) face = near[1];
+    }
     if (!face) return;
     const owner = arrayOfFace(face);
     if (owner) {
@@ -449,7 +469,7 @@
     state.trail.push({ screen: state.screen, current: state.current });
     Object.assign(state, { screen, current, message: "" });
     render();
-    $("panel").scrollTop = 0;
+    $("panel").scrollTop = $("layout").scrollTop = 0;
   }
   function show(previous) {
     Object.assign(state, previous, { message: "" });

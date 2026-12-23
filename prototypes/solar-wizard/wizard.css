@@ -92,8 +92,14 @@ input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--color-b
 .compass { width: 176px; height: 176px; display: block; margin: 0 auto; touch-action: none; cursor: grab; }
 /* The compass needs the room more than the map does. */
 .layout[data-screen="faces"] .map { flex-basis: 50%; }
-.layout[data-screen="review"] .map { flex-basis: 28%; }
-.layout[data-screen="review"] .sheet { flex-basis: 72%; }
+/* On a narrow screen the result scrolls as one page, map included. */
+@media (max-width: 899px) {
+  .layout[data-screen="review"] { display: block; overflow-y: auto; }
+  .layout[data-screen="review"] .map { height: 34dvh; }
+  .layout[data-screen="review"] .panel { overflow: visible; }
+  .layout[data-screen="review"] .actions { position: sticky; bottom: 0; background: #000; padding-top: 8px; }
+}
+.layout[data-screen="review"] .frame { touch-action: pan-y; cursor: default; }
 .layout[data-screen="review"] .panel { padding-top: 12px; }
 .layout[data-screen="direction"] .map { flex-basis: 34%; }
 .layout[data-screen="direction"] .sheet { flex-basis: 66%; }
@@ -108,8 +114,9 @@ input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--color-b
 .dim { fill: rgba(0, 0, 0, .28); pointer-events: none; }
 .dim.house { fill: rgba(0, 0, 0, .55); }
 .face { fill: rgba(255,255,255,.14); stroke: rgba(255,255,255,.85); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.frame:hover .face:hover { fill: rgba(255,255,255,.25); }
-.face.chosen { fill: rgba(10,132,255,.22); stroke: #fff; stroke-width: 2.5; }
+@media (hover: hover) { .frame:hover .face:hover:not(.chosen) { fill: rgba(255,255,255,.25); } }
+/* Strong enough to read as lit on a dark, shaded slate roof too. */
+.face.chosen { fill: rgba(10,132,255,.45); stroke: #fff; stroke-width: 2.5; }
 .panel-shape { fill: #0b1e3f; stroke: #9cc6ff; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .parcel { fill: none; stroke: var(--color-yellow); stroke-width: 2; stroke-dasharray: 8 6; vector-effect: non-scaling-stroke; }
 .pin { fill: var(--color-blue); stroke: #fff; stroke-width: 5; }

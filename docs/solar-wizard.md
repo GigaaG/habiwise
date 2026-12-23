@@ -31,6 +31,9 @@ it; pinch or scroll to zoom.
 2. **Your roofs.** Tap a roof on your parcel and give the number of panels on it.
    Direction and slope come from the face you tap. The panels drawn on it show
    *which* roof you chose; their exact place is an illustration.
+   The aerial photo is not a true orthophoto: tall roofs lean a little (about 2 m
+   on the public building checked), while the outlines sit at ground position. A
+   tap within 2.5 m beside a roof therefore still selects it.
 3. **Your solar day.** The yield of a cloudless day today, in summer or in
    winter, the roofs with their panels, and the details below. Nothing is written
    until you press *Save*.
