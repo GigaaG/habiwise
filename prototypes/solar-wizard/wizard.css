@@ -51,6 +51,7 @@ button:disabled { opacity: .35; cursor: default; }
 :focus-visible { outline: 3px solid var(--color-cyan); outline-offset: 2px; }
 .primary { display: block; width: 100%; min-height: 50px; border-radius: 14px; background: var(--color-blue); font-weight: 600; }
 .link { min-height: 44px; padding: 0 8px; color: var(--color-blue); }
+.actions .link { display: block; margin: 0 auto; }
 .actions .link.unused { visibility: hidden; }
 .link.danger { color: var(--color-red); }
 
@@ -126,6 +127,15 @@ input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--color-b
 .parcel { fill: none; stroke: var(--color-yellow); stroke-width: 2; stroke-dasharray: 8 6; vector-effect: non-scaling-stroke; }
 .pin { fill: var(--color-blue); stroke: #fff; stroke-width: 5; }
 .beam { fill: var(--solar); stroke: #fff; stroke-width: 4; }
+/* Waiting and failing say what happens and what to do. */
+.busy { display: flex; align-items: center; gap: 10px; color: rgba(235, 235, 245, 0.6); }
+.busy i, .mapstate i { width: 20px; height: 20px; border: 2.5px solid rgba(235,235,245,.25); border-top-color: #fff; border-radius: 50%; animation: spin .9s linear infinite; }
+.mapstate { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 16px; pointer-events: none; text-shadow: 0 1px 4px #000; }
+.mapstate p { margin: 0; font-size: 15px; }
+.mapstate button { pointer-events: auto; background: rgba(58,58,60,.95); border-radius: 22px; padding: 0 20px; }
+.mapstate.failed i { display: none; }
+.result { min-height: 196px; }
+@keyframes spin { to { transform: rotate(1turn); } }
 /* Motion says where you are going; it is short and never in the way. */
 .arrive { animation: arrive .35s ease-out both; }
 .panel.forward { animation: forward .35s cubic-bezier(.2,.8,.2,1) both; }
@@ -140,4 +150,4 @@ button { touch-action: manipulation; }
 .link:active { opacity: .5; }
 button.row:active { background: #3a3a3c; }
 .progress i { transition: background-color .35s; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } .busy i, .mapstate i { animation: spin 2s linear infinite !important; } }

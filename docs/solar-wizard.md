@@ -46,6 +46,18 @@ how the panels are mounted. Under *Details* you can change the panel power,
 inverters, and per roof the direction, slope, mounting, shade and name. Reopening
 the wizard starts at the solar day.
 
+## When something goes wrong
+
+Waiting and failing are named on screen with a way on: the wizard not reachable,
+the aerial photo or the roof data unavailable (retry, or add the roof by hand),
+the yield not calculated (saving still works) and a failed save. What you entered
+stays. If the solar file changed while the wizard was open, you are told, and
+saving a second time replaces it; the previous version is kept.
+
+A reload of the tab restores what you entered. For this the browser keeps the
+entries and the map position in `sessionStorage` until you save or close the tab.
+The browser's back button, and the swipe on iOS, go one step back.
+
 ## What is recorded
 
 Every value keeps its source: **confirmed** (you gave it), **derived** (from roof
@@ -66,7 +78,7 @@ comment and is not calculated.
 Settings the wizard does not show (albedo, elevation, losses, temperature
 coefficient, inverter efficiency) are kept; comments you added by hand are not.
 The previous file is saved as `solar.previous.local.toml`. If the file changed
-while the wizard was open, saving is refused. The parcel and roof outlines are not
+while the wizard was open, the first save is refused. The parcel and roof outlines are not
 stored.
 
 ## Data sources and privacy

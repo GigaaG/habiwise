@@ -14,7 +14,7 @@
   const state = {
     context: null, screen: "home", trail: [], view: null,
     arrays: [], inverters: [], base: null, current: null,
-    faces: null, parcel: [], removed: new Map(), pressed: null, fresh: null, motion: "", wp: "", day: "today", preview: null, message: "",
+    faces: null, parcel: [], removed: new Map(), pressed: null, fresh: null, motion: "", wp: "", photoFailed: false, roofsFailed: false, saving: false, retrySave: false, problem: "", day: "today", preview: null, message: "",
   };
 
   /* ---------- helpers ---------- */
@@ -59,7 +59,8 @@
       method: body ? "POST" : "GET",
       headers: { "X-Habiwise-Token": token, ...(body && { "Content-Type": "application/json" }) },
       body: body ? JSON.stringify(body) : undefined,
-    });
+      signal: AbortSignal.timeout?.(30000),
+    }).catch(() => { throw Object.assign(new Error("offline"), { code: "offline" }); });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
       throw Object.assign(new Error(error.message || response.statusText), { code: error.error });
@@ -71,7 +72,7 @@
     state.message = message;
     $("message").textContent = message;
   }
-  const fail = (error) => say(T[error.code === "token" || error.code === "conflict" ? error.code : "failed"]);
+  const fail = (error) => say(T[["token", "offline"].includes(error.code) ? error.code : "failed"]);
 
   /* ---------- roofs in words ---------- */
   const slopeOf = (tilt) => (tilt >= 75 ? "upright" : tilt > 50 ? "steep" : tilt >= 25 ? "normal" : "gentle");
@@ -231,6 +232,8 @@
     const key = `${lat},${lon},${span}`;
     if (key === photoKey) return;
     photoKey = key;
+    state.photoFailed = false;
+    mapState();
     try {
       const blob = await api(`/api/imagery?lat=${lat}&lon=${lon}&span=${span}`);
       if (key !== photoKey) return;
@@ -252,10 +255,22 @@
       void photo.offsetWidth;
       photo.classList.add("arrive");
       applyCamera();
+      mapState();
     } catch (error) {
+      if (key !== photoKey) return;
       photoKey = "";
-      fail(error);
+      state.photoFailed = true;
+      mapState();
     }
+  }
+  /* What the map is waiting for, or why it is empty. */
+  function mapState() {
+    const failed = state.photoFailed;
+    $("mapstate").hidden = !failed && Boolean($("photo").geo);
+    $("mapstate").classList.toggle("failed", failed);
+    $("mapstate-text").textContent = failed ? T.noPhoto : T.loadingMap;
+    $("mapstate-retry").textContent = T.retry;
+    $("mapstate-retry").hidden = !failed;
   }
   function applyCamera() {
     if (!state.view || $("map").hidden) return;
@@ -318,7 +333,7 @@
         state.parcel = result.outline;
         render();
         loadArea();
-      }).catch(() => {});
+      }).catch(() => { if (run === parcelRun) { state.parcel = []; loadArea(); } });
   }
   let areaRun = 0;
   let areaPending = false;
@@ -327,11 +342,17 @@
     const run = ++areaRun;
     const { lat, lon } = state.anchor || state.view;
     state.faces = null;
+    state.roofsFailed = false;
     // An enrichment: the roof can also be added by hand when this is unavailable.
     const result = await api(`/api/roofs?lat=${lat.toFixed(7)}&lon=${lon.toFixed(7)}`)
-      .catch(() => ({ surfaces: [] }));
+      .catch(() => null);
     if (run !== areaRun) return;
     areaPending = false;
+    if (!result) {
+      state.faces = [];
+      state.roofsFailed = true;
+      return render();
+    }
     // Gutters and dormer cheeks would only add noise to the choice.
     state.faces = result.surfaces.filter((f) => area(f.outline) >= 6);
     layouts.clear();
@@ -486,7 +507,7 @@
     drawMap();
   }
   $("frame").addEventListener("pointerdown", (event) => {
-    if (!movable() || event.target.closest("a")) return;
+    if (!movable() || event.target.closest("a, button")) return;
     halt();
     $("frame").setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, event);
@@ -629,7 +650,9 @@
     state.arrays.push(array);
     go("direction", array);
   }
+  let previewRun = 0;
   async function review() {
+    const run = ++previewRun;
     state.preview = null;
     if (state.screen !== "review") go("review", null);
     else render();
@@ -638,17 +661,39 @@
       const now = new Date();
       const day = { today: `${year}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`,
         summer: `${year}-06-21`, winter: `${year}-12-21` }[state.day];
-      state.preview = (await api("/api/preview", { draft: draft(), date: day })).preview || false;
-    } catch (error) { fail(error); }
+      const result = await api("/api/preview", { draft: draft(), date: day });
+      if (run !== previewRun) return;
+      state.preview = result.preview || false;
+      say("");
+    } catch (error) {
+      if (run !== previewRun) return;
+      state.preview = "failed";
+      if (error.code === "token") fail(error);
+    }
     render();
   }
   async function save() {
+    state.saving = true;
+    state.message = "";
+    render();
     try {
       const result = await api("/api/save", { draft: draft(), base: state.base, confirm: true });
       state.base = result.base;
       state.trail = [];
       state.screen = "saved";
-    } catch (error) { fail(error); }
+      state.motion = "forward";
+      state.retrySave = false;
+      forget();
+    } catch (error) {
+      state.retrySave = true;
+      if (error.code === "conflict") {
+        // Keep what was entered; saving again is then a deliberate choice.
+        state.base = (await api("/api/context").catch(() => ({ base: state.base }))).base;
+        state.message = T.conflict;
+      } else state.message = error.code === "offline" ? T.saveOffline
+        : error.code === "token" ? T.token : T.saveFailed;
+    }
+    state.saving = false;
     render();
   }
 
@@ -745,13 +790,14 @@
   const marked = (label, estimated) => h("span", {}, label,
     estimated ? h("small", {}, T.estimate) : null);
 
+  const busy = (text) => h("p", { className: "busy", role: "status" }, h("i", { "aria-hidden": "true" }), text);
+
   /* Each screen: its content, the one filled button, and at most one link. */
   const screens = {
     home() {
       const map = imagery();
-      const text = houseFaces().length ? T.homeHouse : plotSize() ? T.homePlot : T.homeText;
       return {
-        content: heading(map ? T.home : T.homeNoMap, map ? text : T.homeNoMapText),
+        content: heading(map ? T.home : T.homeNoMap, map ? T.homeText : T.homeNoMapText),
         primary: [map ? T.homeYes : T.start, () => {
           go("faces", null);
           if (!map) state.faces = [];
@@ -766,16 +812,20 @@
       const ready = state.arrays.length && state.arrays.every(complete);
       const chosen = state.arrays.length
         ? [h("p", { className: "caption" }, T.count), h("div", { className: "list" }, ...state.arrays.map(roofRow))] : [];
-      const title = none && !state.arrays.length ? (imagery() ? T.noFaces : T.faces) : T.faces;
+      const down = state.roofsFailed && !state.arrays.length;
+      const retry = () => { loadArea(); render(); };
+      const title = down ? T.roofsDown : none && !state.arrays.length ? (imagery() ? T.noFaces : T.faces) : T.faces;
       const counting = state.arrays.some((a) => a.total === "" && !(number(a.panels) > 0));
       // One line under the title at all times, so nothing below it jumps.
-      const text = loading ? T.loading : counting ? T.howMany
-        : none && !state.arrays.length ? (imagery() ? T.noFacesText : null) : T.facesText;
+      const text = loading ? null : down ? T.roofsDownText : counting ? T.howMany
+        : none && !state.arrays.length ? (imagery() ? T.noFacesText : null)
+        : state.arrays.some(faceOfArray) ? T.moreText : T.facesText;
       return {
-        content: [...heading(title, text), ...chosen],
-        primary: none && !state.arrays.length ? [T.addOwn, addByHand]
+        content: [...heading(title, text), loading ? busy(T.loading) : null, ...chosen],
+        primary: down ? [T.retry, retry] : none && !state.arrays.length ? [T.addOwn, addByHand]
           : [T.next, ready ? review : null],
-        link: loading || (none && !state.arrays.length) ? null : [none ? T.addOwn : T.missing, addByHand],
+        link: down ? [T.addOwn, addByHand] : none && !state.arrays.length ? null
+          : [none || loading ? T.addOwn : T.missing, addByHand],
       };
     },
     direction() {
@@ -829,8 +879,11 @@
       return {
         content: [...heading(T.day, imagery() && state.arrays.some(faceOfArray) ? T.drawn : null),
           preview === false ? h("p", { className: "secondary" }, T.noChart) : days,
-          preview ? h("p", { className: "yield" }, h("strong", {}, fill(T.kwh, { v: fixed(preview.total_kwh, 1) })), ` ${T.onDay[state.day]}`) : null,
-          preview ? chart(preview) : null,
+          // The same room while waiting, so nothing below jumps.
+          preview === false ? null : h("div", { className: "result" }, ...(preview === null ? [busy(T.computing)]
+            : preview === "failed" ? [h("p", { className: "secondary" }, T.noPreview),
+              h("button", { type: "button", className: "link", on: { click: () => review() } }, T.retry)]
+              : [h("p", { className: "yield" }, h("strong", {}, fill(T.kwh, { v: fixed(preview.total_kwh, 1) })), ` ${T.onDay[state.day]}`), chart(preview)])),
           h("h2", {}, T.details),
           list(...state.arrays.map((a) => row(marked(nameOf(a), a.tilt?.source === "estimated" && a.type !== "flat"), panelsText(a), () => go("detail", a))),
             power ? row(marked(T.power, !given), power, () => go("power", null)) : null,
@@ -842,7 +895,8 @@
             }),
             row(T.add, null, () => { go("faces", null); if (imagery() && !state.faces) loadArea(); })),
           h("p", { className: "secondary note" }, T.later)],
-        primary: [T.save, preview === null || !state.arrays.every(complete) ? null : save],
+        primary: [state.saving ? T.saving : state.retrySave ? T.retrySave : T.save,
+          preview === null || state.saving || !state.arrays.every(complete) ? null : save],
       };
     },
     power() {
@@ -902,7 +956,8 @@
             row(T.mounting, typeName[array.type], cycle("type", ["pitched", "integrated", "flat", "vertical"])),
             row(T.shade, T[`shade${array.shade}`], cycle("shade", ["unknown", "none", "some"])),
             textRow(T.name, nameOf(array), (v) => { array.name = v; array.named = true; }, { type: "text", maxLength: 120 })),
-          h("button", { type: "button", className: "link danger", on: { click: () => {
+          h("button", { type: "button", className: "link danger", on: { click: (event) => {
+            if (event.target.textContent !== T.removeSure) return (event.target.textContent = T.removeSure);
             state.arrays = state.arrays.filter((a) => a !== array);
             state.trail = state.trail.filter((entry) => entry.current !== array);
             if (state.arrays.length) return back();
@@ -912,6 +967,7 @@
         primary: [T.done, () => (capacityOf(array) ? back() : say(T.needCount))],
       };
     },
+    error: () => ({ content: heading(T.cannotOpen, state.problem), primary: [T.retry, start] }),
     saved: () => ({ content: [h("div", { className: "tick", "aria-hidden": "true" }, "✓"),
       h("div", { className: "centre" }, ...heading(T.saved, T.savedText))] }),
   };
@@ -931,7 +987,10 @@
     $("progress").style.visibility = state.screen === "saved" ? "hidden" : "visible";
     $("frame").setAttribute("aria-label", T.map);
     $("message").textContent = state.message;
-    const view = state.context ? screens[state.screen]() : { content: [] };
+    guard();
+    remember();
+    const view = state.context || state.screen === "error" ? screens[state.screen]()
+      : { content: [busy(T.opening)] };
     const showMap = Boolean(state.context) && imagery() && MAPPED.includes(state.screen)
       && (state.screen !== "review" || state.arrays.some(faceOfArray));
     $("map").hidden = !showMap;
@@ -958,7 +1017,7 @@
     $("credit").replaceChildren(`${credit.imagery} · ${credit.parcel} · `,
       h("a", { href: credit.roofs_url, target: "_blank", rel: "noreferrer" }, credit.roofs));
     frameRoofs();
-    if (!flight) loadPhoto();
+    if (!flight && !state.photoFailed) loadPhoto();
     applyCamera();
   }
   /* Typed counts change whether the step is complete, without redrawing it. */
@@ -990,20 +1049,78 @@
     });
   }
 
+  /* What was entered survives a reload of this tab, and nothing else: it is
+     cleared on saving and ignored when the file has changed meanwhile. */
+  const KEY = "habiwise-solar-wizard";
+  function remember() {
+    if (!state.context || state.screen === "saved" || state.screen === "error") return;
+    const screens = [...state.trail.map((e) => e.screen), state.screen];
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify({ base: state.base, arrays: state.arrays, inverters: state.inverters,
+        wp: state.wp, anchor: state.anchor || null,
+        at: screens.includes("review") ? "review" : screens.includes("faces") ? "faces" : "home" }));
+    } catch { /* private mode: the wizard works, a reload starts over */ }
+  }
+  function forget() {
+    try { sessionStorage.removeItem(KEY); } catch { /* nothing kept */ }
+  }
+  function recall(context) {
+    try {
+      const kept = JSON.parse(sessionStorage.getItem(KEY));
+      return kept && kept.base === context.base && (kept.arrays.length || kept.at !== "home") ? kept : null;
+    } catch { return null; }
+  }
+
+  /* The browser's back (and iOS's swipe) goes one step back, not away. */
+  let guarded = false;
+  function guard() {
+    if (guarded || !state.trail.length) return;
+    history.pushState(1, "");
+    guarded = true;
+  }
+  window.addEventListener("popstate", () => {
+    guarded = false;
+    if (state.trail.length) back();
+  });
+
+  $("mapstate-retry").addEventListener("click", () => loadPhoto());
+  $("panel").addEventListener("input", remember);
   $("back").addEventListener("click", back);
   $("next").addEventListener("click", () => primary?.());
   $("other").addEventListener("click", () => secondary?.());
-  render();
-  api("/api/context").then((context) => {
-    state.context = context;
-    state.base = context.base;
-    fromFile(context);
-    if (context.imagery) {
-      state.view = { ...context.home, span: 50 };
-      loadParcel();
-    }
+  function start() {
+    state.screen = "home";
+    state.context = null;
     render();
-    // A saved installation opens at the solar day.
-    if (state.arrays.length) review();
-  }).catch(fail);
+    api("/api/context").then((context) => {
+      state.context = context;
+      state.base = context.base;
+      fromFile(context);
+      const kept = recall(context);
+      if (kept) Object.assign(state, { arrays: kept.arrays, inverters: kept.inverters, wp: kept.wp });
+      if (context.imagery) {
+        state.view = { ...(kept?.anchor || context.home), span: 50 };
+        mapState();
+        loadParcel();
+      } else if (kept) state.faces = [];
+      if (kept && kept.at !== "home") {
+        state.trail = [{ screen: "home", current: null }];
+        if (kept.at === "review" && kept.arrays.every(complete)) {
+          state.trail.push({ screen: "faces", current: null });
+          state.screen = "review";
+          return review();
+        }
+        state.screen = "faces";
+        return render();
+      }
+      render();
+      // A saved installation opens at the solar day.
+      if (state.arrays.length) review();
+    }).catch((error) => {
+      state.screen = "error";
+      state.problem = error.code === "token" ? T.token : error.code === "offline" ? T.offline : T.failed;
+      render();
+    });
+  }
+  start();
 })();
