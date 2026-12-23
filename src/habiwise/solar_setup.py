@@ -49,6 +49,7 @@ def draft_of(installation: SolarInstallation) -> dict[str, object]:
                 "azimuth_deg": _value(item.azimuth_deg),
                 "tilt_deg": _value(item.tilt_deg),
                 "shade": item.shade.value if item.shade else "unknown",
+                "roof_ref": item.roof_ref,
             }
             for item in installation.arrays
         ],
@@ -81,10 +82,13 @@ def build_table(
                 "azimuth_deg",
                 "tilt_deg",
                 "shade",
+                "roof_ref",
             ),
         )
         if table.get("shade") == "unknown":
             del table["shade"]
+        if table.get("roof_ref") is None:
+            table.pop("roof_ref", None)
         for key in ("capacity_wp", "azimuth_deg", "tilt_deg"):
             value = table.get(key)
             # Every geometry value must say where it came from.

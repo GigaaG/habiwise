@@ -47,9 +47,10 @@ When your roof is missing, or without Dutch data, turn a compass arrow and pick
 how the panels are mounted. Under *Details* you can change the panel power,
 inverters, and per roof the direction, slope, mounting, shade and name. Reopening
 the wizard starts at the solar day with what was saved. Roofs chosen on the map
-are found again by their direction; flat roofs, roofs added by hand and roofs
-of another building than the one at your address stay in the list but are not
-drawn on the photo.
+are found again, flat ones too, so tapping one does not count it twice. Roofs
+added by hand stay in the list but are not drawn on the photo, like roofs far
+from your address. If the building data has changed meanwhile, the wizard says
+which saved roof it can no longer place.
 
 ## When something goes wrong
 

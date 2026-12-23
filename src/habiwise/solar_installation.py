@@ -26,6 +26,7 @@ from habiwise.startup import ConfigurationError
 MAX_ARRAYS = 16
 MAX_INVERTERS = 8
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+_ROOF_REF = re.compile(r"[0-9a-f]{8}")
 _MAX_TEXT = 120
 
 DEFAULT_SYSTEM_LOSS = 0.14
@@ -97,6 +98,8 @@ class PvArray:
     temperature_coefficient_per_k: Quantity
     shade: Shade | None = None
     """None when the household has not said."""
+    roof_ref: str | None = None
+    """Opaque mark of the roof face it was chosen on; it has no effect on output."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,6 +222,7 @@ def _array(entry: dict[str, object], path: str, inverters: set[str]) -> PvArray:
             "system_loss_fraction",
             "temperature_coefficient_per_k",
             "shade",
+            "roof_ref",
         },
     )
     inverter = entry.get("inverter")
@@ -257,6 +261,7 @@ def _array(entry: dict[str, object], path: str, inverters: set[str]) -> PvArray:
             required=False,
         ),
         _shade(entry, path),
+        _roof_ref(entry, path),
     )
 
 
@@ -269,6 +274,15 @@ def _shade(entry: Mapping[str, object], path: str) -> Shade | None:
     except ValueError:
         options = ", ".join(item.value for item in Shade)
         raise ConfigurationError(f"{path}.shade must be one of {options}.") from None
+
+
+def _roof_ref(entry: Mapping[str, object], path: str) -> str | None:
+    value = entry.get("roof_ref")
+    if value is None:
+        return None
+    if not isinstance(value, str) or _ROOF_REF.fullmatch(value) is None:
+        raise ConfigurationError(f"{path}.roof_ref must be 8 hexadecimal digits.")
+    return value
 
 
 def _azimuth(entry: dict[str, object], path: str) -> Quantity:

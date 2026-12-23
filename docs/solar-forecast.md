@@ -53,7 +53,9 @@ Each array: `id`, optional `name`, `inverter`, `capacity_wp`, `azimuth_deg`,
 `tilt_deg`, optional `mounting` (`open_rack`, `close_mount`, `insulated_back`),
 `system_loss_fraction`, `temperature_coefficient_per_k` and `shade` (`none` or
 `some`: what the household says; recorded, **not yet counted** in the
-forecast). Optional `[site]`:
+forecast). The wizard also writes `roof_ref`, an opaque mark of the chosen roof
+face so that it recognises it again; it does not affect the forecast. Optional
+`[site]`:
 `albedo` and `elevation_m`. Optional `revision` is yours to raise when you
 change the file. Unknown fields, ranges, duplicates and unused inverters are
 rejected, and messages never repeat what you typed.

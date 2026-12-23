@@ -97,7 +97,7 @@
     while (state.arrays.some((a) => a.id === `array-${index}`)) index += 1;
     return { id: `array-${index}`, name: "", named: false, inverter: state.inverters[0].id,
       type: "pitched", azimuth: null, tilt: null, panels: "", counted: false, wp: "", total: "",
-      capacity: null, shade: "unknown", face: null };
+      capacity: null, shade: "unknown", face: null, ref: null };
   }
   const wpOf = (a) => number(a.wp) || number(state.wp);
   function capacityOf(array) {
@@ -130,7 +130,7 @@
       inverters: usedInverters().map((i) => ({ id: i.id, ac_rating_w: ratingOf(i) })),
       arrays: state.arrays.map((a) => ({
         id: a.id, name: nameOf(a), inverter: a.inverter, mounting: mounting[a.type],
-        capacity_wp: capacityOf(a), azimuth_deg: a.azimuth, tilt_deg: a.tilt, shade: a.shade,
+        capacity_wp: capacityOf(a), azimuth_deg: a.azimuth, tilt_deg: a.tilt, shade: a.shade, roof_ref: a.ref,
       })),
     };
   }
@@ -204,6 +204,11 @@
     return own.length ? own : all;
   }
   const arrayOfFace = (face) => state.arrays.find((a) => a.face === face.id);
+  /* Saved with a roof, so the same face is recognised on reopening. A mark of
+     its outline (FNV-1a), not an address or a position. */
+  const refOf = (face) => [...JSON.stringify(face.outline)]
+    .reduce((hash, c) => Math.imul(hash ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261)
+    .toString(16).padStart(8, "0");
   const faceOfArray = (array) => (state.faces || []).find((f) => f.id === array.face);
   const layouts = new Map();
   function panelsOn(array, scale = 1) {
@@ -383,7 +388,10 @@
     spots.clear();
     // Reopened from the file: find the faces its values were taken from.
     for (const array of state.arrays) {
-      if (array.face || array.azimuth?.basis !== ROOF) continue;
+      if (array.face) continue;
+      const same = array.ref && state.faces.find((f) => !arrayOfFace(f) && refOf(f) === array.ref);
+      if (same) array.face = same.id;
+      if (same || array.azimuth?.basis !== ROOF) continue;
       array.face = state.faces.find((f) => f.azimuth_deg !== null && !arrayOfFace(f)
         && Math.round(f.azimuth_deg * 10) / 10 % 360 === array.azimuth.value
         && (array.tilt.basis !== ROOF || Math.round(f.tilt_deg) === array.tilt.value))?.id || null;
@@ -656,6 +664,7 @@
     }
     const array = newArray();
     array.face = face.id;
+    array.ref = refOf(face);
     const flat = face.tilt_deg < 10;
     array.type = flat ? "flat" : "pitched";
     if (face.azimuth_deg !== null && !flat)
@@ -902,7 +911,10 @@
       const title = down ? T.roofsDown : none && !state.arrays.length ? (imagery() ? T.noFaces : T.faces) : T.faces;
       const counting = state.arrays.some((a) => a.total === "" && !(number(a.panels) > 0));
       // One line under the title at all times, so nothing below it jumps.
-      const text = loading ? null : down ? T.roofsDownText : counting ? T.howMany
+      // The building data changed: say so, or the same roof is easily tapped twice.
+      const unplaced = state.faces?.length && state.arrays.find((a) => a.ref && !faceOfArray(a));
+      const text = loading ? null : down ? T.roofsDownText
+        : unplaced ? fill(T.unplaced, { r: nameOf(unplaced) }) : counting ? T.howMany
         : none && !state.arrays.length ? (imagery() ? T.noFacesText : null)
         : state.arrays.some(faceOfArray) ? T.moreText : T.facesText;
       return {
@@ -1164,7 +1176,7 @@
       const assumed = a.capacity_wp.source === "estimated" && each && Number(each[2]) === PANEL_WP;
       return { id: a.id, name: a.name, named: true, inverter: a.inverter, type, azimuth: a.azimuth_deg, tilt: a.tilt_deg,
         panels: each ? each[1] : "", counted: a.capacity_wp.source === "confirmed", wp: each && !assumed ? each[2] : "",
-        total: each ? "" : String(a.capacity_wp.value), capacity: a.capacity_wp, shade: a.shade, face: null };
+        total: each ? "" : String(a.capacity_wp.value), capacity: a.capacity_wp, shade: a.shade, face: null, ref: a.roof_ref };
     });
     // A name the wizard made up keeps following the roof.
     for (const array of state.arrays) {

@@ -177,6 +177,7 @@ def test_a_file_changed_elsewhere_is_not_overwritten(
         {"capacity_wp": quantity(0)},
         {"name": ""},
         {"shade": "lots"},
+        {"roof_ref": "Kerkstraat 1"},
         {"inverter": "missing"},
     ],
 )
@@ -295,3 +296,24 @@ def test_reopening_keeps_a_second_inverter_and_its_roof(
         "Shed",
         "inverter-2",
     )
+
+
+def test_reopening_keeps_which_face_a_flat_roof_was(
+    app: solar_wizard.WizardApp,
+) -> None:
+    value = draft()
+    value["arrays"][0] |= {"mounting": "open_rack", "roof_ref": "0a1b2c3d"}
+    assert call(app, "/api/save", {"draft": value, "confirm": True})[0] == 200
+    context = call(app, "/api/context")[1]
+    assert context["draft"]["arrays"][0]["roof_ref"] == "0a1b2c3d"
+    body = {"draft": context["draft"], "base": context["base"], "confirm": True}
+    assert call(app, "/api/save", body)[0] == 200
+    assert load_installation(app.solar_path).arrays[0].roof_ref == "0a1b2c3d"
+
+
+def test_a_roof_added_by_hand_has_no_face(app: solar_wizard.WizardApp) -> None:
+    value = draft()
+    value["arrays"][0]["roof_ref"] = None
+    assert call(app, "/api/save", {"draft": value, "confirm": True})[0] == 200
+    assert "roof_ref" not in app.solar_path.read_text(encoding="utf-8")
+    assert call(app, "/api/context")[1]["draft"]["arrays"][0]["roof_ref"] is None
