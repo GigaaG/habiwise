@@ -23,12 +23,15 @@ production profile.
 ## Steps
 
 Three steps, in your device's language (Dutch or English). Drag the map to move
-it; pinch or scroll to zoom.
+it; pinch or scroll to zoom. The map flies to your house and roofs; with reduced motion
+it moves there directly.
 
 1. **Your home.** The building at your address is lit on the aerial photo, with
    your cadastral parcel in yellow. Without roof data the parcel is lit instead;
    a plot larger than 100 m (a street or estate) is not shown.
-2. **Your roofs.** Tap a roof on your parcel and give the number of panels on it.
+2. **Your roofs.** Each roof you can choose carries a small plus. Tap a roof and
+   give the number of panels on it; tapping it again removes it, and once more
+   brings it back with what you typed.
    Direction and slope come from the face you tap. The panels drawn on it show
    *which* roof you chose; their exact place is an illustration.
    The aerial photo is not a true orthophoto: tall roofs lean a little (about 2 m

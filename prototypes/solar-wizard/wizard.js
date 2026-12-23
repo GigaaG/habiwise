@@ -14,7 +14,7 @@
   const state = {
     context: null, screen: "home", trail: [], view: null,
     arrays: [], inverters: [], base: null, current: null,
-    faces: null, parcel: [], wp: "", day: "today", preview: null, message: "",
+    faces: null, parcel: [], removed: new Map(), pressed: null, fresh: null, motion: "", wp: "", day: "today", preview: null, message: "",
   };
 
   /* ---------- helpers ---------- */
@@ -148,11 +148,12 @@
     const [x, y] = merc(lat, lon);
     return [(x - e.left) / e.size * 1024, (e.top - y) / e.size * 1024];
   }
-  /* The square image covers the frame, so one scale applies to both axes. */
+  /* Photo and overlay are one square as long as the frame's longest side,
+     centred on it, so one scale applies to both axes. */
   function frame() {
     const box = $("frame").getBoundingClientRect();
-    const scale = Math.max(box.width, box.height) / 1024;
-    return { box, scale };
+    const long = Math.max(box.width, box.height);
+    return { box, long, scale: long / 1024 };
   }
   function toImage(event) {
     const { box, scale } = frame();
@@ -216,26 +217,86 @@
     return layouts.get(key);
   }
 
+  /* The camera (`state.view`) moves freely; photos are fetched for where it is
+     heading and laid over their own ground until then, so nothing jumps. */
+  const MIN_SPAN = 15;
+  const MAX_SPAN = 200;
+  const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let photoKey = "";
-  async function loadPhoto() {
-    const { lat, lon, span } = state.view;
-    const key = `${lat.toFixed(7)},${lon.toFixed(7)},${span}`;
+  async function loadPhoto(view = state.view) {
+    const spans = state.context.spans;
+    const span = spans.find((value) => value >= view.span * 1.1) || spans[spans.length - 1];
+    const lat = view.lat.toFixed(7);
+    const lon = view.lon.toFixed(7);
+    const key = `${lat},${lon},${span}`;
     if (key === photoKey) return;
     photoKey = key;
     try {
-      const blob = await api(`/api/imagery?lat=${lat.toFixed(7)}&lon=${lon.toFixed(7)}&span=${span}`);
+      const blob = await api(`/api/imagery?lat=${lat}&lon=${lon}&span=${span}`);
       if (key !== photoKey) return;
-      URL.revokeObjectURL($("photo").src);
-      $("photo").src = URL.createObjectURL(blob);
-      $("photo").style.transform = $("overlay").style.transform = "";
-      drawMap();
+      const url = URL.createObjectURL(blob);
+      const probe = new Image();
+      probe.src = url;
+      await probe.decode();
+      if (key !== photoKey) return URL.revokeObjectURL(url);
+      const [under, photo] = [$("under"), $("photo")];
+      if (photo.geo) {
+        URL.revokeObjectURL(under.src);
+        under.src = photo.src;
+        under.geo = photo.geo;
+      }
+      const [x, y] = merc(Number(lat), Number(lon));
+      photo.src = url;
+      photo.geo = { x, y, size: span / Math.cos(Number(lat) * Math.PI / 180) };
+      photo.classList.remove("arrive");
+      void photo.offsetWidth;
+      photo.classList.add("arrive");
+      applyCamera();
     } catch (error) {
       photoKey = "";
       fail(error);
     }
   }
-  /* Centre the picture on these positions, as close as leaves them some air. */
-  function fitTo(positions, air, box = frame().box) {
+  function applyCamera() {
+    if (!state.view || $("map").hidden) return;
+    const { box, long } = frame();
+    const e = extent();
+    const [cx, cy] = [e.left + e.size / 2, e.top - e.size / 2];
+    for (const layer of [$("under"), $("photo"), $("overlay")]) {
+      Object.assign(layer.style, { width: `${long}px`, height: `${long}px`,
+        left: `${(box.width - long) / 2}px`, top: `${(box.height - long) / 2}px` });
+      const geo = layer.geo;
+      if (geo) layer.style.transform = `translate(${(geo.x - cx) / e.size * long}px, ${(cy - geo.y) / e.size * long}px) scale(${geo.size / e.size})`;
+    }
+    drawMap();
+  }
+  let flight = 0;
+  function halt() {
+    cancelAnimationFrame(flight);
+    flight = 0;
+  }
+  /* One eased movement from where the camera is to where it should be. */
+  function moveTo(target, animate = true) {
+    halt();
+    const from = { ...state.view };
+    loadPhoto(target);
+    if (!animate || still() || !$("photo").geo) {
+      Object.assign(state.view, target);
+      return applyCamera();
+    }
+    const start = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, Math.max(0, (now - start) / 700));
+      const k = t < 0.5 ? 4 * t * t * t : 1 - (2 - 2 * t) ** 3 / 2;
+      Object.assign(state.view, { lat: from.lat + (target.lat - from.lat) * k,
+        lon: from.lon + (target.lon - from.lon) * k, span: from.span * (target.span / from.span) ** k });
+      applyCamera();
+      flight = t < 1 ? requestAnimationFrame(step) : 0;
+    };
+    flight = requestAnimationFrame(step);
+  }
+  /* The view that centres these positions, as close as leaves them some air. */
+  function viewOf(positions, air, box = frame().box) {
     const points = positions.map((p) => merc(...p));
     const xs = points.map((p) => p[0]);
     const ys = points.map((p) => p[1]);
@@ -243,11 +304,10 @@
     const long = Math.max(box.width, box.height) || 1;
     const size = Math.max((Math.max(...xs) - Math.min(...xs)) * long / (box.width || long),
       (Math.max(...ys) - Math.min(...ys)) * long / (box.height || long)) * Math.cos(lat * Math.PI / 180) * air;
-    const spans = state.context.spans;
-    Object.assign(state.view, { lat, lon, span: spans.find((span) => span >= size) || spans[spans.length - 1] });
+    return { lat, lon, span: Math.min(MAX_SPAN, Math.max(MIN_SPAN, size)) };
   }
   let parcelRun = 0;
-  function loadParcel(frameIt) {
+  function loadParcel() {
     const run = ++parcelRun;
     const { lat, lon } = state.view;
     state.anchor = { lat, lon };
@@ -256,7 +316,6 @@
       .then((result) => {
         if (run !== parcelRun) return;
         state.parcel = result.outline;
-        if (frameIt && plotSize()) fitTo(state.parcel, 1.15);
         render();
         loadArea();
       }).catch(() => {});
@@ -276,6 +335,7 @@
     // Gutters and dormer cheeks would only add noise to the choice.
     state.faces = result.surfaces.filter((f) => area(f.outline) >= 6);
     layouts.clear();
+    spots.clear();
     // Reopened from the file: find the faces its values were taken from.
     for (const array of state.arrays) {
       if (array.face || array.azimuth?.basis !== ROOF || array.tilt?.basis !== ROOF) continue;
@@ -285,6 +345,11 @@
     }
     // On the first step a dragged map stays where it was put.
     if (state.screen !== "home") framed = "";
+    // Without a building to show, the plot is the next best thing to fly to.
+    else if (!framed && plotSize() && !houseFaces().length) {
+      framed = "home";
+      moveTo(viewOf(state.parcel, 1.15));
+    }
     render();
   }
   /* The building at the address, or the largest one on the plot. */
@@ -306,8 +371,59 @@
       : state.screen === "review" ? state.arrays.map(faceOfArray).filter(Boolean) : [];
     if (!faces.length || framed === state.screen) return;
     framed = state.screen;
-    const { box } = frame();
-    fitTo(faces.flatMap((f) => f.outline), state.screen === "home" ? 1.9 : 1.3, box);
+    moveTo(viewOf(faces.flatMap((f) => f.outline), state.screen === "home" ? 1.9 : 1.5));
+  }
+
+  /* A chosen roof lights up with its panels; a free one only carries a small
+     plus, so the photo stays calm. Lines appear only under a finger. */
+  function drawRoofs(svg, points) {
+    const fresh = state.fresh && performance.now() - state.fresh.at < 400 ? state.fresh : null;
+    const arriving = (node, id) => {
+      if (fresh?.id !== id || still()) return node;
+      node.classList.add("arrive");
+      node.style.animationDelay = `${fresh.at - performance.now()}ms`;
+      return node;
+    };
+    const free = [];
+    for (const face of ownFaces()) {
+      const owner = arrayOfFace(face);
+      if (owner) svg.append(arriving(s("polygon", { class: "face chosen", points: points(face.outline) }), face.id));
+      else if (state.screen === "faces") {
+        free.push(face);
+        if (state.pressed === face.id) svg.append(s("polygon", { class: "face pressed", points: points(face.outline) }));
+      }
+    }
+    for (const array of state.arrays) {
+      const fits = panelsOn(array);
+      if (!fits) continue;
+      for (const panel of fits.slice(0, number(array.panels) || 0))
+        svg.append(arriving(s("polygon", { class: "panel-shape", points: points(panel) }), array.face));
+    }
+    // Largest first; a plus that would crowd another is left out.
+    const unit = 1 / frame().scale;
+    const placed = [];
+    for (const face of free.sort((a, b) => area(b.outline) - area(a.outline))) {
+      const spot = spotOn(face);
+      if (!spot) continue;
+      const [x, y] = toPixel(spot);
+      if (placed.some(([px, py]) => Math.hypot(px - x, py - y) < 44 * unit)) continue;
+      placed.push([x, y]);
+      const plus = s("g", { class: "plus", transform: `translate(${x} ${y}) scale(${unit})` });
+      plus.append(s("circle", { r: 13 }), s("path", { d: "M-6 0 H6 M0 -6 V6" }));
+      svg.append(plus);
+    }
+  }
+  const spots = new Map();
+  /* A position well inside a face that could hold a few panels. */
+  function spotOn(face) {
+    if (!spots.has(face.id)) {
+      const k = Math.cos(face.outline[0][0] * Math.PI / 180);
+      const [x0, y0] = merc(...face.outline[0]);
+      const fits = window.PANELS.layout(ground(face.outline), face.azimuth_deg ?? 180, face.tilt_deg);
+      spots.set(face.id, fits.length < 2 ? null : unmerc(
+        x0 + fits[0].reduce((a, p) => a + p[0] / 4, 0) / k, y0 + fits[0].reduce((a, p) => a + p[1] / 4, 0) / k));
+    }
+    return spots.get(face.id);
   }
 
   function drawMap() {
@@ -315,33 +431,22 @@
     svg.replaceChildren();
     if (!state.view || $("map").hidden) return;
     const points = (outline) => outline.map((p) => toPixel(p).join(",")).join(" ");
-    const house = state.screen === "home" ? houseFaces() : [];
-    if (house.length) {
-      // Only the house stays in full light.
-      const mask = s("mask", { id: "house", maskUnits: "userSpaceOnUse", x: -2000, y: -2000, width: 5000, height: 5000 });
-      mask.append(s("rect", { x: -2000, y: -2000, width: 5000, height: 5000, fill: "#fff" }));
-      for (const face of house) mask.append(s("polygon", { points: points(face.outline), fill: "#000", stroke: "#000", "stroke-width": 3 }));
-      svg.append(mask, s("rect", { class: "dim house", x: -2000, y: -2000, width: 5000, height: 5000, mask: "url(#house)" }));
-      svg.append(s("polygon", { class: "parcel", points: points(state.parcel) }));
+    // Only the home stays in full light: the house first, then all its roofs.
+    const lit = state.screen === "home" ? houseFaces() : plotSize() && state.screen !== "direction" ? ownFaces() : [];
+    if (lit.length) {
+      const all = { x: -4000, y: -4000, width: 9000, height: 9000 };
+      const mask = s("mask", { id: "house", maskUnits: "userSpaceOnUse", ...all });
+      mask.append(s("rect", { ...all, fill: "#fff" }));
+      for (const face of lit) mask.append(s("polygon", { points: points(face.outline), fill: "#000", stroke: "#000", "stroke-width": 3 }));
+      svg.append(mask, s("rect", { class: "dim house", ...all, mask: "url(#house)" }));
+      if (state.screen === "home") svg.append(s("polygon", { class: "parcel", points: points(state.parcel) }));
     } else if (plotSize()) {
       // Everything outside the plot steps back, so the home stands out.
       const ring = state.parcel.map((p) => toPixel(p).join(" ")).join(" L ");
-      svg.append(s("path", { class: "dim", "fill-rule": "evenodd", d: `M -2000 -2000 H 3000 V 3000 H -2000 Z M ${ring} Z` }));
+      svg.append(s("path", { class: "dim", "fill-rule": "evenodd", d: `M -4000 -4000 H 5000 V 5000 H -4000 Z M ${ring} Z` }));
       svg.append(s("polygon", { class: "parcel", points: points(state.parcel) }));
     } else if (state.screen === "home") svg.append(s("circle", { class: "pin", cx: 512, cy: 512, r: 14 }));
-    if (state.screen === "faces" || state.screen === "review") {
-      for (const face of [...ownFaces()].sort((a, b) => Boolean(arrayOfFace(a)) - Boolean(arrayOfFace(b)))) {
-        const owner = arrayOfFace(face);
-        if (!owner && state.screen === "review") continue;
-        svg.append(s("polygon", { class: owner ? "face chosen" : "face", points: points(face.outline) }));
-      }
-      for (const array of state.arrays) {
-        const fits = panelsOn(array);
-        if (!fits) continue;
-        for (const panel of fits.slice(0, number(array.panels) || 0))
-          svg.append(s("polygon", { class: "panel-shape", points: points(panel) }));
-      }
-    }
+    if (state.screen === "faces" || state.screen === "review") drawRoofs(svg, points);
     if (state.screen === "direction" && state.current) {
       const face = faceOfArray(state.current);
       if (face) svg.append(s("polygon", { class: "face chosen", points: points(face.outline) }));
@@ -356,68 +461,82 @@
 
   const pointers = new Map();
   let gesture = null;
-  function zoomTo(factor) {
-    const spans = state.context.spans;
-    const target = state.view.span / factor;
-    const span = spans.reduce((a, b) => (Math.abs(Math.log(b / target)) < Math.abs(Math.log(a / target)) ? b : a));
-    $("photo").style.transform = $("overlay").style.transform = "";
-    if (span === state.view.span) return;
-    state.view.span = span;
-    loadPhoto();
+  /* The middle of the fingers, in image pixels, and how far apart they are. */
+  function grip() {
+    const all = [...pointers.values()].map(toImage);
+    const middle = [0, 1].map((i) => all.reduce((sum, p) => sum + p[i] / all.length, 0));
+    return { middle, spread: all.length > 1 ? Math.hypot(all[0][0] - all[1][0], all[0][1] - all[1][1]) : 0 };
+  }
+  /* Keep the ground that was under `from` under `to`, at this span. */
+  function place(view, from, to, span) {
+    const size = view.span / Math.cos(view.lat * Math.PI / 180);
+    const [cx, cy] = merc(view.lat, view.lon);
+    const ground = [cx + (from[0] - 512) / 1024 * size, cy - (from[1] - 512) / 1024 * size];
+    const next = Math.min(MAX_SPAN, Math.max(MIN_SPAN, span));
+    const wide = next / Math.cos(view.lat * Math.PI / 180);
+    const [lat, lon] = unmerc(ground[0] - (to[0] - 512) / 1024 * wide, ground[1] + (to[1] - 512) / 1024 * wide);
+    Object.assign(state.view, { lat, lon, span: next });
+    applyCamera();
+  }
+  const regrip = () => Object.assign(gesture, { from: grip(), view: { ...state.view } });
+  const movable = () => imagery() && state.screen !== "review";
+  function press(id) {
+    if (state.pressed === id) return;
+    state.pressed = id;
     drawMap();
   }
-  const spread = () => {
-    const [a, b] = [...pointers.values()];
-    return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-  };
   $("frame").addEventListener("pointerdown", (event) => {
-    if (!imagery() || state.screen === "review") return;
+    if (!movable() || event.target.closest("a")) return;
+    halt();
     $("frame").setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, event);
-    if (pointers.size === 1) gesture = { start: toImage(event), moved: false, pinch: 0, factor: 1 };
-    else if (pointers.size === 2 && gesture) Object.assign(gesture, { pinch: spread(), moved: true });
+    if (pointers.size === 1) {
+      gesture = { moved: false, many: false };
+      regrip();
+      // The roof under the finger answers before it is let go.
+      if (state.screen === "faces") press(faceAt(geoOf(toImage(event)))?.id || null);
+    } else {
+      gesture.moved = gesture.many = true;
+      regrip();
+      press(null);
+    }
   });
   $("frame").addEventListener("pointermove", (event) => {
     if (!gesture || !pointers.has(event.pointerId)) return;
     pointers.set(event.pointerId, event);
-    let shift = "";
-    if (pointers.size === 2 && gesture.pinch) {
-      gesture.factor = spread() / gesture.pinch;
-      shift = `scale(${gesture.factor})`;
-    } else if (pointers.size === 1 && !gesture.pinch) {
-      const now = toImage(event);
-      const [dx, dy] = [now[0] - gesture.start[0], now[1] - gesture.start[1]];
-      if (Math.hypot(dx, dy) * frame().scale > 8) gesture.moved = true;
-      if (!gesture.moved) return;
-      const { scale } = frame();
-      shift = `translate(${dx * scale}px, ${dy * scale}px)`;
-    } else return;
-    $("photo").style.transform = $("overlay").style.transform = shift;
+    const now = grip();
+    const travel = Math.hypot(now.middle[0] - gesture.from.middle[0], now.middle[1] - gesture.from.middle[1]);
+    if (!gesture.moved && travel * frame().scale <= 8) return;
+    gesture.moved = true;
+    state.pressed = null;
+    const zoom = gesture.from.spread && now.spread ? now.spread / gesture.from.spread : 1;
+    place(gesture.view, gesture.from.middle, now.middle, gesture.view.span / zoom);
   });
   function release(event) {
-    if (!gesture || !pointers.delete(event.pointerId) || pointers.size) return;
-    const { start, moved, pinch, factor } = gesture;
+    if (!gesture || !pointers.delete(event.pointerId)) return;
+    if (pointers.size) return regrip();
+    const { moved, many } = gesture;
     gesture = null;
-    if (pinch) return zoomTo(factor);
-    const end = toImage(event);
+    state.pressed = null;
     if (moved) {
-      const [lat, lon] = geoOf([512 - (end[0] - start[0]), 512 - (end[1] - start[1])]);
-      Object.assign(state.view, { lat, lon });
-      // The photo stays where the finger left it until the new one arrives.
-      $("overlay").style.transform = "";
       loadPhoto();
-      drawMap();
-      if (state.screen === "home") loadParcel(false);
-    } else if (state.screen === "faces") tapFace(geoOf(end));
+      if (state.screen === "home" && !many) loadParcel();
+    } else if (state.screen === "faces" && event.type === "pointerup") tapFace(geoOf(toImage(event)));
+    drawMap();
   }
   $("frame").addEventListener("pointerup", release);
   $("frame").addEventListener("pointercancel", release);
+  let settle = 0;
   $("frame").addEventListener("wheel", (event) => {
-    if (!imagery() || state.screen === "review") return;
+    if (!movable()) return;
     event.preventDefault();
-    zoomTo(event.deltaY < 0 ? 2 : 0.5);
+    halt();
+    const at = toImage(event);
+    place({ ...state.view }, at, at, state.view.span * Math.exp(event.deltaY * 0.002));
+    clearTimeout(settle);
+    settle = setTimeout(() => loadPhoto(), 150);
   }, { passive: false });
-  window.addEventListener("resize", drawMap);
+  new ResizeObserver(() => applyCamera()).observe($("frame"));
 
   const NEAR_M = 2.5;
   /* Ground metres from a position to the nearest edge of an outline. */
@@ -432,8 +551,8 @@
     }));
   }
 
-  function tapFace(point) {
-    // The smallest face under the finger is the one meant (a dormer on a roof).
+  /* The smallest face under the finger is the one meant (a dormer on a roof). */
+  function faceAt(point) {
     let face = ownFaces().filter((f) => within(point, f.outline))
       .sort((a, b) => area(a.outline) - area(b.outline))[0];
     // The photo leans tall roofs a little, so a tap just beside one still counts.
@@ -443,13 +562,27 @@
         .map((f) => [distance(point, f.outline), f]).sort((a, b) => a[0] - b[0])[0];
       if (near && near[0] <= NEAR_M) face = near[1];
     }
+    return face;
+  }
+
+  function tapFace(point) {
+    const face = faceAt(point);
     if (!face) return;
     const owner = arrayOfFace(face);
     if (owner) {
+      // Kept aside, so that tapping again brings back what was typed.
+      state.removed.set(face.id, owner);
       state.arrays = state.arrays.filter((a) => a !== owner);
       return render();
     }
     if (state.arrays.length >= 16) return;
+    state.fresh = { id: face.id, at: performance.now() };
+    const kept = state.removed.get(face.id);
+    if (kept && !state.arrays.some((a) => a.id === kept.id)
+      && state.inverters.some((i) => i.id === kept.inverter)) {
+      state.arrays.push(kept);
+      return render();
+    }
     const array = newArray();
     array.face = face.id;
     const flat = face.tilt_deg < 10;
@@ -467,12 +600,12 @@
   /* ---------- screens ---------- */
   function go(screen, current = state.current) {
     state.trail.push({ screen: state.screen, current: state.current });
-    Object.assign(state, { screen, current, message: "" });
+    Object.assign(state, { screen, current, message: "", motion: "forward" });
     render();
     $("panel").scrollTop = $("layout").scrollTop = 0;
   }
   function show(previous) {
-    Object.assign(state, previous, { message: "" });
+    Object.assign(state, previous, { message: "", motion: "back" });
     if (state.screen === "review") review();
     else render();
   }
@@ -635,9 +768,9 @@
         ? [h("p", { className: "caption" }, T.count), h("div", { className: "list" }, ...state.arrays.map(roofRow))] : [];
       const title = none && !state.arrays.length ? (imagery() ? T.noFaces : T.faces) : T.faces;
       const counting = state.arrays.some((a) => a.total === "" && !(number(a.panels) > 0));
+      // One line under the title at all times, so nothing below it jumps.
       const text = loading ? T.loading : counting ? T.howMany
-        : none ? (state.arrays.length ? null : imagery() ? T.noFacesText : null)
-        : state.arrays.length ? null : T.facesText;
+        : none && !state.arrays.length ? (imagery() ? T.noFacesText : null) : T.facesText;
       return {
         content: [...heading(title, text), ...chosen],
         primary: none && !state.arrays.length ? [T.addOwn, addByHand]
@@ -792,7 +925,8 @@
     $("back").textContent = `‹ ${T.back}`;
     $("back").style.visibility = state.trail.length ? "visible" : "hidden";
     const step = STEP[state.screen] || [...state.trail].reverse().map((e) => STEP[e.screen]).find(Boolean) || 3;
-    $("progress").replaceChildren(...[1, 2, 3].map((n) => h("i", { className: n <= step ? "done" : "" })));
+    if (!$("progress").children.length) $("progress").append(h("i"), h("i"), h("i"));
+    [...$("progress").children].forEach((bar, i) => bar.classList.toggle("done", i < step));
     $("progress").setAttribute("aria-label", fill(T.step, { n: step }));
     $("progress").style.visibility = state.screen === "saved" ? "hidden" : "visible";
     $("frame").setAttribute("aria-label", T.map);
@@ -804,12 +938,19 @@
     $("layout").classList.toggle("with-map", showMap);
     $("layout").dataset.screen = state.screen;
     $("panel").replaceChildren(...view.content.filter(Boolean));
+    if (state.motion) {
+      $("panel").classList.remove("forward", "back");
+      void $("panel").offsetWidth;
+      $("panel").classList.add(state.motion);
+      state.motion = "";
+    }
     primary = view.primary?.[1] || null;
     secondary = view.link?.[1] || null;
     $("next").hidden = !view.primary;
     $("next").textContent = view.primary?.[0] || "";
     $("next").disabled = !primary;
-    $("other").hidden = !view.link;
+    $("other").hidden = !view.primary;
+    $("other").classList.toggle("unused", !view.link);
     $("other").textContent = view.link?.[0] || "";
     if (!showMap) return;
     const credit = state.context.attribution;
@@ -817,8 +958,8 @@
     $("credit").replaceChildren(`${credit.imagery} · ${credit.parcel} · `,
       h("a", { href: credit.roofs_url, target: "_blank", rel: "noreferrer" }, credit.roofs));
     frameRoofs();
-    loadPhoto();
-    drawMap();
+    if (!flight) loadPhoto();
+    applyCamera();
   }
   /* Typed counts change whether the step is complete, without redrawing it. */
   $("panel").addEventListener("input", refresh);
@@ -859,7 +1000,7 @@
     fromFile(context);
     if (context.imagery) {
       state.view = { ...context.home, span: 50 };
-      loadParcel(true);
+      loadParcel();
     }
     render();
     // A saved installation opens at the solar day.

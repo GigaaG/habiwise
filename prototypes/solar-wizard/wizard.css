@@ -24,8 +24,10 @@ p { margin: 0 0 12px; }
 .map { flex: 1 1 52%; min-height: 0; }
 .frame { position: relative; width: 100%; height: 100%; overflow: hidden; background: #1c1c1e; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .frame svg { overflow: visible; }
-.frame img, .frame svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform-origin: 50% 50%; }
+.frame img, .frame svg { position: absolute; max-width: none; transform-origin: 50% 50%; }
 .frame img { pointer-events: none; }
+.frame img:not([src]) { display: none; }
+.credit { z-index: 1; }
 .credit { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: 14px 10px 4px; font-size: 10px; color: rgba(255,255,255,.85); background: linear-gradient(transparent, rgba(0,0,0,.6)); }
 .credit a { color: inherit; }
 
@@ -49,6 +51,7 @@ button:disabled { opacity: .35; cursor: default; }
 :focus-visible { outline: 3px solid var(--color-cyan); outline-offset: 2px; }
 .primary { display: block; width: 100%; min-height: 50px; border-radius: 14px; background: var(--color-blue); font-weight: 600; }
 .link { min-height: 44px; padding: 0 8px; color: var(--color-blue); }
+.actions .link.unused { visibility: hidden; }
 .link.danger { color: var(--color-red); }
 
 /* Inset grouped list, as in iOS Settings. */
@@ -91,7 +94,6 @@ h2 { font-size: 20px; margin: 20px 0 8px; }
 input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--color-blue); }
 .compass { width: 176px; height: 176px; display: block; margin: 0 auto; touch-action: none; cursor: grab; }
 /* The compass needs the room more than the map does. */
-.layout[data-screen="faces"] .map { flex-basis: 50%; }
 /* On a narrow screen the result scrolls as one page, map included. */
 @media (max-width: 899px) {
   .layout[data-screen="review"] { display: block; overflow-y: auto; }
@@ -113,12 +115,29 @@ input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--color-b
 
 .dim { fill: rgba(0, 0, 0, .28); pointer-events: none; }
 .dim.house { fill: rgba(0, 0, 0, .55); }
-.face { fill: rgba(255,255,255,.14); stroke: rgba(255,255,255,.85); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-@media (hover: hover) { .frame:hover .face:hover:not(.chosen) { fill: rgba(255,255,255,.25); } }
+.face { vector-effect: non-scaling-stroke; }
+.face.pressed { fill: rgba(255,255,255,.3); stroke: #fff; stroke-width: 1.5; }
+.plus { pointer-events: none; }
+.plus circle { fill: rgba(255,255,255,.94); filter: drop-shadow(0 1px 3px rgba(0,0,0,.5)); }
+.plus path { stroke: var(--color-blue); stroke-width: 2.5; stroke-linecap: round; }
 /* Strong enough to read as lit on a dark, shaded slate roof too. */
 .face.chosen { fill: rgba(10,132,255,.45); stroke: #fff; stroke-width: 2.5; }
 .panel-shape { fill: #0b1e3f; stroke: #9cc6ff; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .parcel { fill: none; stroke: var(--color-yellow); stroke-width: 2; stroke-dasharray: 8 6; vector-effect: non-scaling-stroke; }
 .pin { fill: var(--color-blue); stroke: #fff; stroke-width: 5; }
 .beam { fill: var(--solar); stroke: #fff; stroke-width: 4; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* Motion says where you are going; it is short and never in the way. */
+.arrive { animation: arrive .35s ease-out both; }
+.panel.forward { animation: forward .35s cubic-bezier(.2,.8,.2,1) both; }
+.panel.back { animation: back .35s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes arrive { from { opacity: 0; } }
+@keyframes forward { from { opacity: 0; transform: translateX(32px); } }
+@keyframes back { from { opacity: 0; transform: translateX(-32px); } }
+/* Every control answers the moment it is touched. */
+button { touch-action: manipulation; }
+.primary, .stepper button, .link, .segmented button { transition: transform .12s, opacity .2s, background-color .2s; }
+.primary:active:not(:disabled), .stepper button:active { transform: scale(.97); opacity: .8; }
+.link:active { opacity: .5; }
+button.row:active { background: #3a3a3c; }
+.progress i { transition: background-color .35s; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
