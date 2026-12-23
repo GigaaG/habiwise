@@ -1,6 +1,7 @@
 """The wizard's request handling and the file it writes; no sockets."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -8,7 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from habiwise import solar_setup, solar_wizard
-from habiwise.home import Coordinates, HomeProfile
+from habiwise.home import Coordinates, HomeProfile, ResolvedAddress
 from habiwise.solar_installation import Provenance, load_installation
 from habiwise.solar_roof import RoofSurface
 
@@ -226,3 +227,20 @@ def test_the_solar_file_must_be_ignored_by_git(
     )
     assert solar_wizard.main([str(config), "--solar", str(tmp_path / "s.toml")]) == 2
     assert "*.local.toml" in capsys.readouterr().err
+
+
+def test_the_context_names_the_resolved_address(tmp_path: Path) -> None:
+    """Without an aerial photo the household confirms its home by address."""
+    place = Coordinates(52.1, 5.2)
+    resolved = ResolvedAddress(
+        "Fictional register",
+        datetime(2026, 1, 1, tzinfo=UTC),
+        "Examplestreet 1, 1234AB Exampleton",
+        coordinates=place,
+    )
+    profile = HomeProfile("NL", ZoneInfo("Europe/Amsterdam"), resolution=resolved)
+    with_address = solar_wizard.WizardApp(profile, tmp_path / "s.local.toml", TOKEN)
+    assert call(with_address, "/api/context")[1]["address"] == resolved.canonical_address
+
+    manual = solar_wizard.WizardApp(PROFILE, tmp_path / "s.local.toml", TOKEN)
+    assert call(manual, "/api/context")[1]["address"] is None

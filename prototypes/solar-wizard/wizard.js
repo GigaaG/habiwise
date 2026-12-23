@@ -14,7 +14,7 @@
   const state = {
     context: null, screen: "home", trail: [], view: null,
     arrays: [], inverters: [], base: null, current: null,
-    faces: null, parcel: [], removed: new Map(), pressed: null, fresh: null, motion: "", wp: "", photoFailed: false, roofsFailed: false, saving: false, retrySave: false, problem: "", day: "today", preview: null, message: "",
+    faces: null, parcel: [], removed: new Map(), pressed: null, fresh: null, motion: "", wp: "", photoFailed: false, roofsFailed: false, saving: false, retrySave: false, problem: "", summer: null, laid: 0, moved: false, lost: "", roofSpan: 0, day: "today", preview: null, message: "",
   };
 
   /* ---------- helpers ---------- */
@@ -256,17 +256,20 @@
       photo.classList.add("arrive");
       applyCamera();
       mapState();
+      if (state.screen === "home") render();
     } catch (error) {
       if (key !== photoKey) return;
       photoKey = "";
       state.photoFailed = true;
       mapState();
+      if (state.screen === "home") render();
     }
   }
   /* What the map is waiting for, or why it is empty. */
   function mapState() {
     const failed = state.photoFailed;
     $("mapstate").hidden = !failed && Boolean($("photo").geo);
+    $("frame").classList.toggle("waiting", !failed && !$("photo").geo);
     $("mapstate").classList.toggle("failed", failed);
     $("mapstate-text").textContent = failed ? T.noPhoto : T.loadingMap;
     $("mapstate-retry").textContent = T.retry;
@@ -389,10 +392,17 @@
   function frameRoofs() {
     if (!plotSize()) return;
     const faces = state.screen === "home" ? houseFaces() : state.screen === "faces" ? ownFaces()
-      : state.screen === "review" ? state.arrays.map(faceOfArray).filter(Boolean) : [];
+      : ["review", "saved"].includes(state.screen) ? state.arrays.map(faceOfArray).filter(Boolean) : [];
     if (!faces.length || framed === state.screen) return;
     framed = state.screen;
-    moveTo(viewOf(faces.flatMap((f) => f.outline), state.screen === "home" ? 1.9 : 1.5));
+    // The credit lies over the foot of the map; keep the roofs above it.
+    const { box } = frame();
+    const room = { width: box.width, height: box.height - 0.8 * $("credit").offsetHeight };
+    // A small map has no room to spare around the house.
+    const air = (state.screen === "home" ? 1.9 : 1.5) * (box.height < 260 ? 0.75 : 1);
+    const target = viewOf(faces.flatMap((f) => f.outline), air, room);
+    if (state.screen === "faces") state.roofSpan = target.span;
+    moveTo(target);
   }
 
   /* A chosen roof lights up with its panels; a free one only carries a small
@@ -414,11 +424,19 @@
         if (state.pressed === face.id) svg.append(s("polygon", { class: "face pressed", points: points(face.outline) }));
       }
     }
+    let laid = 0;
     for (const array of state.arrays) {
       const fits = panelsOn(array);
       if (!fits) continue;
-      for (const panel of fits.slice(0, number(array.panels) || 0))
-        svg.append(arriving(s("polygon", { class: "panel-shape", points: points(panel) }), array.face));
+      for (const panel of fits.slice(0, number(array.panels) || 0)) {
+        const node = arriving(s("polygon", { class: "panel-shape", points: points(panel) }), array.face);
+        // Saved: the panels are laid on the roof, one after the other.
+        if (state.screen === "saved" && state.laid && !still()) {
+          node.classList.add("arrive");
+          node.style.animationDelay = `${state.laid + 250 + 90 * laid++ - performance.now()}ms`;
+        }
+        svg.append(node);
+      }
     }
     // Largest first; a plus that would crowd another is left out.
     const unit = 1 / frame().scale;
@@ -467,7 +485,7 @@
       svg.append(s("path", { class: "dim", "fill-rule": "evenodd", d: `M -4000 -4000 H 5000 V 5000 H -4000 Z M ${ring} Z` }));
       svg.append(s("polygon", { class: "parcel", points: points(state.parcel) }));
     } else if (state.screen === "home") svg.append(s("circle", { class: "pin", cx: 512, cy: 512, r: 14 }));
-    if (state.screen === "faces" || state.screen === "review") drawRoofs(svg, points);
+    if (["faces", "review", "saved"].includes(state.screen)) drawRoofs(svg, points);
     if (state.screen === "direction" && state.current) {
       const face = faceOfArray(state.current);
       if (face) svg.append(s("polygon", { class: "face chosen", points: points(face.outline) }));
@@ -493,14 +511,16 @@
     const size = view.span / Math.cos(view.lat * Math.PI / 180);
     const [cx, cy] = merc(view.lat, view.lon);
     const ground = [cx + (from[0] - 512) / 1024 * size, cy - (from[1] - 512) / 1024 * size];
-    const next = Math.min(MAX_SPAN, Math.max(MIN_SPAN, span));
+    // While choosing roofs, not so far out that they are too small to hit.
+    const most = state.screen === "faces" && state.roofSpan ? Math.min(MAX_SPAN, state.roofSpan * 1.5) : MAX_SPAN;
+    const next = Math.min(Math.max(most, view.span), Math.max(MIN_SPAN, span));
     const wide = next / Math.cos(view.lat * Math.PI / 180);
     const [lat, lon] = unmerc(ground[0] - (to[0] - 512) / 1024 * wide, ground[1] + (to[1] - 512) / 1024 * wide);
     Object.assign(state.view, { lat, lon, span: next });
     applyCamera();
   }
   const regrip = () => Object.assign(gesture, { from: grip(), view: { ...state.view } });
-  const movable = () => imagery() && state.screen !== "review";
+  const movable = () => imagery() && !["review", "saved"].includes(state.screen);
   function press(id) {
     if (state.pressed === id) return;
     state.pressed = id;
@@ -541,8 +561,11 @@
     state.pressed = null;
     if (moved) {
       loadPhoto();
-      if (state.screen === "home" && !many) loadParcel();
-    } else if (state.screen === "faces" && event.type === "pointerup") tapFace(geoOf(toImage(event)));
+      if (state.screen === "home" && !many) {
+        state.moved = true;
+        loadParcel();
+      }
+    } else if (state.screen === "faces" && event.type === "pointerup") tapFace(faceAt(geoOf(toImage(event))));
     drawMap();
   }
   $("frame").addEventListener("pointerup", release);
@@ -557,6 +580,17 @@
     clearTimeout(settle);
     settle = setTimeout(() => loadPhoto(), 150);
   }, { passive: false });
+  $("frame").addEventListener("keydown", (event) => {
+    const move = { ArrowLeft: [-96, 0], ArrowRight: [96, 0], ArrowUp: [0, -96], ArrowDown: [0, 96] }[event.key];
+    const zoom = { "+": 0.7, "=": 0.7, "-": 1.4 }[event.key];
+    if (!movable() || (!move && !zoom)) return;
+    event.preventDefault();
+    halt();
+    const from = [512 + (move?.[0] || 0), 512 + (move?.[1] || 0)];
+    place({ ...state.view }, from, [512, 512], state.view.span * (zoom || 1));
+    loadPhoto();
+    if (state.screen === "home" && move) loadParcel();
+  });
   new ResizeObserver(() => applyCamera()).observe($("frame"));
 
   const NEAR_M = 2.5;
@@ -586,8 +620,7 @@
     return face;
   }
 
-  function tapFace(point) {
-    const face = faceAt(point);
+  function tapFace(face) {
     if (!face) return;
     const owner = arrayOfFace(face);
     if (owner) {
@@ -664,23 +697,29 @@
       const result = await api("/api/preview", { draft: draft(), date: day });
       if (run !== previewRun) return;
       state.preview = result.preview || false;
+      state.lost = "";
       say("");
     } catch (error) {
       if (run !== previewRun) return;
       state.preview = "failed";
-      if (error.code === "token") fail(error);
+      state.lost = error.code === "offline" ? "preview" : "";
+      state.message = state.lost ? T.lost : error.code === "token" ? T.token : "";
     }
     render();
   }
   async function save() {
     state.saving = true;
     state.message = "";
+    state.lost = "";
     render();
     try {
       const result = await api("/api/save", { draft: draft(), base: state.base, confirm: true });
       state.base = result.base;
+      state.summer = (await api("/api/preview", { draft: draft(), date: `${new Date().getFullYear()}-06-21` })
+        .catch(() => ({}))).preview?.total_kwh ?? null;
       state.trail = [];
       state.screen = "saved";
+      state.laid = performance.now();
       state.motion = "forward";
       state.retrySave = false;
       forget();
@@ -690,8 +729,10 @@
         // Keep what was entered; saving again is then a deliberate choice.
         state.base = (await api("/api/context").catch(() => ({ base: state.base }))).base;
         state.message = T.conflict;
-      } else state.message = error.code === "offline" ? T.saveOffline
-        : error.code === "token" ? T.token : T.saveFailed;
+      } else {
+        state.lost = error.code === "offline" ? "save" : "";
+        state.message = state.lost ? T.lost : error.code === "token" ? T.token : T.saveFailed;
+      }
     }
     state.saving = false;
     render();
@@ -757,14 +798,15 @@
   }
 
   function stepper(array, changed) {
+    const where = () => `, ${nameOf(array)}`;
     const input = h("input", { type: "number", inputMode: "numeric", min: 1, value: array.panels, placeholder: "?",
-      "aria-label": T.count, on: { input: (e) => set(e.target.value) } });
+      "aria-label": T.count + where(), on: { input: (e) => set(e.target.value) } });
     const set = (value) => {
       Object.assign(array, { panels: value, counted: true, total: "" });
       say("");
       changed();
     };
-    const nudge = (by) => h("button", { type: "button", "aria-label": by > 0 ? "+1" : "−1", on: { click: () => {
+    const nudge = (by) => h("button", { type: "button", "aria-label": (by > 0 ? T.morePanels : T.fewerPanels) + where(), on: { click: () => {
       input.value = String(Math.max(1, (number(array.panels) || 0) + by));
       set(input.value);
     } } }, by > 0 ? "+" : "−");
@@ -792,18 +834,41 @@
 
   const busy = (text) => h("p", { className: "busy", role: "status" }, h("i", { "aria-hidden": "true" }), text);
 
+  /* The roofs as buttons: the map is a picture to VoiceOver and the keyboard. */
+  function roofButtons() {
+    const words = (face) => {
+      const flat = face.tilt_deg < 10 || face.azimuth_deg === null;
+      return describe({ type: flat ? "flat" : "pitched", azimuth: { value: face.azimuth_deg ?? 180 }, tilt: { value: face.tilt_deg } });
+    };
+    const faces = ownFaces().filter((face) => arrayOfFace(face) || spotOn(face));
+    const names = faces.map(words);
+    return h("div", { className: "roofkeys", role: "group", "aria-label": T.roofs }, ...faces.map((face, i) => {
+      const twin = names.filter((name) => name === names[i]).length > 1;
+      return h("button", { type: "button", "aria-pressed": String(Boolean(arrayOfFace(face))), "data-face": face.id,
+        on: { click: () => { tapFace(face); document.querySelector(`[data-face="${face.id}"]`)?.focus(); },
+          focus: () => press(face.id), blur: () => press(null) } },
+      twin ? `${names[i]} (${names.slice(0, i + 1).filter((name) => name === names[i]).length})` : names[i]);
+    }));
+  }
+
   /* Each screen: its content, the one filled button, and at most one link. */
   const screens = {
     home() {
       const map = imagery();
+      const confirm = () => {
+        go("faces", null);
+        if (!map) state.faces = [];
+        else if (state.faces === null && !areaPending) loadArea();
+        render();
+      };
+      if (!map) return { content: heading(T.homeNoMap, T.homeNoMapText), primary: [T.start, confirm] };
+      if ($("photo").geo) return { content: heading(T.home, T.homeText), primary: [T.homeYes, confirm] };
+      if (!state.photoFailed) return { content: heading(T.finding), primary: [T.homeYes, null] };
+      // No photo: the address is the honest thing left to confirm, until the map is moved.
+      const address = !state.moved && state.context.address;
       return {
-        content: heading(map ? T.home : T.homeNoMap, map ? T.homeText : T.homeNoMapText),
-        primary: [map ? T.homeYes : T.start, () => {
-          go("faces", null);
-          if (!map) state.faces = [];
-          else if (state.faces === null && !areaPending) loadArea();
-          render();
-        }],
+        content: heading(address ? T.homeAddress : T.homeUnseen, address || T.homeUnseenText),
+        primary: [address ? T.homeAddressYes : T.homeAnyway, confirm],
       };
     },
     faces() {
@@ -821,7 +886,7 @@
         : none && !state.arrays.length ? (imagery() ? T.noFacesText : null)
         : state.arrays.some(faceOfArray) ? T.moreText : T.facesText;
       return {
-        content: [...heading(title, text), loading ? busy(T.loading) : null, ...chosen],
+        content: [...heading(title, text), loading ? busy(T.loading) : null, loading || !imagery() ? null : roofButtons(), ...chosen],
         primary: down ? [T.retry, retry] : none && !state.arrays.length ? [T.addOwn, addByHand]
           : [T.next, ready ? review : null],
         link: down ? [T.addOwn, addByHand] : none && !state.arrays.length ? null
@@ -881,9 +946,9 @@
           preview === false ? h("p", { className: "secondary" }, T.noChart) : days,
           // The same room while waiting, so nothing below jumps.
           preview === false ? null : h("div", { className: "result" }, ...(preview === null ? [busy(T.computing)]
-            : preview === "failed" ? [h("p", { className: "secondary" }, T.noPreview),
+            : preview === "failed" ? state.lost ? [] : [h("p", { className: "secondary" }, T.noPreview),
               h("button", { type: "button", className: "link", on: { click: () => review() } }, T.retry)]
-              : [h("p", { className: "yield" }, h("strong", {}, fill(T.kwh, { v: fixed(preview.total_kwh, 1) })), ` ${T.onDay[state.day]}`), chart(preview)])),
+              : [h("p", { className: "yield", role: "status" }, h("strong", {}, fill(T.kwh, { v: fixed(preview.total_kwh, 1) })), ` ${T.onDay[state.day]}`), chart(preview)])),
           h("h2", {}, T.details),
           list(...state.arrays.map((a) => row(marked(nameOf(a), a.tilt?.source === "estimated" && a.type !== "flat"), panelsText(a), () => go("detail", a))),
             power ? row(marked(T.power, !given), power, () => go("power", null)) : null,
@@ -895,8 +960,9 @@
             }),
             row(T.add, null, () => { go("faces", null); if (imagery() && !state.faces) loadArea(); })),
           h("p", { className: "secondary note" }, T.later)],
-        primary: [state.saving ? T.saving : state.retrySave ? T.retrySave : T.save,
-          preview === null || state.saving || !state.arrays.every(complete) ? null : save],
+        primary: state.lost ? [T.retry, state.lost === "save" ? save : review]
+          : [state.saving ? T.saving : state.retrySave ? T.retrySave : T.save,
+            preview === null || state.saving || !state.arrays.every(complete) ? null : save],
       };
     },
     power() {
@@ -968,47 +1034,76 @@
       };
     },
     error: () => ({ content: heading(T.cannotOpen, state.problem), primary: [T.retry, start] }),
-    saved: () => ({ content: [h("div", { className: "tick", "aria-hidden": "true" }, "✓"),
-      h("div", { className: "centre" }, ...heading(T.saved, T.savedText))] }),
+    saved() {
+      const panels = state.arrays.reduce((sum, a) => sum + (number(a.panels) || 0), 0);
+      const roofs = state.arrays.length === 1 ? T.oneRoof : fill(T.roofCount, { n: state.arrays.length });
+      const count = panels === 1 ? T.onePanel : fill(T.panels, { n: panels });
+      return {
+        content: [h("div", { className: "tick", "aria-hidden": "true" }, "✓"),
+          h("div", { className: "centre" }, h("h1", {}, T.saved),
+            panels ? h("p", {}, fill(T.onRoofs, { p: count, r: roofs })) : null,
+            state.summer ? h("p", { className: "yield" }, fill(T.summerDay, { v: fixed(state.summer) })) : null,
+            h("p", { className: "secondary" }, T.savedText))],
+        link: [T.adjust, () => { state.trail = [{ screen: "home", current: null }, { screen: "faces", current: null }]; state.screen = "review"; state.motion = "back"; review(); }],
+      };
+    },
   };
 
   const STEP = { home: 1, faces: 2, review: 3 };
-  const MAPPED = ["home", "faces", "direction", "review"];
+  const MAPPED = ["home", "faces", "direction", "review", "saved"];
   let primary = null;
   let secondary = null;
   function render() {
+    document.documentElement.classList.toggle("large", parseFloat(getComputedStyle(document.documentElement).fontSize) >= 22);
     document.documentElement.lang = lang;
     $("back").textContent = `‹ ${T.back}`;
+    $("back").setAttribute("aria-label", T.back);
     $("back").style.visibility = state.trail.length ? "visible" : "hidden";
     const step = STEP[state.screen] || [...state.trail].reverse().map((e) => STEP[e.screen]).find(Boolean) || 3;
     if (!$("progress").children.length) $("progress").append(h("i"), h("i"), h("i"));
     [...$("progress").children].forEach((bar, i) => bar.classList.toggle("done", i < step));
     $("progress").setAttribute("aria-label", fill(T.step, { n: step }));
     $("progress").style.visibility = state.screen === "saved" ? "hidden" : "visible";
-    $("frame").setAttribute("aria-label", T.map);
+    const fixedMap = ["review", "saved"].includes(state.screen);
+    $("frame").setAttribute("aria-label", fixedMap ? T.picture : T.map);
+    $("frame").setAttribute("role", fixedMap ? "img" : "application");
+    $("frame").tabIndex = fixedMap ? -1 : 0;
     $("message").textContent = state.message;
     guard();
     remember();
     const view = state.context || state.screen === "error" ? screens[state.screen]()
       : { content: [busy(T.opening)] };
     const showMap = Boolean(state.context) && imagery() && MAPPED.includes(state.screen)
-      && (state.screen !== "review" || state.arrays.some(faceOfArray));
+      && (!["review", "saved"].includes(state.screen) || state.arrays.some(faceOfArray));
     $("map").hidden = !showMap;
     $("layout").classList.toggle("with-map", showMap);
     $("layout").dataset.screen = state.screen;
+    // A redraw keeps the keyboard and VoiceOver where they were.
+    const held = $("panel").contains(document.activeElement) ? document.activeElement : null;
+    const heldAs = held && ["data-face", "aria-label"].find((name) => held.hasAttribute(name));
     $("panel").replaceChildren(...view.content.filter(Boolean));
+    if (held && !state.motion) {
+      const again = heldAs ? $("panel").querySelector(`[${heldAs}="${CSS.escape(held.getAttribute(heldAs))}"]`)
+        : held.tagName === "H1" ? $("panel").querySelector("h1") : null;
+      if (held.tagName === "H1") again?.setAttribute("tabindex", "-1");
+      again?.focus({ preventScroll: true });
+    }
     if (state.motion) {
       $("panel").classList.remove("forward", "back");
       void $("panel").offsetWidth;
       $("panel").classList.add(state.motion);
       state.motion = "";
+      // VoiceOver continues at the new question.
+      const title = $("panel").querySelector("h1");
+      title?.setAttribute("tabindex", "-1");
+      title?.focus({ preventScroll: true });
     }
     primary = view.primary?.[1] || null;
     secondary = view.link?.[1] || null;
     $("next").hidden = !view.primary;
     $("next").textContent = view.primary?.[0] || "";
     $("next").disabled = !primary;
-    $("other").hidden = !view.primary;
+    $("other").hidden = !view.primary && !view.link;
     $("other").classList.toggle("unused", !view.link);
     $("other").textContent = view.link?.[0] || "";
     if (!showMap) return;
@@ -1083,7 +1178,10 @@
     if (state.trail.length) back();
   });
 
-  $("mapstate-retry").addEventListener("click", () => loadPhoto());
+  $("mapstate-retry").addEventListener("click", () => {
+    loadPhoto();
+    render();
+  });
   $("panel").addEventListener("input", remember);
   $("back").addEventListener("click", back);
   $("next").addEventListener("click", () => primary?.());

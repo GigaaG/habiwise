@@ -50,13 +50,22 @@ the wizard starts at the solar day.
 
 Waiting and failing are named on screen with a way on: the wizard not reachable,
 the aerial photo or the roof data unavailable (retry, or add the roof by hand),
-the yield not calculated (saving still works) and a failed save. What you entered
+the yield not calculated (saving still works) and a failed save. Without the
+aerial photo, the first step asks you to confirm your address instead. What you entered
 stays. If the solar file changed while the wizard was open, you are told, and
 saving a second time replaces it; the previous version is kept.
 
 A reload of the tab restores what you entered. For this the browser keeps the
 entries and the map position in `sessionStorage` until you save or close the tab.
 The browser's back button, and the swipe on iOS, go one step back.
+
+## Access and screens
+
+The wizard is dark, like Morning Studio. The roofs are also buttons for
+VoiceOver and the keyboard; arrows and `+`/`-` move and zoom the map; focus
+moves to each new question. Text follows the text size set on iPhone and iPad,
+reduced motion is respected, and a phone on its side shows the map beside the
+questions. Checked in Chromium only: not with VoiceOver or on an iPhone.
 
 ## What is recorded
 

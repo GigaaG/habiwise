@@ -126,6 +126,10 @@ class WizardApp:
                     if home is None
                     else {"lat": home.latitude, "lon": home.longitude},
                     "imagery": covered,
+                    # To confirm the home by, when the photo does not load.
+                    "address": None
+                    if self.profile.resolution is None
+                    else self.profile.resolution.canonical_address,
                     "spans": pdok_aerial.SPANS_M,
                     "attribution": {
                         "imagery": pdok_aerial.ATTRIBUTION,
