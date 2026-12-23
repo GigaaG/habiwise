@@ -78,7 +78,7 @@ h2 { font-size: 20px; margin: 20px 0 8px; }
 
 .big { font-size: 40px; font-weight: 700; margin: 0; }
 .yield { color: rgba(235, 235, 245, 0.6); margin-bottom: 4px; }
-.yield strong { color: #fff; font-size: 34px; margin-right: 4px; }
+.yield strong { display: block; color: #fff; font-size: 34px; }
 .row small { display: block; font-size: 13px; color: var(--color-orange); }
 .roof + .roof { border-top: 1px solid #38383a; }
 .roof .row { padding-right: 8px; }
@@ -92,8 +92,8 @@ input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--color-b
 .compass { width: 176px; height: 176px; display: block; margin: 0 auto; touch-action: none; cursor: grab; }
 /* The compass needs the room more than the map does. */
 .layout[data-screen="faces"] .map { flex-basis: 50%; }
-.layout[data-screen="review"] .map { flex-basis: 36%; }
-.layout[data-screen="review"] .sheet { flex-basis: 64%; }
+.layout[data-screen="review"] .map { flex-basis: 28%; }
+.layout[data-screen="review"] .sheet { flex-basis: 72%; }
 .layout[data-screen="review"] .panel { padding-top: 12px; }
 .layout[data-screen="direction"] .map { flex-basis: 34%; }
 .layout[data-screen="direction"] .sheet { flex-basis: 66%; }
@@ -106,6 +106,7 @@ input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--color-b
 .chart { width: 100%; height: auto; font-size: 13px; fill: rgba(235,235,245,.6); }
 
 .dim { fill: rgba(0, 0, 0, .28); pointer-events: none; }
+.dim.house { fill: rgba(0, 0, 0, .55); }
 .face { fill: rgba(255,255,255,.14); stroke: rgba(255,255,255,.85); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .frame:hover .face:hover { fill: rgba(255,255,255,.25); }
 .face.chosen { fill: rgba(10,132,255,.22); stroke: #fff; stroke-width: 2.5; }

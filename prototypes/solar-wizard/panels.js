@@ -14,7 +14,8 @@
 
   /* `polygon` is [[east, north]] in metres; azimuth is the downslope direction.
      Returns the largest set of rectangles (four [east, north] corners each)
-     found, ordered from the ridge down. */
+     found, ordered from the middle of the face outwards, so that any first few
+     of them form one group. */
   function layout(polygon, azimuth, tilt) {
     const a = azimuth * Math.PI / 180;
     const across = [Math.cos(a), -Math.sin(a)];
@@ -43,7 +44,10 @@
         }
       }
     }
-    return best;
+    const middle = (ring) => ring.reduce((a, [e, n]) => [a[0] + e / ring.length, a[1] + n / ring.length], [0, 0]);
+    const [ce, cn] = middle(polygon);
+    const away = (panel) => { const [e, n] = middle(panel); return Math.hypot(e - ce, n - cn); };
+    return best.sort((x, y) => away(x) - away(y));
   }
   window.PANELS = { layout };
 })();

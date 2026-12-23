@@ -25,9 +25,10 @@ production profile.
 Three steps, in your device's language (Dutch or English). Drag the map to move
 it; pinch or scroll to zoom.
 
-1. **Your home.** The aerial photo shows your cadastral parcel in yellow and the
-   rest dimmed. A plot larger than 100 m (a street or estate) is not shown.
-2. **Your roofs.** Tap a roof on your parcel and adjust the number of panels.
+1. **Your home.** The building at your address is lit on the aerial photo, with
+   your cadastral parcel in yellow. Without roof data the parcel is lit instead;
+   a plot larger than 100 m (a street or estate) is not shown.
+2. **Your roofs.** Tap a roof on your parcel and give the number of panels on it.
    Direction and slope come from the face you tap. The panels drawn on it show
    *which* roof you chose; their exact place is an illustration.
 3. **Your solar day.** The yield of a cloudless day today, in summer or in
@@ -46,10 +47,11 @@ data) or **estimated**, which the wizard marks as *schatting*:
 
 | Value | Estimate when you give nothing |
 | --- | --- |
-| Number of panels | 8, or fewer when the drawn face holds fewer (8 for a roof added by hand) |
 | Power per panel | 400 Wp. Capacity counts as confirmed only when you set both the number and the power |
-| Inverter | Total panel power, so nothing is clipped |
+| Inverter | Shown as unknown; recorded as the total panel power, so in practice nothing is clipped |
 | Slope | Flat face or flat-roof rack 10°; added by hand: shallow 20°, pitched 35°, steep 50° |
+
+The number of panels is always yours to give.
 
 These are round working assumptions, not measurements and not claimed optimal.
 Panel power is never derived from imagery. A reported shade is written as a
@@ -74,7 +76,7 @@ For a home in the Netherlands:
   recognise your home and to limit the roof faces to it. Its boundaries are
   indicative.
 - [3DBAG](https://docs.3dbag.nl/en/copyright/) (CC BY 4.0, shown as
-  "© 3DBAG by tudelft3d and 3DGI"), once you confirm your home: a 30 m box, at most five pages of its experimental API. Habiwise computes direction
+  "© 3DBAG by tudelft3d and 3DGI"), as soon as the map shows your home: a 30 m box, at most five pages of its experimental API. Habiwise computes direction
   and slope from the roof polygons, corrects RD grid north to true north, and
   withholds a direction when `b3_azimut` or `b3_hellingshoek` disagrees. You choose the
   faces yourself, and it is never used for flat-roof racks or vertical
