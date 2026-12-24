@@ -90,10 +90,27 @@
     "dishwasher-anytime": function (p) {
       return p.beforeDinner === false ? "Start je om " + p.startAt + ", dan is hij om " + p.finishAt + " klaar." : "Klaar vóór " + p.readyBefore + ".";
     },
+    "dishwasher-solar": function (p) { return "Dan klaar om " + p.finishAt + planTail(p) + "."; },
+    "washer-solar": function (p) { return "Dan klaar om " + p.finishAt + planTail(p) + "."; },
+    "dryer-today": function (p) { return "Dan klaar om " + p.finishAt + planTail(p) + "."; },
+    "robot-vacuum-today": function (p) { return "Klaar om " + p.finishAt + planTail(p) + "."; },
     "washer-postpone": function (p, a) {
       return a.certainty === "known" && p.tomorrowStartAt ? "Morgen om " + p.tomorrowStartAt + " starten." : "Morgen starten is naar verwachting voordeliger.";
     },
   };
+
+  // The plan weighs the cost of the whole programme (purchase price, and the feed-in
+  // value of solar power it replaces). The card never states a saving.
+  function planTail(p) {
+    return p.solar && p.solar.covers ? ", grotendeels op zonnestroom" : "";
+  }
+  function planWhy(a) {
+    var known = a.reason && a.reason.params && a.reason.params.feedInKnown;
+    return "Habiwise rekent de kosten van het hele programma door, per kwartier: stroom van het net tegen de inkoopprijs, en zonnestroom tegen wat terugleveren had opgeleverd. " +
+      "Het gebruik van het huis (basis, koken) en de aansluiting zijn meegenomen, zodat zware apparaten om de beurt gaan. " +
+      (known ? "De terugleverprijs is een aanname op basis van de marktprijs en nog niet door Zonneplan bevestigd. " : "De terugleverprijs is niet bekend, dus zonnestroom telt hier als gratis. ") +
+      "De opbrengst is berekend, niet gemeten.";
+  }
 
   function morningAdvice(a) {
     var copy = advice(a);
@@ -182,7 +199,31 @@
           why: (p.beforeDinner
             ? "Dit is het goedkoopste moment van vandaag waarop hij voor " + p.readyBefore + " klaar is."
             : "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. Dit is het goedkoopste moment waarop hij vandaag nog klaar is.") +
-            " Op basis van de gepubliceerde tarieven van vandaag. Gebruik de uitgestelde start.",
+            " Op basis van de gepubliceerde tarieven van vandaag." + " Gebruik de uitgestelde start.",
+        };
+      case "dishwasher-solar":
+        return {
+          title: "Start om " + p.startAt,
+          detail: "Dan klaar om " + p.finishAt + planTail(p) + ".",
+          why: planWhy(a),
+        };
+      case "washer-solar":
+        return {
+          title: "Start om " + p.startAt,
+          detail: "Dan klaar om " + p.finishAt + planTail(p) + ".",
+          why: planWhy(a),
+        };
+      case "dryer-today":
+        return {
+          title: "Start om " + p.startAt,
+          detail: "Dan klaar om " + p.finishAt + planTail(p) + ".",
+          why: planWhy(a),
+        };
+      case "robot-vacuum-today":
+        return {
+          title: "Start om " + p.startAt,
+          detail: "Klaar om " + p.finishAt + planTail(p) + ".",
+          why: planWhy(a),
         };
       case "dishwasher-anytime":
         return {
@@ -214,7 +255,7 @@
         return {
           title: "Wasmachine vandaag om " + p.startAt,
           detail: "Dan klaar om " + p.finishAt + "." + (whyTomorrow ? "" : " Wachten op morgen loont nauwelijks."),
-          why: whyTomorrow || "Uitstellen tot morgen levert naar verwachting hooguit " + money(p.benefitEur || 0) + " op. Dat is te weinig om de was te laten liggen. De tarieven van morgen zijn nog niet gepubliceerd.",
+          why: (whyTomorrow || "Uitstellen tot morgen levert naar verwachting hooguit " + money(p.benefitEur || 0) + " op. Dat is te weinig om de was te laten liggen. De tarieven van morgen zijn nog niet gepubliceerd."),
         };
       }
       case "dry-from":

@@ -7,12 +7,15 @@ once they are cached: an unpublished tariff is never estimated or presented as
 known.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from decimal import Decimal
 
 from habiwise.energy import Commodity, TariffInterval, Unit
+from habiwise.planned_advice import apply_plan
+from habiwise.planning_settings import PlanningSettings, default_settings
+from habiwise.solar_advice import production_w_from_block
 from habiwise.zonneplan_cache import TOMORROW_FROM_HOUR, ClockError, State, is_due
 
 SECTION = "electricity_tariffs"
@@ -50,7 +53,13 @@ class _Run:
 
 
 def household_block(
-    state: State | None, now: datetime, timezone: tzinfo, *, missing: str = "no-cache"
+    state: State | None,
+    now: datetime,
+    timezone: tzinfo,
+    *,
+    missing: str = "no-cache",
+    production: Mapping[str, object] | None = None,
+    settings: PlanningSettings | None = None,
 ) -> Record:
     """Describe today's and tomorrow's cached prices and appliance advice at `now`."""
     if state is None:
@@ -105,9 +114,22 @@ def household_block(
             },
         },
     }
-    block["advice"] = appliance_advice(
-        prices, now, timezone, tomorrow_status=tomorrow_status
-    )
+    advice = appliance_advice(prices, now, timezone, tomorrow_status=tomorrow_status)
+    production_w = production_w_from_block(production)
+    if production_w is not None:
+        # A fresh production forecast: plan the appliances together (see planned_advice).
+        advice, summary = apply_plan(
+            advice,
+            buy=_slots(prices),
+            market=_market_slots(prices),
+            now=now,
+            earliest=_ceil(now),
+            timezone=timezone,
+            production_w=production_w,
+            settings=settings or default_settings(),
+        )
+        block["planning"] = summary
+    block["advice"] = advice
     return block
 
 
@@ -251,6 +273,20 @@ def _slots(prices: Sequence[TariffInterval]) -> Slots:
             slots[instant] = _price(tariff)
             instant += STEP
     return slots
+
+
+def _market_slots(prices: Sequence[TariffInterval]) -> Slots | None:
+    """The price before tax of each quarter hour, when the provider gives it."""
+    slots: Slots = {}
+    for tariff in prices:
+        value = tariff.price_excluding_tax
+        if value is None:
+            continue
+        instant = _ceil(tariff.start)
+        while instant + STEP <= tariff.end:
+            slots[instant] = float(value)
+            instant += STEP
+    return slots or None
 
 
 def _prices(tariffs: Sequence[TariffInterval]) -> list[TariffInterval]:

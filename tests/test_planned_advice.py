@@ -1,0 +1,356 @@
+"""Planned appliance advice in the household block: fallbacks, windows and settings."""
+
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from _energy_support import AMS, MORNING, TODAY, quarters, state
+from _solar_support import household
+
+from habiwise.energy_briefing import household_block
+from habiwise.morning_studio import build_snapshot
+from habiwise.planning_settings import PlanningSettings, parse_settings
+from habiwise.zonneplan_cache import State
+
+type Record = dict[str, object]
+
+
+def local(day: date, hour: int, minute: int = 0) -> datetime:
+    return datetime.combine(day, time(hour, minute), AMS)
+
+
+def production(
+    watts: Callable[[int], float | None],
+    *,
+    day: date = TODAY,
+    provenance: str = "real",
+    hours: int = 48,
+) -> Record:
+    """A fictional production block; `watts(local_hour)` is None for an unknown hour."""
+    hourly: list[Record] = []
+    base = local(day, 0).astimezone(UTC)
+    for index in range(hours):
+        start = base + timedelta(hours=index)
+        value = watts(start.astimezone(AMS).hour)
+        record: Record = {
+            "start": start.astimezone(AMS).isoformat(),
+            "end": (start + timedelta(hours=1)).astimezone(AMS).isoformat(),
+        }
+        if value is None:
+            record["state"] = "unknown"
+        elif value == 0:
+            record["state"] = "night"
+        else:
+            record["state"] = "estimated"
+            record["slicesWh"] = [value / 6] * 6
+        hourly.append(record)
+    return {"provenance": provenance, "hourly": hourly}
+
+
+def sun(first: int, last: int, power: float = 3000.0) -> Callable[[int], float | None]:
+    return lambda hour: power if first <= hour < last else 0.0
+
+
+def flat(price: float = 0.25) -> Callable[[datetime], float]:
+    return lambda _: price
+
+
+def market_known(cache: State, margin: str = "0.08") -> State:
+    """The same prices with a price before tax, so the feed-in value is known."""
+    section = cache.sections["electricity_tariffs"]
+    tariffs = tuple(
+        replace(
+            t,
+            price_excluding_tax=(t.price_including_tax or Decimal(0)) - Decimal(margin),
+        )
+        for t in section.tariffs
+    )
+    return State(
+        cache.selection,
+        {"electricity_tariffs": replace(section, tariffs=tariffs)},
+    )
+
+
+def advice(block: Record) -> dict[str, Record]:
+    items = block["advice"]
+    assert isinstance(items, list)
+    return {str(item["id"]): item for item in items}
+
+
+def build(
+    prices: Callable[[datetime], float] = flat(),
+    pv: Record | None = None,
+    settings: PlanningSettings | None = None,
+    now: datetime = MORNING,
+    known: bool = True,
+) -> Record:
+    cache = state(*quarters(TODAY, prices))
+    if known:
+        cache = market_known(cache)
+    return household_block(cache, now, AMS, production=pv, settings=settings)
+
+
+def window(item: Record) -> tuple[datetime, datetime]:
+    params = item["params"]
+    assert isinstance(params, dict)
+    return (
+        datetime.fromisoformat(params["startAt"]),
+        datetime.fromisoformat(params["finishAt"]),
+    )
+
+
+def dryer_and_robot() -> PlanningSettings:
+    return parse_settings({"appliances": {"dryer": {}, "robot-vacuum": {}}})
+
+
+@pytest.mark.parametrize(
+    "pv",
+    [
+        None,
+        production(sun(10, 15), provenance="stale"),
+        {"provenance": "unavailable", "reason": "not-configured"},
+        production(lambda hour: None if 8 <= hour < 18 else 0.0),
+    ],
+    ids=["none", "stale", "not-configured", "unknown-daylight"],
+)
+def test_without_a_usable_forecast_the_advice_is_exactly_price_only(
+    pv: Record | None,
+) -> None:
+    baseline = build()
+    block = build(pv=pv, settings=dryer_and_robot())
+
+    if pv is not None and pv.get("provenance") == "real" and "reason" not in pv:
+        # Known night hours still allow new advice, but a price-only window whose sun
+        # is unknown is kept as it is.
+        assert [
+            item
+            for item in advice(block).values()
+            if item["id"] in ("dishwasher", "washer")
+        ] == list(advice(baseline).values())
+        return
+    assert block["advice"] == baseline["advice"]
+    assert "planning" not in block
+
+
+def test_the_plan_moves_the_dishwasher_into_the_sun_when_prices_are_equal() -> None:
+    items = advice(build(pv=production(sun(11, 15))))
+    dish = items["dishwasher"]
+    start, end = window(dish)
+
+    assert dish["kind"] == "dishwasher-solar"
+    assert start >= local(TODAY, 11) and end <= local(TODAY, 15)
+    params = dish["params"]
+    assert isinstance(params, dict)
+    assert params["solar"] == {
+        "basis": "modelled-gross-minus-fixed-use",
+        "baseLoadW": 300.0,
+        "covers": True,
+    }
+    assert dish["reason"] == {"kind": "planned-cost", "params": {"feedInKnown": True}}
+
+
+def test_a_high_feed_in_value_keeps_the_run_out_of_the_sun() -> None:
+    # Delivering to the grid pays 0.52 at noon, so running on the sun costs that much.
+    def priced(at: datetime) -> float:
+        return 0.50 if 11 <= at.hour < 15 else 0.25
+
+    items = advice(build(priced, pv=production(sun(11, 15)), settings=None))
+    start, end = window(items["dishwasher"])
+
+    assert not (start < local(TODAY, 15) and end > local(TODAY, 11))
+    assert items["dishwasher"]["params"]["solar"]["covers"] is False  # type: ignore[index]
+
+
+def test_the_planning_block_lists_settings_with_their_origin() -> None:
+    settings = parse_settings({"household": {"main_fuse_amps": 35}})
+    block = build(pv=production(sun(11, 15)), settings=settings)
+    planning = block["planning"]
+    assert isinstance(planning, dict)
+    rows = {str(row["key"]): row for row in planning["settings"]}
+
+    assert planning["engine"] == "joint-cost"
+    assert planning["feedInKnown"] is True
+    assert rows["main_fuse_amps"]["origin"] == "filled"
+    assert rows["base_load_w"]["origin"] == "standard"
+    assert rows["cooking.average_w"]["value"] == 2500.0
+
+
+def test_an_unknown_market_price_is_reported_not_guessed() -> None:
+    block = build(pv=production(sun(11, 15)), known=False)
+
+    assert block["planning"]["feedInKnown"] is False  # type: ignore[index]
+    assert advice(block)["dishwasher"]["reason"] == {
+        "kind": "planned-cost",
+        "params": {"feedInKnown": False},
+    }
+
+
+def test_dryer_and_robot_vacuum_come_only_from_the_settings() -> None:
+    pv = production(sun(10, 16))
+
+    assert set(advice(build(pv=pv))) == {"dishwasher", "washer"}
+    items = advice(build(pv=pv, settings=dryer_and_robot()))
+    assert set(items) == {"dishwasher", "washer", "dryer", "robot-vacuum"}
+    assert items["dryer"]["kind"] == "dryer-today"
+    assert items["robot-vacuum"]["kind"] == "robot-vacuum-today"
+
+
+def test_heavy_appliances_take_turns_on_a_small_connection() -> None:
+    settings = parse_settings(
+        {
+            "household": {"main_fuse_amps": 16},
+            "appliances": {"dryer": {"power_w": 2500}},
+        }
+    )
+    items = advice(build(pv=production(sun(10, 16, 1500.0)), settings=settings))
+    windows = {name: window(items[name]) for name in ("washer", "dryer")}
+
+    assert "dryer" in items
+    first, second = sorted(windows.values())
+    assert first[1] <= second[0]
+
+
+def test_the_robot_vacuum_is_not_advised_after_its_deadline() -> None:
+    evening = local(TODAY, 17, 30).astimezone(UTC)
+    items = advice(
+        build(pv=production(sun(10, 19)), settings=dryer_and_robot(), now=evening)
+    )
+
+    assert "robot-vacuum" not in items
+
+
+def test_a_postponed_wash_is_left_to_the_price_decision() -> None:
+    tomorrow = TODAY + timedelta(days=1)
+
+    def priced(at: datetime) -> float:
+        return 0.10 if at.date() == tomorrow else 0.40
+
+    cache = market_known(state(*quarters(TODAY, priced), *quarters(tomorrow, priced)))
+    block = household_block(cache, MORNING, AMS, production=production(sun(10, 14)))
+
+    assert advice(block)["washer"]["kind"] == "washer-postpone"
+
+
+def test_a_run_across_the_spring_dst_change_keeps_its_real_duration() -> None:
+    day = date(2026, 3, 29)
+    now = local(day, 0, 30).astimezone(UTC)
+    cache = market_known(
+        state(*quarters(day, flat()), fetched_at=now - timedelta(minutes=5))
+    )
+    block = household_block(
+        cache, now, AMS, production=production(sun(11, 15), day=day)
+    )
+    start, end = window(advice(block)["dishwasher"])
+
+    assert end.astimezone(UTC) - start.astimezone(UTC) == timedelta(minutes=165)
+
+
+def test_the_snapshot_hands_production_and_settings_to_the_household(
+    tmp_path: Path,
+) -> None:
+    pv = production(sun(11, 15))
+    snapshot = build_snapshot(
+        household(tmp_path),
+        MORNING,
+        energy=market_known(state(*quarters(TODAY, flat()))),
+        solar_production=pv,
+        planning=dryer_and_robot(),
+    )
+    block = snapshot["household"]
+    assert isinstance(block, dict)
+
+    assert "dryer" in advice(block)
+    assert snapshot["solarProduction"] == pv
+
+
+def test_start_after_keeps_a_run_out_of_earlier_quarters() -> None:
+    settings = parse_settings({"appliances": {"dishwasher": {"start_after": "13:00"}}})
+    items = advice(build(pv=production(sun(10, 15)), settings=settings))
+    start, _ = window(items["dishwasher"])
+
+    assert start >= local(TODAY, 13)
+
+
+def night_household(
+    day: date,
+    tomorrow: bool,
+    cheap: Callable[[datetime], float],
+    tomorrow_quarters: int = 96,
+) -> Record:
+    now = local(day, 20).astimezone(UTC)
+    tariffs = quarters(day, flat(0.30))
+    if tomorrow:
+        tariffs += quarters(day + timedelta(days=1), cheap, tomorrow_quarters)
+    cache = market_known(state(*tariffs, fetched_at=now - timedelta(minutes=5)))
+    night = parse_settings(
+        {
+            "appliances": {
+                "dishwasher": {
+                    "start_after": "21:00",
+                    "finish_by": "07:00",
+                    "finish_next_day": True,
+                }
+            }
+        }
+    )
+    return household_block(
+        cache, now, AMS, production=production(sun(0, 0), day=day), settings=night
+    )
+
+
+def test_a_night_run_may_start_after_midnight_when_tomorrows_prices_are_known() -> None:
+    day = date(2026, 12, 16)
+    block = night_household(
+        day, True, lambda t: 0.10 if 2 <= t.hour < 5 and t.day == 17 else 0.30
+    )
+    item = advice(block)["dishwasher"]
+    start, end = window(item)
+
+    assert start >= local(day + timedelta(days=1), 2)
+    assert end <= local(day + timedelta(days=1), 5)
+    params = item["params"]
+    assert isinstance(params, dict)
+    assert (params["startDay"], params["finishDay"]) == ("tomorrow", "tomorrow")
+
+
+def test_without_tomorrows_prices_nothing_is_claimed_about_the_best_night_moment() -> (
+    None
+):
+    block = night_household(date(2026, 12, 16), False, flat())
+    planning = block["planning"]
+    assert isinstance(planning, dict)
+
+    assert planning["awaitingTomorrow"] == ["dishwasher"]
+    assert advice(block).get("dishwasher", {}).get("kind") != "dishwasher-solar"
+
+
+def test_a_night_run_across_the_spring_dst_change_keeps_its_real_duration() -> None:
+    day = date(2026, 3, 28)  # the clocks go forward in the night to the 29th
+    block = night_household(
+        day, True, lambda t: 0.10 if 3 <= t.hour < 6 and t.day == 29 else 0.30
+    )
+    start, end = window(advice(block)["dishwasher"])
+
+    assert end.astimezone(UTC) - start.astimezone(UTC) == timedelta(minutes=165)
+    assert start >= local(day + timedelta(days=1), 3)
+    assert end <= local(day + timedelta(days=1), 7)
+
+
+def test_a_night_run_may_use_the_repeated_hour_when_the_clocks_go_back() -> None:
+    day = date(2026, 10, 24)  # the night to the 25th has 25 real hours
+    block = night_household(
+        day,
+        True,
+        lambda t: 0.05 if t.hour == 2 else 0.30,  # both passes of 02:00-03:00
+        tomorrow_quarters=100,
+    )
+    start, end = window(advice(block)["dishwasher"])
+
+    assert end.astimezone(UTC) - start.astimezone(UTC) == timedelta(minutes=165)
+    # The window crosses the change: it starts on summer time and ends on winter time.
+    assert start.utcoffset() == timedelta(hours=2)
+    assert end.utcoffset() == timedelta(hours=1)
+    assert end <= local(day + timedelta(days=1), 7)

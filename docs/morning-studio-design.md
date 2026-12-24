@@ -152,6 +152,8 @@ app icons or logos).
 | `home-office` | `house.fill` |
 | `clock` | `clock.fill` |
 | `dishwasher` | `dishwasher.fill` |
+| `dryer` | `dryer.fill` |
+| `robot-vacuum` | `robotic.vacuum.fill` |
 | `washer` | `washer.fill` |
 | `waste` | `trash.fill` |
 | `bolt` | `bolt.fill` |

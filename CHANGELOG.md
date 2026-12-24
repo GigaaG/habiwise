@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+- Planner tie-break: between equally cheap starts that the sun fully covers, the run now
+  sits where the sun has the most spare (not simply the earliest start); without sun the
+  earliest start stays.
+- Add the appliance setup wizard (Task 031E, #103 design only), first version.
+  `python -m habiwise.appliance_wizard household.local.toml` starts a short-lived
+  local web page that writes `planning.local.toml`, in Dutch or English. Per
+  appliance it asks a daily habit in plain words (daytime with the sun, at night
+  ready for breakfast, in the evening, does not matter); exact times, the energy
+  per run and the duration are optional. It also asks when you cook and, under
+  "more about your home", the main fuse. The last screen plans your appliances for
+  today or, late in the day, tomorrow, from the prices and the modelled solar
+  production in the stored `live.local.json` (`--output-dir`, no request is made);
+  what is missing is replaced by an example that fits the season and says so.
+  New optional `appliances.<id>.start_after` (a quarter hour) and
+  `appliances.<id>.finish_next_day` (the run ends by `finish_by` tomorrow morning).
+  Runs may start after midnight when tomorrow's prices and sun are known; the advice
+  cards get `params.startDay`/`finishDay` and print "(morgen)", and until tomorrow is
+  known such an appliance is listed in `household.planning.awaitingTomorrow` with no
+  claim about the best moment. Values the household leaves untouched
+  are not written and stay `standard`; unasked values are kept and the previous
+  file is kept as `planning.previous.local.toml`. Not included: delayed-start
+  handling, other appliances or a car and any detection
+  of appliances from consumption (backlog #103 needs real consumption data).
+- Plan appliances together by the cost of the whole programme (Task 031C, #93). With
+  a fresh `solarProduction` block the dishwasher, washing machine and, when listed in
+  the optional `--planning planning.local.toml`, a dryer and a robot vacuum are placed
+  by a pure planner (`appliance_planner.py`): per quarter hour the program's power
+  profile draws on possible solar surplus (modelled gross production minus base load,
+  cooking and earlier runs), valued at the feed-in price it replaces, and the rest on the
+  purchase price; net import stays within the main fuse. The earlier threshold and price
+  guard rules (and the `dryer-solar` / `robot-vacuum-solar` kinds) are gone. New kinds
+  `dryer-today` and `robot-vacuum-today`, additive `params.solar` (`basis`, `baseLoadW`,
+  `covers`), reason `planned-cost`, and `household.planning` with the settings and their
+  origin. Settings and origins live in `planning_settings.py` (example:
+  `planning.example.toml`); all defaults, including a feed-in price of market + €0.02 +
+  10 %, a 25 A single-phase fuse, 2.5 kW cooking from 17:30 to 19:30 and a 2.5 kW dryer,
+  are labelled assumptions and the feed-in price is unverified. Without a fresh
+  forecast the advice is the unchanged price-only advice. Thuis shows one *Dagplanning*
+  card from three planned appliances. Not included: a *Gestart* button, detecting a
+  running appliance from consumption, P1 or Growatt sources and car charging.
 - The solar file takes an optional `shade` (`none` or `some`) per array. The
   wizard saves it; the forecast does not count it yet.
 - Add the visual solar setup wizard (Task 031D, #94), first version.

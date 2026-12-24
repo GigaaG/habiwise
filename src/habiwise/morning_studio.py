@@ -38,6 +38,7 @@ from habiwise.energy_briefing import household_block
 from habiwise.home import Coordinates, HomeProfile
 from habiwise.news import load_sources
 from habiwise.open_meteo import WeatherProviderError, fetch_forecast
+from habiwise.planning_settings import PlanningSettings, load_settings
 from habiwise.solar_forecast import forecast_solar, weather_from_record
 from habiwise.solar_geometry import SolarGeometry
 from habiwise.solar_installation import SolarInstallation, load_installation
@@ -89,6 +90,7 @@ def build_snapshot(
     radar_last_refresh: Mapping[str, object] | None = None,
     radar_missing: str = "not-refreshed",
     solar_production: Mapping[str, object] | None = None,
+    planning: PlanningSettings | None = None,
 ) -> dict[str, object]:
     """Describe the solar day, stored weather and cached prices at `now`."""
     profile = load_home_profile(config)
@@ -109,8 +111,14 @@ def build_snapshot(
         last_refresh=last_refresh,
     )
     timezone = profile.timezone if profile else UTC
+    production = dict(solar_production or solar_briefing.not_configured())
     snapshot["household"] = household_block(
-        energy, now, timezone, missing=energy_missing
+        energy,
+        now,
+        timezone,
+        missing=energy_missing,
+        production=production,
+        settings=planning,
     )
     block = commute_briefing.evaluate(commute, now, missing=commute_missing)
     if commute_last_refresh is not None:
@@ -126,9 +134,7 @@ def build_snapshot(
     if radar_last_refresh is not None:
         precipitation_block["lastRefresh"] = dict(radar_last_refresh)
     snapshot["precipitation"] = precipitation_block
-    snapshot["solarProduction"] = dict(
-        solar_production or solar_briefing.not_configured()
-    )
+    snapshot["solarProduction"] = production
     return snapshot
 
 
@@ -377,6 +383,14 @@ def main(
         "stored weather and without any request",
     )
     parser.add_argument(
+        "--planning",
+        type=Path,
+        default=None,
+        help="Optional private planning settings TOML file (see "
+        "docs/morning-studio.md): base load, cooking, main fuse, feed-in rules "
+        "and the appliances to plan; every value keeps its origin",
+    )
+    parser.add_argument(
         "--refresh-radar",
         action="store_true",
         help="Request the KNMI two-hour radar nowcast once (a file listing and one "
@@ -411,6 +425,7 @@ def main(
         )
         radar_record, radar_last = load_stored_radar(args.output_dir / SNAPSHOT_NAME)
         installation = load_installation(args.solar) if args.solar else None
+        planning = load_settings(args.planning) if args.planning else None
     except (ConfigurationError, ValueError) as error:
         if isinstance(error, IncompatibleSnapshot):
             print(
@@ -568,6 +583,7 @@ def main(
         radar_last_refresh=radar_last,
         radar_missing=radar_missing,
         solar_production=solar_production,
+        planning=planning,
     )
     try:
         write_snapshot(args.output_dir, snapshot)

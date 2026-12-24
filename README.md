@@ -19,11 +19,30 @@ privacy-focused home intelligence.
   stays hidden without a configured installation. Modelled gross production, not
   measured; checked offline and with fixture screenshots, not yet by a live
   smoke test. [Studio guide](docs/morning-studio.md#solar-production)
+- **Solar-aware appliance timing (early):** With fresh modelled production and an
+  optional `planning.local.toml`, Habiwise plans the dishwasher, washing machine and, when
+  you list them, a dryer and a robot vacuum together at the lowest cost of the whole
+  programme. It weighs purchase prices against what feeding solar power back would pay,
+  and keeps your base load, cooking and main fuse in mind so heavy appliances take
+  turns. Every assumption carries its origin (*standard* or *filled*); the feed-in price
+  is not yet verified with Zonneplan, and no savings are claimed. Without a fresh
+  forecast the advice stays price-only. Offline checked, not yet by a live smoke test.
+  [Rules](docs/morning-studio.md#solar-aware-appliance-timing)
 - **Solar setup wizard (first version):** Set up your panels visually instead of
   editing a file: three steps, in Dutch or English: confirm your home, tap the
   roofs with panels, and see your solar day. In the Netherlands direction and slope
   come from 3DBAG roof data; elsewhere you turn a compass arrow. Panel and inverter
   power you do not know are estimated, marked, and changeable later. [Wizard guide](docs/solar-wizard.md)
+- **Appliance setup wizard (first version):** Choose your appliances (dishwasher,
+  washing machine, dryer, robot vacuum) and tell Habiwise in plain words when each
+  usually runs: in the daytime with the sun, at night ready for breakfast, in the
+  evening or whenever. Exact times, energy per run and your main fuse are optional;
+  what you leave open stays a marked estimate. The last screen shows your day
+  planned with your stored prices and the modelled solar production, or an example
+  that fits the season when those are missing, and says which. Run from the
+  terminal; checked offline, not yet by the maintainer's smoke test. Detecting
+  forgotten appliances from your consumption is planned, not built.
+  [Wizard guide](docs/appliance-wizard.md)
 - **Solar production forecast (early, command line):** Describe your PV
   installation in a local file (any number of arrays, orientations, tilts and
   inverters; the model works anywhere, while weather coverage follows the
