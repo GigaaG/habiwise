@@ -20,6 +20,8 @@ from habiwise.solar_advice import production_w_from_block
 
 ILLUSTRATION_HOURS = 36
 NEAR_FULL = 0.95
+FLAT_EUR = 0.005
+"""Prices closer together than this count as equal."""
 EVENING_FROM = 15
 """From this local hour the example day is tomorrow, when its prices are known."""
 type Record = dict[str, Any]
@@ -176,10 +178,17 @@ def preview(
             why = "sun-full"
         elif share >= 0.5:
             why = "sun-part"
+        elif _flat(prices, job.earliest, job.finish_by):
+            why = "flat"
         elif average is not None and average < median:
-            why = "cheap"
+            local_start = placed.start.astimezone(timezone)
+            why = (
+                "cheap-night"
+                if local_start.hour >= 22 or local_start.hour < 6
+                else "cheap"
+            )
         else:
-            why = "window"
+            why = "cheap"
         runs.append(
             {
                 "id": job_id,
@@ -212,7 +221,7 @@ def preview(
             for q in quarters
         ],
         "median_buy": median,
-        "runs": runs,
+        "runs": sorted(runs, key=lambda run: run["start_h"]),
         "unplaced": list(result.unplaced),
         "awaiting": awaiting,
     }
@@ -230,6 +239,16 @@ def _covers(
             return False
         quarter += STEP
     return True
+
+
+def _flat(prices: Mapping[datetime, float], begin: datetime, end: datetime) -> bool:
+    """Whether the price is the same in every known quarter of the allowed window."""
+    values = [
+        price
+        for quarter, price in prices.items()
+        if begin.astimezone(UTC) <= quarter < end.astimezone(UTC)
+    ]
+    return bool(values) and max(values) - min(values) < FLAT_EUR
 
 
 def _average_price(

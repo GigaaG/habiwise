@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Planner tie-break: between equally cheap starts that the sun fully covers, the run now
+  sits where the sun has the most spare (not simply the earliest start); without sun the
+  earliest start stays.
 - Add the appliance setup wizard (Task 031E, #103 design only), first version.
   `python -m habiwise.appliance_wizard household.local.toml` starts a short-lived
   local web page that writes `planning.local.toml`, in Dutch or English. Per

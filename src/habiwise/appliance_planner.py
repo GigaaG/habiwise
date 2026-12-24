@@ -16,6 +16,7 @@ energy is priced, and the plan says so. Quarters without a known price or
 production forecast are never used.
 """
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -60,6 +61,8 @@ class Placement:
     """Energy of the run that modelled surplus could cover."""
     robust_sun_wh: float
     grid_wh: float
+    headroom_w: float = 0.0
+    """Least spare modelled power over the run's quarters; 0 when no sun is used."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,14 +135,25 @@ def _place(
         return None
     cheapest = min(option.cost_eur for option in options)
     near = [o for o in options if o.cost_eur <= cheapest + TIE_EUR]
-    # Equally cheap: most robust sun, then the cheaper, then the earlier start.
-    return min(near, key=lambda o: (-round(o.robust_sun_wh, 3), o.cost_eur, o.start))
+    # Equally cheap: most robust sun, then the most spare sun (so one cloud does not
+    # undo it), then the cheaper, then the earlier start. Without sun only the last
+    # two decide.
+    return min(
+        near,
+        key=lambda o: (
+            -round(o.robust_sun_wh, 3),
+            -round(o.headroom_w),
+            o.cost_eur,
+            o.start,
+        ),
+    )
 
 
 def _run(
     job: Job, env: Environment, placed_w: Mapping[datetime, float], start: datetime
 ) -> Placement | None:
     cost = sun = robust = grid = 0.0
+    headroom = math.inf
     for index, load in enumerate(job.profile_w):
         quarter = (start + index * STEP).astimezone(UTC)
         buy = env.buy_eur_per_kwh.get(quarter)
@@ -159,9 +173,17 @@ def _run(
         cost += (from_grid * buy + (covered * feed if feed is not None else 0.0)) * (
             HOURS / 1000
         )
+        headroom = min(headroom, produced - fixed - load)
         sun += covered * HOURS
         grid += from_grid * HOURS
         robust += min(load, max(produced * ROBUST_FACTOR - fixed, 0.0)) * HOURS
     return Placement(
-        job.id, start, start + len(job.profile_w) * STEP, cost, sun, robust, grid
+        job.id,
+        start,
+        start + len(job.profile_w) * STEP,
+        cost,
+        sun,
+        robust,
+        grid,
+        headroom if sun > 0 else 0.0,
     )

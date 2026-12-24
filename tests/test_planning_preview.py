@@ -103,7 +103,7 @@ def test_a_night_habit_ends_the_next_morning_but_starts_today() -> None:
         }
     )
     result = planning_preview.preview(night, AMS, NOW, None)
-    run = result["runs"][0]
+    run = next(r for r in result["runs"] if r["id"] == "dishwasher")
 
     assert 21 <= run["start_h"] < 24
     assert run["end_h"] > 21
@@ -154,7 +154,7 @@ def test_a_night_run_may_start_after_midnight_when_tomorrow_is_known() -> None:
         hour = datetime.fromisoformat(item["start"]).hour
         item["price"] = 0.05 if 2 <= hour < 5 else 0.30
     result = planning_preview.preview(settings(**NIGHT), AMS, evening, cheap_night)
-    run = result["runs"][0]
+    run = next(r for r in result["runs"] if r["id"] == "dishwasher")
 
     assert result["awaiting"] == [] and 26 <= run["start_h"] and run["end_h"] <= 29.01
 
@@ -167,3 +167,28 @@ def test_in_the_evening_a_night_run_is_planned_for_tonight() -> None:
     run = next(r for r in result["runs"] if r["id"] == "dishwasher")
 
     assert result["awaiting"] == [] and 21 <= run["start_h"] < 31
+
+
+def test_runs_are_listed_in_time_order_with_a_real_reason() -> None:
+    result = planning_preview.preview(
+        settings(washer={"finish_by": "22:00"}, **{"robot-vacuum": {}}),
+        AMS,
+        NOW,
+        snapshot(),
+    )
+    starts = [run["start_h"] for run in result["runs"]]
+
+    assert starts == sorted(starts)
+    assert {run["why"] for run in result["runs"]} <= {"sun-full", "sun-part"}
+
+
+def test_equal_prices_without_sun_say_so() -> None:
+    flat = snapshot()
+    for item in flat["household"]["tariffs"]["today"]["intervals"]:
+        item["price"] = 0.27
+    for hour in flat["solarProduction"]["hourly"]:
+        hour["slicesWh"] = [0.0] * 6  # a dark day
+    result = planning_preview.preview(settings(washer={}), AMS, NOW, flat)
+    washer = next(r for r in result["runs"] if r["id"] == "washer")
+
+    assert washer["why"] == "flat"

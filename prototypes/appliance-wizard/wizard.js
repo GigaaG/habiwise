@@ -203,8 +203,28 @@
   function showRetry(action) { retry = action; $("retry").hidden = false; }
   $("retry").addEventListener("click", () => { if (retry) retry(); });
 
+  // Fritsch-Carlson monotone cubic through the points: it passes through every point.
+  function monotone(pts) {
+    const n = pts.length, dx = [], m = [], t = new Array(n);
+    for (let i = 0; i < n - 1; i++) { dx.push(pts[i + 1][0] - pts[i][0]); m.push((pts[i + 1][1] - pts[i][1]) / dx[i]); }
+    t[0] = m[0]; t[n - 1] = m[n - 2];
+    for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+    for (let i = 0; i < n - 1; i++) {
+      if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+      const a = t[i] / m[i], b = t[i + 1] / m[i], r = a * a + b * b;
+      if (r > 9) { const k = 3 / Math.sqrt(r); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+    }
+    let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+    for (let i = 0; i < n - 1; i++) {
+      const h3 = dx[i] / 3;
+      d += `C${(pts[i][0] + h3).toFixed(1)},${(pts[i][1] + t[i] * h3).toFixed(1)} ${(pts[i + 1][0] - h3).toFixed(1)},${(pts[i + 1][1] - t[i + 1] * h3).toFixed(1)} ${pts[i + 1][0].toFixed(1)},${pts[i + 1][1].toFixed(1)}`;
+    }
+    return d;
+  }
+
   function dayView(preview) {
-    const W = 360, left = 6, right = 354, skyTop = 8, skyH = 84, gap = 8, laneH = 34;
+    const compact = matchMedia("(orientation: landscape) and (max-height: 500px)").matches;
+    const W = 360, left = 6, right = 354, skyTop = 8, skyH = compact ? 44 : 84, gap = 8, laneH = compact ? 30 : 34;
     const lanes = Math.max(preview.runs.length, 1), laneTop = skyTop + skyH + gap, axisY = laneTop + lanes * laneH + 6, H = axisY + 22;
     const span = Math.max(preview.to_h - preview.from_h, 1), x = (hour) => left + ((hour - preview.from_h) / span) * (right - left);
     const color = (id) => COLORS[context.order.indexOf(id) % COLORS.length];
@@ -223,18 +243,22 @@
     // One time axis for both strips: a line every three hours, labelled with the clock.
     for (let hour = Math.ceil(preview.from_h / 3) * 3; hour <= preview.to_h; hour += 3) {
       el.append(svg("line", { x1: x(hour), y1: skyTop, x2: x(hour), y2: axisY - 6, stroke: "rgba(255,255,255,0.12)" }));
-      const t = svg("text", { x: x(hour), y: axisY + 10, "text-anchor": "middle", class: "tick" }); t.textContent = pad(((hour % 24) + 24) % 24); el.append(t);
+      const t = svg("text", { x: x(hour), y: axisY + 10, "text-anchor": x(hour) > W - 16 ? "end" : x(hour) < 16 ? "start" : "middle", class: "tick" }); t.textContent = pad(((hour % 24) + 24) % 24); el.append(t);
     }
     if (preview.from_h < 24 && preview.to_h > 24) {
       el.append(svg("line", { x1: x(24), y1: skyTop, x2: x(24), y2: axisY - 6, stroke: "rgba(255,255,255,0.45)", "stroke-dasharray": "3 3" }));
       const m = svg("text", { x: x(24) + 4, y: skyTop + 11, class: "tick" }); m.textContent = T.tomorrowMark; el.append(m);
     }
-    // The sun, drawn only where it is known.
+    // The sun, drawn only where it is known: one value per hour (the mean of its
+    // quarters), joined by a monotone curve that never overshoots a value.
     const peak = Math.max(...preview.curve.map((q) => q.sun_w), 1);
-    let points = [];
-    const flush = () => { if (points.length > 1) el.append(svg("polyline", { points: points.join(" "), fill: "none", stroke: "#ffb340", "stroke-width": 2 })); points = []; };
-    for (const q of preview.curve) { if (!q.known) { flush(); continue; } points.push(`${x(q.h).toFixed(1)},${(skyTop + skyH - 4 - (q.sun_w / peak) * (skyH - 22)).toFixed(1)}`); }
-    flush();
+    const hourly = new Map();
+    for (const q of preview.curve) if (q.known) { const k = Math.floor(q.h); (hourly.get(k) || hourly.set(k, []).get(k)).push(q.sun_w); }
+    const keys = [...hourly.keys()].sort((p, q) => p - q);
+    const runs = [];
+    for (const k of keys) { const pt = { h: k + 0.5, w: hourly.get(k).reduce((p, q) => p + q, 0) / hourly.get(k).length }; if (runs.length && k - runs[runs.length - 1].k === 1) runs[runs.length - 1].pts.push(pt); else runs.push({ k, pts: [pt] }); runs[runs.length - 1].k = k; }
+    const yOf = (w) => skyTop + skyH - 4 - (w / peak) * (skyH - 22);
+    for (const run of runs) if (run.pts.length > 1) el.append(svg("path", { d: monotone(run.pts.map((pt) => [x(pt.h), yOf(pt.w)])), fill: "none", stroke: "#ffb340", "stroke-width": 2, "stroke-linejoin": "round" }));
     // Appliances: one lane each on the same axis, named above the bar.
     preview.runs.forEach((run, row) => {
       const y = laneTop + row * laneH, from = x(run.start_h), width = Math.max(x(run.end_h) - from, 3);
@@ -245,13 +269,13 @@
     const s = preview.sources;
     const forDay = T.forDay[preview.day] + " ";
     const source = forDay + (s.prices === "stored" ? (s.sun === "stored" ? T.srcStoredBoth : T.srcStoredPrices) : (s.sun === "stored" ? T.srcStoredSun : T.srcExample));
-    return [h("p", { class: "secondary" }, source), el, h("p", { class: "legend" }, key("#ffb340", T.sun), key("rgba(255,69,58,0.55)", T.price)),
+    return [h("p", { class: "secondary" }, source), h("div", { class: "daygrid" }, h("div", {}, el, h("p", { class: "legend" }, key("#ffb340", T.sun), key("rgba(255,69,58,0.55)", T.price))),
       h("ul", { class: "runs" },
         ...preview.runs.map((run) => h("li", {}, h("i", { class: "dot", style: `background:${color(run.id)}` }),
           h("b", {}, T.names[run.id]), " ", runText(run), h("br"),
           h("span", { class: "secondary" }, fill(T.why[run.why], { p: Math.round(run.sun_share * 100) })))),
         ...preview.awaiting.map((id) => h("li", {}, h("i", { class: "dot", style: `background:${color(id)}` }), h("b", {}, T.names[id]), h("br"), h("span", { class: "secondary" }, T.awaiting))),
-        ...preview.unplaced.map((id) => h("li", {}, h("i", { class: "dot", style: `background:${color(id)}` }), h("b", {}, T.names[id]), h("br"), h("span", { class: "secondary" }, T.nothing))))];
+        ...preview.unplaced.map((id) => h("li", {}, h("i", { class: "dot", style: `background:${color(id)}` }), h("b", {}, T.names[id]), h("br"), h("span", { class: "secondary" }, T.nothing)))))];
   }
   const COLORS = ["#0a84ff", "#30d158", "#bf5af2", "#40c8e0"];
 

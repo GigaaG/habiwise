@@ -26,11 +26,11 @@ def winter(local: datetime) -> float:
 
 
 def quarters(
-    day: date, price: Callable[[datetime], float] = winter
+    day: date, price: Callable[[datetime], float] = winter, count: int = 96
 ) -> tuple[TariffInterval, ...]:
     start = datetime.combine(day, time(), AMS).astimezone(UTC)
     intervals = []
-    for index in range(96):
+    for index in range(count):
         begin = start + index * timedelta(minutes=15)
         value = Decimal(str(price(begin.astimezone(AMS))))
         intervals.append(

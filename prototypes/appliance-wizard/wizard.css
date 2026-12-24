@@ -83,3 +83,8 @@ button:disabled { opacity: .35; cursor: default; }
 .row:has(.stepper) .stepper { margin-left: auto; }
 .chart .lane { paint-order: stroke; stroke: #1c1c1e; stroke-width: 3px; stroke-linejoin: round; }
 .row .icon { width: 32px; height: 32px; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .sheet { max-width: 880px; }
+  .daygrid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  .chart { max-height: 220px; }
+}

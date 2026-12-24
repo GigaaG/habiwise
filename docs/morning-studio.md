@@ -506,7 +506,9 @@ snapshot's `solarProduction` block and the optional `--planning planning.local.t
   and stay off the cooking peak. An appliance that fits nowhere gets no card and is
   listed as `unplaced`.
 - **Ties.** Starts within half a cent count as equal; then the one whose sun survives a
-  30 % shortfall wins, then the cheaper, then the earlier.
+  30 % shortfall wins, then the one with the most spare sun (the smallest margin between the
+  modelled power and the load, so one cloud does not undo it), then the cheaper, then the
+  earlier. Without sun the earliest start stays.
 - **After midnight.** An appliance with `finish_next_day = true` may finish by its
   `finish_by` tomorrow morning and so may start after midnight, as long as the prices and
   the production for every quarter up to that time are known. Until tomorrow's tariffs

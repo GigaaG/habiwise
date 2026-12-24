@@ -275,12 +275,15 @@ def test_start_after_keeps_a_run_out_of_earlier_quarters() -> None:
 
 
 def night_household(
-    day: date, tomorrow: bool, cheap: Callable[[datetime], float]
+    day: date,
+    tomorrow: bool,
+    cheap: Callable[[datetime], float],
+    tomorrow_quarters: int = 96,
 ) -> Record:
     now = local(day, 20).astimezone(UTC)
     tariffs = quarters(day, flat(0.30))
     if tomorrow:
-        tariffs += quarters(day + timedelta(days=1), cheap)
+        tariffs += quarters(day + timedelta(days=1), cheap, tomorrow_quarters)
     cache = market_known(state(*tariffs, fetched_at=now - timedelta(minutes=5)))
     night = parse_settings(
         {
@@ -333,4 +336,21 @@ def test_a_night_run_across_the_spring_dst_change_keeps_its_real_duration() -> N
 
     assert end.astimezone(UTC) - start.astimezone(UTC) == timedelta(minutes=165)
     assert start >= local(day + timedelta(days=1), 3)
+    assert end <= local(day + timedelta(days=1), 7)
+
+
+def test_a_night_run_may_use_the_repeated_hour_when_the_clocks_go_back() -> None:
+    day = date(2026, 10, 24)  # the night to the 25th has 25 real hours
+    block = night_household(
+        day,
+        True,
+        lambda t: 0.05 if t.hour == 2 else 0.30,  # both passes of 02:00-03:00
+        tomorrow_quarters=100,
+    )
+    start, end = window(advice(block)["dishwasher"])
+
+    assert end.astimezone(UTC) - start.astimezone(UTC) == timedelta(minutes=165)
+    # The window crosses the change: it starts on summer time and ends on winter time.
+    assert start.utcoffset() == timedelta(hours=2)
+    assert end.utcoffset() == timedelta(hours=1)
     assert end <= local(day + timedelta(days=1), 7)

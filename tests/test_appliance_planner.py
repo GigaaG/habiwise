@@ -160,3 +160,23 @@ def test_runs_across_a_daylight_saving_change_keep_their_real_duration() -> None
     placement = result.placements["washer"]
 
     assert placement.end - placement.start == timedelta(hours=2)
+
+
+def test_equally_cheap_sunny_starts_choose_the_most_spare_sun() -> None:
+    # Sun well above the load all morning (a bell); every start is fully covered and
+    # equally cheap, so the run sits where one cloud is least likely to undo it.
+    def sun(index: int) -> float:
+        peak = 40  # quarter index of the highest sun
+        return max(0.0, 3000.0 - 90.0 * float(abs(index - peak)) ** 1.5)
+
+    result = plan([job("washer", (700.0,) * 8)], env(sun=sun, feed=lambda _: 0.0))
+    start = (result.placements["washer"].start - START) / STEP
+
+    assert result.placements["washer"].grid_wh == 0.0  # fully covered by the sun
+    assert 34 <= start <= 38  # around the peak, not the first covered quarter
+
+
+def test_without_sun_equally_cheap_starts_keep_the_earliest() -> None:
+    result = plan([job("washer", (700.0,) * 8)], env())
+
+    assert result.placements["washer"].start == START
