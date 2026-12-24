@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>Habiwise · Zonnepanelen</title>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/wizard.css">
+</head>
+<body>
+  <nav class="nav">
+    <button id="back" class="link" type="button"></button>
+    <div id="progress" class="progress" role="img"></div>
+  </nav>
+  <main id="layout" class="layout">
+    <section id="map" class="map" hidden>
+      <div id="frame" class="frame">
+        <img id="under" alt="" draggable="false">
+        <img id="photo" alt="" draggable="false">
+        <svg id="overlay" viewBox="0 0 1024 1024" aria-hidden="true"></svg>
+        <div id="mapstate" class="mapstate" role="status" hidden>
+          <i aria-hidden="true"></i><p id="mapstate-text"></p>
+          <button id="mapstate-retry" class="link" type="button"></button>
+        </div>
+      </div>
+      <p id="credit" class="credit"></p>
+    </section>
+    <section class="sheet">
+      <div id="panel" class="panel"></div>
+      <div class="actions">
+        <p id="message" class="message" role="status" aria-live="polite"></p>
+        <button id="next" class="primary" type="button"></button>
+        <button id="other" class="link" type="button" hidden></button>
+      </div>
+    </section>
+  </main>
+  <script src="/strings.js"></script>
+  <script src="/panels.js"></script>
+  <script src="/wizard.js"></script>
+</body>
+</html>

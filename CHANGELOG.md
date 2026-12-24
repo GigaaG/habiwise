@@ -16,6 +16,19 @@
   not measurements. Stale, missing or unknown production keeps
   the price-only advice. No levels, savings, percentages or export income are shown. Postponing the wash stays a
   price-only decision.
+- The solar file takes an optional `shade` (`none` or `some`) per array. The
+  wizard saves it; the forecast does not count it yet.
+- Add the visual solar setup wizard (Task 031D, #94), first version.
+  `python -m habiwise.solar_wizard household.local.toml` starts a short-lived local
+  web page that writes the same `solar.local.toml` the forecast reads, in three
+  steps and the device's language (Dutch or English): confirm your home on a
+  north-up aerial photo with its cadastral parcel, tap the roofs with panels and
+  set their number (direction and slope from 3DBAG), and see your solar day before
+  saving. A compass covers missing roof data and homes outside the Netherlands.
+  Panel and inverter power may be left estimated; every value keeps its source,
+  nothing is written without confirmation and the previous file is kept. `--lan`
+  optionally serves a phone on your own network.
+
 - Show modelled solar production in Morning Studio (Task 031B, #92). `morning_studio
   --solar solar.local.toml` adds a separate `solarProduction` snapshot block built by
   Python (hourly gross output in W and Wh with ten-minute slices, a clear-sky reference,
