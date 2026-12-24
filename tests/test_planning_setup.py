@@ -109,3 +109,16 @@ def test_the_preview_plans_into_the_sun_and_says_it_is_an_illustration() -> None
     assert result["illustration"] is True
     assert {run["id"] for run in runs} == {"dishwasher", "washer"}
     assert all(run["sun_share"] > 0 for run in runs)
+
+
+def test_untouched_defaults_are_not_written_as_if_the_household_chose_them() -> None:
+    table = planning_setup.build_table(
+        {
+            "cooking": {"start": "17:30", "end": "19:30"},
+            "appliances": {"washer": {"enabled": True, "finish_by": "22:00"}},
+        },
+        None,
+    )
+
+    assert "cooking" not in table
+    assert table["appliances"]["washer"] == {}  # type: ignore[index]

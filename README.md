@@ -33,6 +33,14 @@ privacy-focused home intelligence.
   roofs with panels, and see your solar day. In the Netherlands direction and slope
   come from 3DBAG roof data; elsewhere you turn a compass arrow. Panel and inverter
   power you do not know are estimated, marked, and changeable later. [Wizard guide](docs/solar-wizard.md)
+- **Appliance setup wizard (first version):** Choose your appliances (dishwasher,
+  washing machine, dryer, robot vacuum), when each must be done and from when it
+  may run, when you cook and, if you know it, your main fuse, instead of editing
+  `planning.local.toml`. Energy and duration are estimates, marked as such, with
+  "I don't know" as a fine answer. You see an invented example day, not a forecast.
+  Detecting forgotten appliances from your consumption is planned, not built.
+  Run from the terminal; checked offline, not yet by the maintainer's smoke test.
+  [Wizard guide](docs/appliance-wizard.md)
 - **Solar production forecast (early, command line):** Describe your PV
   installation in a local file (any number of arrays, orientations, tilts and
   inverters; the model works anywhere, while weather coverage follows the

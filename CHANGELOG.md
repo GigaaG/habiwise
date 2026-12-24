@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add the appliance setup wizard (Task 031E, #103 design only), first version.
+  `python -m habiwise.appliance_wizard household.local.toml` starts a short-lived
+  local web page that writes `planning.local.toml` in three steps (appliances,
+  times, an invented example day), in Dutch or English. New optional
+  `appliances.<id>.start_after` (a quarter hour; the planner does not start the run
+  earlier). Values the household leaves untouched are not written and stay labelled
+  `standard`; unasked values (base load, feed-in terms) are kept, and the previous
+  file is kept as `planning.previous.local.toml`. Not included: delayed-start
+  handling, other appliances or a car, and any detection of appliances from
+  consumption (backlog #103 needs real consumption data).
+
 - Plan appliances together by the cost of the whole programme (Task 031C, #93). With
   a fresh `solarProduction` block the dishwasher, washing machine and, when listed in
   the optional `--planning planning.local.toml`, a dryer and a robot vacuum are placed

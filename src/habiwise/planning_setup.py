@@ -109,9 +109,13 @@ def build_table(
         if not isinstance(cooking, Mapping):
             raise ValueError
         entry.pop("enabled", None)
-        entry["start"] = str(cooking["start"])
-        entry["end"] = str(cooking["end"])
-        table["cooking"] = entry
+        for key in ("start", "end"):
+            if key in entry or str(cooking[key]) != _default_cooking()[key]:
+                entry[key] = str(cooking[key])
+        if entry:
+            table["cooking"] = entry
+        else:
+            table.pop("cooking", None)
 
     chosen = draft.get("appliances")
     if not isinstance(chosen, Mapping):
@@ -125,7 +129,10 @@ def build_table(
         item = _section(appliances, name)
         item.pop("enabled", None)
         for key in ("finish_by", "start_after"):
-            _set(item, key, values.get(key))
+            value = values.get(key)
+            if key == "finish_by" and key not in item and value == _default(name):
+                value = None  # untouched: it stays a labelled assumption
+            _set(item, key, value)
         profile = {key: values.get(key) for key in ("energy_kwh", "duration_minutes")}
         if any(value is not None for value in profile.values()):
             # A new estimate replaces an older power profile instead of mixing.
@@ -136,6 +143,20 @@ def build_table(
         appliances[name] = item
     table["appliances"] = appliances
     return table
+
+
+def _default(name: str) -> str:
+    spec = next(s for s in parse_settings({}).appliances if s.id == name)
+    return spec.finish_by.strftime("%H:%M")
+
+
+def _default_cooking() -> dict[str, str]:
+    cooking = parse_settings({}).cooking
+    assert cooking is not None
+    return {
+        "start": cooking.start.strftime("%H:%M"),
+        "end": cooking.end.strftime("%H:%M"),
+    }
 
 
 def validate(
@@ -201,7 +222,9 @@ def to_toml(table: Mapping[str, object]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def preview(settings: PlanningSettings, timezone: ZoneInfo, day: datetime) -> dict[str, object]:
+def preview(
+    settings: PlanningSettings, timezone: ZoneInfo, day: datetime
+) -> dict[str, object]:
     """Plan the household's appliances on an invented day (not a forecast)."""
     start = datetime.combine(day.date(), time(0), timezone)
     quarters = [start.astimezone(UTC) + index * STEP for index in range(96)]

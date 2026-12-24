@@ -1,6 +1,7 @@
 # Appliance setup wizard (design)
 
-Status: **design only**, nothing of this is implemented. It builds on the planning
+Status: **first version built** (Task 031E); the parts marked *not built* are
+design only. It builds on the planning
 settings of Task 031C (`planning.local.toml`, every value labelled `standard` or
 `filled`) and follows the style of the [solar wizard](solar-wizard.md): one
 question per screen, no jargon, estimates with a "Don't know" answer, Dutch and
@@ -8,7 +9,7 @@ English. Like the solar wizard it starts from the terminal; a button in Habiwise
 needs a local Habiwise server, which does not exist yet.
 
 ```sh
-uv run --locked python -m habiwise.appliance_wizard household.local.toml   # planned
+uv run --locked python -m habiwise.appliance_wizard household.local.toml   
 ```
 
 ## Which appliances are relevant
@@ -103,7 +104,21 @@ Design of the question, for when #103 provides a pattern:
 - "Cooking" adjusts the cooking window instead of adding an appliance.
 - The pattern's measured values never leave the household and are not committed.
 
-## Planner changes this design needs (not done)
+## Built, and what is not
+
+Built: the wizard (`python -m habiwise.appliance_wizard`, options `--planning`,
+`--lan`, `--port` default 8766, `--no-browser`), `start_after` per appliance in
+the planner and `planning_setup.py` that writes the file. The wizard rewrites the
+file from its choices and keeps base load and feed-in terms; comments are not
+kept. The previous file is kept as `planning.previous.local.toml`. The example
+day in step 3 uses invented prices and sun.
+
+Not built: the delayed-start question (the advice cannot yet tell "set a timer"
+from "press start", so asking would change nothing), appliances beyond the four
+the planner knows, the car, "Add appliance" from a detection question, and all
+detection.
+
+## Planner changes this design needs (original list)
 
 - Per-appliance earliest start and a delayed-start flag in `planning_settings.py`
   and the planner `Job.earliest` (today earliest is always "now").
