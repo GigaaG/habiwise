@@ -478,57 +478,59 @@ assumption: from then on clients treat a missing tomorrow as `unknown`.
 | --- | --- |
 | `dishwasher-delay`, `dishwasher-anytime` | Daily. The cheapest quarter-hour start from now that finishes by 18:00; after that, the cheapest start that still finishes today. `delay` when it saves at least €0.05 against starting now. |
 | `washer-today`, `washer-postpone` | The cheapest start today that finishes by 22:00 and avoids the dishwasher run. Postpone only when tomorrow's prices are published and save at least €0.20 and 30%; then the advice is `known`, with tomorrow's start. A run today that costs nothing or earns money (zero or negative prices) is never postponed. |
-
-| `dishwasher-solar`, `washer-solar`, `dryer-solar`, `robot-vacuum-solar` | A solar-aware window replaced the cheapest one; see below. `params.solar` may also appear on the price-only kinds. |
+| `dishwasher-solar`, `washer-solar` | The planned window differs from the price-only one and the sun covers at least half of the run. |
+| `dryer-today`, `robot-vacuum-today` | Planned runs of appliances listed in the planning file; they exist only through the plan. |
 
 ### Solar-aware appliance timing
 
-Task 031C. Inputs: the cached tariffs and the snapshot's `solarProduction` block,
-nothing else; no request is made and no device is controlled.
+Task 031C, built to the design agreed in the project (cost per whole programme, planning
+together, settings with an origin). Inputs: the cached tariffs, the
+snapshot's `solarProduction` block and the optional `--planning planning.local.toml`
+(example: `planning.example.toml`). No request is made and no device is controlled.
 
-- **Gross is not surplus.** The block holds modelled *gross* production. The
-  household keeps using electricity, and no meter reports how much, so a constant
-  base load of 300 W (documented assumption, `ASSUMED_BASE_LOAD_W`) is served first.
-  What remains per quarter hour is the *possible* surplus.
-- **No double counting.** Planned runs claim surplus in order (dishwasher, then
-  washing machine). An overlapping run counts only what is left. The washing machine
-  may overlap the dishwasher only when its own coverage is still `high`; otherwise
-  the existing rule to avoid the dishwasher run applies.
-- **Window, not savings.** For each candidate start the covered energy is the part of
-  the run's energy that fits the possible surplus, quarter by quarter. Import and
-  export tariffs are unknown, so no euro saving, self-consumption percentage or
-  guarantee is derived and no "high/low sun" label is shown. The ranking follows the
-  modelled production per window, which already includes the angle of incidence and
-  ground reflection per array, so a lower sun that yields more output can win over
-  the sun's highest point (ground reflection uses a constant albedo, not a measured one).
-- **Price guard.** The cheapest published window stays unless another window is covered
-  by at least half of the run's energy more and costs at most €0.05 more (internal
-  thresholds, `GAIN_SHARE` and `SOLAR_EXTRA_COST_EUR`). Among those, the one with the
-  most covered energy wins, then the cheaper, then the earlier. Negative prices therefore
-  keep winning unless the sunnier window is nearly as cheap. A window needs every quarter
-  hour to have both a price and a known production; unknown production never counts as
-  sunshine. Overlapping the other appliance additionally needs the run to be covered in full.
-- **Fallbacks.** Without a configured installation, with a stale, unavailable or
-  not-yet-refreshed production block, or when the production of the chosen window is
-  unknown, the advice is exactly the price-only advice and carries no `params.solar`.
-- **Dryer and robot vacuum** are advised only in the sun: there must be a fresh forecast
-  and a window whose energy is covered for at least half by possible surplus (price guard
-  as above, order: dishwasher, washing machine, dryer, robot vacuum; the dryer does not
-  overlap the other two unless the sun covers it in full, the robot vacuum may overlap).
-  Otherwise no card appears, so homes without solar see exactly the earlier advice. The
-  profiles are **assumptions, not measurements**: dryer 2 kWh over 120 minutes, done by
-  22:00; robot vacuum 0.05 kWh over 60 minutes, done by 17:00 (`DRYER`, `ROBOT_VACUUM`
-  in `energy_briefing.py`).
-- **Postponing** the wash to tomorrow remains a price-only decision; solar only shapes
-  today's window.
-- **Wording.** Cards say the run is timed for the hours with the most solar production
-  (modelled, not measured). The *Waarom* text states that the saving depends on consumption and tariff, which are unknown.
-  Deadlines, daylight-saving changes (steps are taken in UTC) and DST are covered by
-  offline tests.
+- **When it runs.** Only with a *fresh* production block. Without one (no installation,
+  stale, not yet refreshed) the advice is exactly the price-only advice above, and the
+  dryer and robot vacuum get none. A price-only window whose production is unknown is
+  kept as it is.
+- **Cost of the whole programme.** Each appliance has a power profile per quarter hour
+  (one flat value, or phases such as heating and spinning). For every possible start,
+  each quarter draws its profile. *Possible surplus* is modelled gross production minus
+  the fixed use (base load, cooking) and what earlier planned runs already use. That part is
+  valued at the **feed-in price** it replaces (market price before tax, plus a surcharge,
+  minus feed-in costs); the rest is bought at the **purchase price** including tax. The
+  start with the lowest total wins, not merely the cheapest first quarter, and a sunny
+  window loses when feeding the grid pays more than buying elsewhere does.
+- **Together, within the connection.** Appliances are planned in the order that gives
+  the lowest total (all orders for up to five). Net import may never exceed the main
+  fuse (single phase, current × voltage) in any quarter, so heavy appliances take turns
+  and stay off the cooking peak. An appliance that fits nowhere gets no card and is
+  listed as `unplaced`.
+- **Ties.** Starts within half a cent count as equal; then the one whose sun survives a
+  30 % shortfall wins, then the cheaper, then the earlier.
+- **Postponing** the wash to tomorrow stays a price-only decision. A postponed wash is
+  not planned today.
+- **Settings and origin.** Base load, cooking (your times, assumed average), fuse,
+  feed-in rules and appliance profiles come from the planning file; each carries
+  `standard` (an assumption) or `filled`; `learned` is reserved for measured profiles
+  later. The snapshot's `household.planning` lists them for the explanation. Defaults:
+  base load 300 W, cooking 17:30 to 19:30 at 2.5 kW, 1×25 A at 230 V, feed-in = market
+  price + €0.02 + 10 % of a positive price with no feed-in costs (**not verified with
+  Zonneplan**), dishwasher 1.05 kWh over 165 minutes (ready by 18:00), washing machine
+  1.4 kWh over 120 minutes (22:00), and, only when listed, dryer 2.5 kW for 75 minutes
+  (22:00, assumed condensing) and robot vacuum 50 W for an hour (17:00). Where the
+  market price is missing the feed-in value is unknown, the plan says so
+  (`feedInKnown: false`) and solar power counts as free.
+- **No savings claims.** Cards name a start and finish and, when the sun covers at least
+  half of the run, say so (*grotendeels op zonnestroom*, shown as *zon* in the planning
+  card). The *Waarom* text explains the method and that production is modelled and the
+  feed-in price an assumption.
+- **Planning card.** With three or more planned appliances the cards merge into one
+  *Dagplanning* card ordered by start time; waste and a postponed wash keep their cards.
+- **Not built yet.** A *Gestart* button and detecting a running appliance from
+  consumption, a P1 or Growatt source, and electric-car charging.
 
-Appliance profiles are fixed for now: dishwasher 1.05 kWh over 165 minutes,
-washing machine 1.4 kWh over 120 minutes, energy spread evenly. A run is only
-proposed where every quarter hour has a published price.
+Appliance profiles are assumptions, not measurements. A run is only proposed where
+every quarter hour has a published price.
 
 ## From prototype to SwiftUI
 

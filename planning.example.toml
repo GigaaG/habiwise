@@ -1,0 +1,38 @@
+# Example planning settings for Morning Studio (fictional values).
+# Copy to planning.local.toml (git-ignored) and pass it with:
+#   python -m habiwise.morning_studio household.local.toml --solar solar.local.toml \
+#       --planning planning.local.toml
+# Every value you leave out uses a documented default that is shown as "standard"
+# (an assumption); every value you write here is shown as "filled".
+# Only single-phase connections are supported.
+
+[household]
+base_load_w = 300        # electricity the house uses regardless of the appliances
+main_fuse_amps = 25      # main fuse; the plan never imports more than this at once
+mains_voltage = 230
+
+[cooking]                # induction hob; set enabled = false to leave it out
+start = "17:30"
+end = "19:30"
+average_w = 2500
+
+[feed_in]                # what delivering a kWh is worth; not verified with the provider
+surcharge_eur_per_kwh = 0.02
+surcharge_share = 0.10   # share of a positive market price
+fee_eur_per_kwh = 0.0
+
+# Listing an appliance turns it on. Dishwasher and washer are on by default.
+[appliances.washer]
+energy_kwh = 1.4
+duration_minutes = 120
+finish_by = "22:00"
+
+[appliances.dryer]       # assumed condensing dryer: 2.5 kW for 75 minutes
+power_w = 2500
+duration_minutes = 75
+finish_by = "22:00"
+
+[appliances.robot-vacuum]
+power_w = 50
+duration_minutes = 60
+finish_by = "17:00"

@@ -19,15 +19,15 @@ privacy-focused home intelligence.
   stays hidden without a configured installation. Modelled gross production, not
   measured; checked offline and with fixture screenshots, not yet by a live
   smoke test. [Studio guide](docs/morning-studio.md#solar-production)
-- **Solar-aware appliance timing (early):** When fresh modelled production is
-  available, a dryer and a robot vacuum get a recommended start in the sunniest
-  hours (assumed profiles, never on prices alone) and the dishwasher and
-  washing-machine advice may move a run into a
-  sunnier window if it costs at most €0.05 more than the cheapest one. The card
-  names the sunnier window without a threshold label, a saving or a percentage,
-  because base load and export tariffs are unknown. Without a fresh
-  forecast the advice stays price-only. Offline checked, not yet by a live smoke
-  test. [Rules](docs/morning-studio.md#solar-aware-appliance-timing)
+- **Solar-aware appliance timing (early):** With fresh modelled production and an
+  optional `planning.local.toml`, Habiwise plans the dishwasher, washing machine and, when
+  you list them, a dryer and a robot vacuum together at the lowest cost of the whole
+  programme. It weighs purchase prices against what feeding solar power back would pay,
+  and keeps your base load, cooking and main fuse in mind so heavy appliances take
+  turns. Every assumption carries its origin (*standard* or *filled*); the feed-in price
+  is not yet verified with Zonneplan, and no savings are claimed. Without a fresh
+  forecast the advice stays price-only. Offline checked, not yet by a live smoke test.
+  [Rules](docs/morning-studio.md#solar-aware-appliance-timing)
 - **Solar setup wizard (first version):** Set up your panels visually instead of
   editing a file: three steps, in Dutch or English: confirm your home, tap the
   roofs with panels, and see your solar day. In the Netherlands direction and slope

@@ -2,20 +2,23 @@
 
 ## Unreleased
 
-- Add solar-aware dishwasher and washing-machine timing (Task 031C, #93). A fresh
-  `solarProduction` block can move a run to a window with clearly more possible
-  solar surplus (modelled gross production minus a documented 300 W base load, shared
-  between overlapping runs) when it covers at least half a run's energy more and costs
-  at most €0.05 more than the cheapest window; new advice kinds `dishwasher-solar` and
-  `washer-solar`, additive `params.solar` (basis and assumed base load) and reason
-  `solar-window`. The ranking follows modelled production per window (angle and ground
-  reflection included), not the sun's height. A dryer and a robot vacuum are advised
-  (`dryer-solar`, `robot-vacuum-solar`) only when modelled solar surplus covers at
-  least half of their energy; prices alone never trigger them. Their profiles
-  (dryer 2 kWh in 2 hours, robot vacuum 0.05 kWh in 1 hour, by 17:00) are assumptions,
-  not measurements. Stale, missing or unknown production keeps
-  the price-only advice. No levels, savings, percentages or export income are shown. Postponing the wash stays a
-  price-only decision.
+- Plan appliances together by the cost of the whole programme (Task 031C, #93). With
+  a fresh `solarProduction` block the dishwasher, washing machine and, when listed in
+  the optional `--planning planning.local.toml`, a dryer and a robot vacuum are placed
+  by a pure planner (`appliance_planner.py`): per quarter hour the program's power
+  profile draws on possible solar surplus (modelled gross production minus base load,
+  cooking and earlier runs), valued at the feed-in price it replaces, and the rest on the
+  purchase price; net import stays within the main fuse. The earlier threshold and price
+  guard rules (and the `dryer-solar` / `robot-vacuum-solar` kinds) are gone. New kinds
+  `dryer-today` and `robot-vacuum-today`, additive `params.solar` (`basis`, `baseLoadW`,
+  `covers`), reason `planned-cost`, and `household.planning` with the settings and their
+  origin. Settings and origins live in `planning_settings.py` (example:
+  `planning.example.toml`); all defaults, including a feed-in price of market + €0.02 +
+  10 %, a 25 A single-phase fuse, 2.5 kW cooking from 17:30 to 19:30 and a 2.5 kW dryer,
+  are labelled assumptions and the feed-in price is unverified. Without a fresh
+  forecast the advice is the unchanged price-only advice. Thuis shows one *Dagplanning*
+  card from three planned appliances. Not included: a *Gestart* button, detecting a
+  running appliance from consumption, P1 or Growatt sources and car charging.
 - The solar file takes an optional `shade` (`none` or `some`) per array. The
   wizard saves it; the forecast does not count it yet.
 - Add the visual solar setup wizard (Task 031D, #94), first version.

@@ -90,22 +90,26 @@
     "dishwasher-anytime": function (p) {
       return p.beforeDinner === false ? "Start je om " + p.startAt + ", dan is hij om " + p.finishAt + " klaar." : "Klaar vóór " + p.readyBefore + ".";
     },
-    "dishwasher-solar": function (p) { return "Dan klaar om " + p.finishAt + ", " + sunDetail(p) + "."; },
-    "washer-solar": function (p) { return "Dan klaar om " + p.finishAt + ", " + sunDetail(p) + "."; },
-    "dryer-solar": function (p) { return "Dan klaar om " + p.finishAt + ", " + sunDetail(p) + "."; },
-    "robot-vacuum-solar": function (p) { return "Klaar om " + p.finishAt + ", " + sunDetail(p) + "."; },
+    "dishwasher-solar": function (p) { return "Dan klaar om " + p.finishAt + planTail(p) + "."; },
+    "washer-solar": function (p) { return "Dan klaar om " + p.finishAt + planTail(p) + "."; },
+    "dryer-today": function (p) { return "Dan klaar om " + p.finishAt + planTail(p) + "."; },
+    "robot-vacuum-today": function (p) { return "Klaar om " + p.finishAt + planTail(p) + "."; },
     "washer-postpone": function (p, a) {
       return a.certainty === "known" && p.tomorrowStartAt ? "Morgen om " + p.tomorrowStartAt + " starten." : "Morgen starten is naar verwachting voordeliger.";
     },
   };
 
-  // Modelled sunshine, not measured and not a saving: the card only names the window.
-  function sunDetail() { return "met de meeste zon"; }
-  function sunWhy(a, appliance) {
-    var extra = a.reason && a.reason.params ? a.reason.params.extraCostEur : 0;
-    return "Rond dit moment verwachten we de meeste zonneopbrengst (berekend, niet gemeten) die naast het gewone verbruik van het huis kan overblijven. De keuze volgt de berekende opbrengst per uur, met hoek en weerkaatsing, niet de hoogste zonnestand. " +
-      (extra > 0 ? "Het kost " + money(extra) + " meer dan het goedkoopste moment. " : "Het is niet duurder dan het goedkoopste moment. ") +
-      "Wat je werkelijk bespaart hangt af van je verbruik en je tarief, dat weten we niet.";
+  // The plan weighs the cost of the whole programme (purchase price, and the feed-in
+  // value of solar power it replaces). The card never states a saving.
+  function planTail(p) {
+    return p.solar && p.solar.covers ? ", grotendeels op zonnestroom" : "";
+  }
+  function planWhy(a) {
+    var known = a.reason && a.reason.params && a.reason.params.feedInKnown;
+    return "Habiwise rekent de kosten van het hele programma door, per kwartier: stroom van het net tegen de inkoopprijs, en zonnestroom tegen wat terugleveren had opgeleverd. " +
+      "Het gebruik van het huis (basis, koken) en de aansluiting zijn meegenomen, zodat zware apparaten om de beurt gaan. " +
+      (known ? "De terugleverprijs is een aanname op basis van de marktprijs en nog niet door Zonneplan bevestigd. " : "De terugleverprijs is niet bekend, dus zonnestroom telt hier als gratis. ") +
+      "De opbrengst is berekend, niet gemeten.";
   }
 
   function morningAdvice(a) {
@@ -200,26 +204,26 @@
       case "dishwasher-solar":
         return {
           title: "Start om " + p.startAt,
-          detail: "Dan klaar om " + p.finishAt + ", " + sunDetail(p) + ".",
-          why: sunWhy(a),
+          detail: "Dan klaar om " + p.finishAt + planTail(p) + ".",
+          why: planWhy(a),
         };
       case "washer-solar":
         return {
           title: "Start om " + p.startAt,
-          detail: "Dan klaar om " + p.finishAt + ", " + sunDetail(p) + ".",
-          why: sunWhy(a),
+          detail: "Dan klaar om " + p.finishAt + planTail(p) + ".",
+          why: planWhy(a),
         };
-      case "dryer-solar":
+      case "dryer-today":
         return {
           title: "Start om " + p.startAt,
-          detail: "Dan klaar om " + p.finishAt + ", " + sunDetail(p) + ".",
-          why: sunWhy(a),
+          detail: "Dan klaar om " + p.finishAt + planTail(p) + ".",
+          why: planWhy(a),
         };
-      case "robot-vacuum-solar":
+      case "robot-vacuum-today":
         return {
           title: "Start om " + p.startAt,
-          detail: "Klaar om " + p.finishAt + ", " + sunDetail(p) + ".",
-          why: sunWhy(a),
+          detail: "Klaar om " + p.finishAt + planTail(p) + ".",
+          why: planWhy(a),
         };
       case "dishwasher-anytime":
         return {

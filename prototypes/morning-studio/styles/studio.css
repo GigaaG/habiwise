@@ -665,3 +665,12 @@ button:focus { outline: none; }
 .h-layout { align-content: start; }
 .h-layout .solar-chart { max-height: 520px; }
 .scale-note { font: var(--caption-2); color: var(--label-tertiary); white-space: nowrap; }
+
+/* One planning card replaces three or more appliance cards. */
+.plan-card { grid-column: span 2; padding: 18px 30px; }
+.plan-card h3 { margin: 0 0 10px; font: var(--headline); letter-spacing: -0.3px; }
+.plan-card ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: column; grid-template-rows: repeat(2, auto); gap: 10px 36px; }
+.plan-card li { display: flex; align-items: center; gap: 14px; min-width: 0; font: var(--body); color: var(--label-secondary); white-space: nowrap; }
+.plan-card .badge-icon { width: 44px; height: 44px; border-radius: 14px; font-size: 26px; flex: none; }
+.plan-card .plan-time { color: var(--label-primary, #fff); font-weight: 600; }
+.plan-card .plan-sun { color: var(--solar); font: var(--caption-1); }

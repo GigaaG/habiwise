@@ -500,6 +500,20 @@
       '<div class="mob-events">' + mobilityEvents(m) + "</div></div>";
   }
 
+  var PLAN_NAME = { dishwasher: "Vaatwasser", washer: "Wasmachine", dryer: "Droger", "robot-vacuum": "Robotstofzuiger" };
+  function isPlannedRun(a) {
+    return !!PLAN_NAME[a.id] && !!a.params.startAt && a.kind !== "washer-postpone";
+  }
+  // One card for the day's appliance runs, in the order they start.
+  function planCard(list) {
+    var rows = list.slice().sort(function (x, y) { return x.params.startAt < y.params.startAt ? -1 : 1; }).map(function (a) {
+      var tail = a.params.solar && a.params.solar.covers ? '<span class="plan-sun">zon</span>' : "";
+      return '<li><span class="badge-icon">' + icon(a.symbol) + '</span><span class="plan-time">' + esc(a.params.startAt) + "–" + esc(a.params.finishAt) +
+        '</span><span class="plan-name">' + esc(PLAN_NAME[a.id]) + "</span>" + tail + "</li>";
+    }).join("");
+    return '<div class="card action plan-card tone-good"><h3>Dagplanning</h3><ul>' + rows + "</ul></div>";
+  }
+
   // Household actions share one card: what, by when, and why it matters.
   function actionCard(a) {
     var copy = nl.advice(a);
@@ -508,8 +522,8 @@
       "dishwasher-delay": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
       "dishwasher-anytime": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
       "dishwasher-solar": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
-      "dryer-solar": "Droger · vandaag",
-      "robot-vacuum-solar": "Robotstofzuiger",
+      "dryer-today": "Droger · vandaag",
+      "robot-vacuum-today": "Robotstofzuiger",
       "washer-today": "Wasmachine · vandaag",
       "washer-solar": "Wasmachine · vandaag",
       "washer-postpone": "Wasmachine · kan wachten",
@@ -544,7 +558,13 @@
     function add(row, markup) { rows.push(row); html += markup; }
 
     if (h.advice.length) {
-      add(solarOn ? (h.advice.length > 3 ? "276px" : "232px") : "280px", '<div class="h-actions" style="--n:' + h.advice.length + '">' + h.advice.map(actionCard).join("") + "</div>");
+      // With three or more appliances the cards become one planning card, ordered by time.
+      var planned = h.advice.filter(isPlannedRun);
+      var plan = planned.length >= 3;
+      var cards = (plan ? h.advice.filter(function (a) { return !isPlannedRun(a); }) : h.advice).map(actionCard);
+      if (plan) cards.push(planCard(planned));
+      var roomy = plan || h.advice.some(function (a) { return a.kind === "washer-postpone"; });
+      add(solarOn ? (roomy ? "276px" : "232px") : "280px", '<div class="h-actions" style="--n:' + (cards.length + (plan ? 1 : 0)) + '">' + cards.join("") + "</div>");
     }
 
     // One 24-hour window for both charts: the price chart's when it exists.
