@@ -1,5 +1,6 @@
 """The joint appliance planner: whole-programme cost, sun, fuse and order."""
 
+import math
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 
@@ -167,7 +168,8 @@ def test_equally_cheap_sunny_starts_choose_the_most_spare_sun() -> None:
     # equally cheap, so the run sits where one cloud is least likely to undo it.
     def sun(index: int) -> float:
         peak = 40  # quarter index of the highest sun
-        return max(0.0, 3000.0 - 90.0 * float(abs(index - peak)) ** 1.5)
+        distance = float(abs(index - peak))
+        return max(0.0, 3000.0 - 90.0 * math.sqrt(distance**3))
 
     result = plan([job("washer", (700.0,) * 8)], env(sun=sun, feed=lambda _: 0.0))
     start = (result.placements["washer"].start - START) / STEP
