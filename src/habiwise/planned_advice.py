@@ -57,7 +57,12 @@ def apply_plan(
         if isinstance(current, dict) and current.get("beforeDinner") is False:
             finish = midnight
         specs[spec.id] = spec
-        jobs.append(Job(spec.id, spec.profile_w, finish, earliest))
+        start = earliest
+        if spec.start_after is not None:
+            start = max(
+                start, datetime.combine(local.date(), spec.start_after, timezone)
+            )
+        jobs.append(Job(spec.id, spec.profile_w, finish, start))
 
     feed_in = (
         {q: settings.feed_in.value(m) for q, m in market.items()} if market else None

@@ -1,0 +1,111 @@
+"""The appliance wizard's draft: what it writes, keeps and refuses."""
+
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from habiwise import planning_setup
+from habiwise.planning_settings import load_settings, parse_settings
+from habiwise.startup import ConfigurationError
+
+AMS = ZoneInfo("Europe/Amsterdam")
+
+
+def draft(**appliances: dict[str, object]) -> dict[str, object]:
+    return {
+        "fuse_amps": None,
+        "cooking": {"start": "18:00", "end": "20:00"},
+        "appliances": {
+            name: {"enabled": True, **values} for name, values in appliances.items()
+        },
+    }
+
+
+def test_saving_writes_a_file_the_planner_reads_and_keeps_unasked_values(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "planning.local.toml"
+    path.write_text(
+        "[household]\nbase_load_w = 250\nmain_fuse_amps = 35\n"
+        "[appliances.washer]\nphases = [{ minutes = 30, watts = 2000 }]\n",
+        encoding="utf-8",
+    )
+    base = planning_setup.fingerprint(path)
+
+    planning_setup.save(
+        path,
+        draft(washer={"finish_by": "21:00"}, dryer={"start_after": "09:00"}),
+        base,
+    )
+    settings = load_settings(path)
+    by_id = {spec.id: spec for spec in settings.appliances}
+
+    assert settings.base_load_w == 250
+    assert settings.fuse_amps == 25  # "I don't know" removed the old value
+    assert (settings.cooking.start.hour, settings.cooking.end.hour) == (18, 20)  # type: ignore[union-attr]
+    assert [spec.id for spec in settings.enabled()] == ["washer", "dryer"]
+    assert by_id["washer"].phases == ((30, 2000.0),)  # untouched estimate kept
+    assert by_id["dryer"].start_after.hour == 9  # type: ignore[union-attr]
+    assert path.with_name("planning.previous.local.toml").exists()
+
+
+def test_a_new_estimate_replaces_the_old_profile(tmp_path: Path) -> None:
+    path = tmp_path / "planning.local.toml"
+    path.write_text(
+        "[appliances.washer]\nphases = [{ minutes = 30, watts = 2000 }]\n",
+        encoding="utf-8",
+    )
+    planning_setup.save(
+        path,
+        draft(washer={"energy_kwh": 1.0, "duration_minutes": 90}),
+        planning_setup.fingerprint(path),
+    )
+    washer = next(s for s in load_settings(path).appliances if s.id == "washer")
+
+    assert washer.duration.total_seconds() == 90 * 60
+    assert washer.energy_kwh == pytest.approx(1.0)
+
+
+def test_unchosen_default_appliances_are_switched_off_and_no_cooking_is_kept() -> None:
+    table = planning_setup.build_table(
+        {"fuse_amps": 16, "cooking": None, "appliances": {}}, None
+    )
+    settings = parse_settings(table)
+
+    assert settings.enabled() == ()
+    assert settings.cooking is None
+    assert settings.fuse_amps == 16
+    with pytest.raises(ConfigurationError, match="at least one"):
+        planning_setup.validate({"cooking": None, "appliances": {}}, None)
+
+
+def test_a_changed_file_is_not_overwritten(tmp_path: Path) -> None:
+    path = tmp_path / "planning.local.toml"
+    path.write_text("[household]\nbase_load_w = 200\n", encoding="utf-8")
+    stale = planning_setup.fingerprint(path)
+    path.write_text("[household]\nbase_load_w = 400\n", encoding="utf-8")
+
+    with pytest.raises(planning_setup.Conflict):
+        planning_setup.save(path, draft(washer={}), stale)
+    assert "400" in path.read_text(encoding="utf-8")
+
+
+def test_bad_values_are_rejected_before_anything_is_written(tmp_path: Path) -> None:
+    path = tmp_path / "planning.local.toml"
+
+    with pytest.raises(ConfigurationError):
+        planning_setup.save(path, draft(washer={"finish_by": "25:00"}), None)
+    assert not path.exists()
+
+
+def test_the_preview_plans_into_the_sun_and_says_it_is_an_illustration() -> None:
+    settings = planning_setup.validate(draft(dishwasher={}, washer={}), None)
+    result = planning_setup.preview(settings, AMS, datetime(2026, 6, 21, tzinfo=AMS))
+
+    runs = result["runs"]
+    assert isinstance(runs, list)
+    assert result["illustration"] is True
+    assert {run["id"] for run in runs} == {"dishwasher", "washer"}
+    assert all(run["sun_share"] > 0 for run in runs)

@@ -55,6 +55,8 @@ class ApplianceSpec:
     phases: tuple[tuple[int, float], ...]
     """(minutes, average watts); minutes are whole quarter hours."""
     finish_by: time
+    start_after: time | None = None
+    """Earliest time of day the run may start (a quarter hour), when the household set one."""
 
     @property
     def duration(self) -> timedelta:
@@ -152,6 +154,13 @@ class PlanningSettings:
                     f"appliances.{spec.id}.finish_by", spec.finish_by.strftime("%H:%M")
                 ),
             ]
+            if spec.start_after is not None:
+                rows.append(
+                    self._row(
+                        f"appliances.{spec.id}.start_after",
+                        spec.start_after.strftime("%H:%M"),
+                    )
+                )
         return rows
 
     def _row(self, key: str, value: object) -> dict[str, object]:
@@ -267,6 +276,7 @@ def _appliance(
             "energy_kwh",
             "phases",
             "finish_by",
+            "start_after",
         },
     )
     minutes0, watts0, finish0, enabled0 = _DEFAULT_APPLIANCES[name]
@@ -297,9 +307,16 @@ def _appliance(
         if "finish_by" in entry
         else finish0
     )
+    start_after = None
+    if "start_after" in entry:
+        start_after = _clock(entry["start_after"], f"appliances.{name}.start_after")
+        if start_after.minute % STEP_MINUTES:
+            raise ConfigurationError(
+                f"appliances.{name}.start_after must be a whole quarter hour."
+            )
     if listed:
         origins[f"appliances.{name}"] = FILLED if entry else STANDARD
-    return ApplianceSpec(name, enabled, phases, finish)
+    return ApplianceSpec(name, enabled, phases, finish, start_after)
 
 
 def _phases(value: object, name: str) -> tuple[tuple[int, float], ...]:

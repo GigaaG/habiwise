@@ -264,3 +264,11 @@ def test_the_snapshot_hands_production_and_settings_to_the_household(
 
     assert "dryer" in advice(block)
     assert snapshot["solarProduction"] == pv
+
+
+def test_start_after_keeps_a_run_out_of_earlier_quarters() -> None:
+    settings = parse_settings({"appliances": {"dishwasher": {"start_after": "13:00"}}})
+    items = advice(build(pv=production(sun(10, 15)), settings=settings))
+    start, _ = window(items["dishwasher"])
+
+    assert start >= local(TODAY, 13)

@@ -105,3 +105,13 @@ def test_a_file_is_read_from_disk_and_a_missing_one_is_an_error(tmp_path: Path) 
     assert load_settings(path).base_load_w == 200.0
     with pytest.raises(ConfigurationError):
         load_settings(tmp_path / "missing.toml")
+
+
+def test_start_after_is_read_labelled_and_must_be_a_quarter_hour() -> None:
+    settings = parse_settings({"appliances": {"washer": {"start_after": "07:15"}}})
+    washer = next(spec for spec in settings.appliances if spec.id == "washer")
+
+    assert washer.start_after == time(7, 15)
+    assert origin(settings, "appliances.washer.start_after") == FILLED
+    with pytest.raises(ConfigurationError, match="quarter hour"):
+        parse_settings({"appliances": {"washer": {"start_after": "07:10"}}})
