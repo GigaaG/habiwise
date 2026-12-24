@@ -105,9 +105,8 @@ def preview(
         local_now.date() + timedelta(days=1), time(), timezone
     ).astimezone(UTC)
     if local_now.hour >= EVENING_FROM and any(q >= tomorrow_start for q in prices):
-        # Late in the day a plan for what is left of today says little: plan tomorrow.
-        prices = {q: v for q, v in prices.items() if q >= tomorrow_start}
-        day_name = "tomorrow"
+        # Late in the day: tonight's night runs and tomorrow's day runs, both known.
+        day_name = "evening"
     real_sun = production_w_from_block(
         snapshot.get("solarProduction") if snapshot else None  # type: ignore[arg-type]
     )
@@ -137,15 +136,27 @@ def preview(
 
     local_first = first.astimezone(timezone)
     day0 = local_first.date()
-    day_end = datetime.combine(day0 + timedelta(days=1), time(), timezone)
     jobs: list[Job] = []
+    awaiting: list[str] = []
     for spec in settings.enabled():
-        earliest = max(first, datetime.combine(day0, time(6), timezone))
+        # In the evening a daytime habit belongs to tomorrow, a night habit to tonight.
+        run_day = day0 + timedelta(
+            days=1 if day_name == "evening" and not spec.finish_next_day else 0
+        )
+        earliest = max(first, datetime.combine(run_day, time(6), timezone))
         if spec.start_after is not None:
-            earliest = max(earliest, datetime.combine(day0, spec.start_after, timezone))
-        finish_day = day0 + timedelta(days=1 if spec.finish_next_day else 0)
+            earliest = max(
+                earliest, datetime.combine(run_day, spec.start_after, timezone)
+            )
+        finish_day = run_day + timedelta(days=1 if spec.finish_next_day else 0)
         finish = datetime.combine(finish_day, spec.finish_by, timezone)
-        jobs.append(Job(spec.id, spec.profile_w, finish, earliest, day_end - STEP))
+        after_midnight = datetime.combine(run_day + timedelta(days=1), time(), timezone)
+        if spec.finish_next_day and not _covers(
+            prices, production, after_midnight, finish
+        ):
+            awaiting.append(spec.id)  # tomorrow's prices or sun are not known yet
+            continue
+        jobs.append(Job(spec.id, spec.profile_w, finish, earliest))
     result = plan(jobs, Environment(prices, production, fixed, settings.limit_w, None))
 
     origin = first.astimezone(timezone).replace(hour=0, minute=0)
@@ -203,7 +214,22 @@ def preview(
         "median_buy": median,
         "runs": runs,
         "unplaced": list(result.unplaced),
+        "awaiting": awaiting,
     }
+
+
+def _covers(
+    prices: Mapping[datetime, float],
+    production: Mapping[datetime, float],
+    begin: datetime,
+    end: datetime,
+) -> bool:
+    quarter = begin.astimezone(UTC)
+    while quarter < end.astimezone(UTC):
+        if quarter not in prices or quarter not in production:
+            return False
+        quarter += STEP
+    return True
 
 
 def _average_price(

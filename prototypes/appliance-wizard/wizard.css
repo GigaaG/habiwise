@@ -61,8 +61,8 @@ button:disabled { opacity: .35; cursor: default; }
 .precise { margin: 0 0 16px; }
 .precise summary { min-height: 44px; display: flex; align-items: center; color: var(--color-blue); cursor: pointer; list-style: none; }
 .precise summary::-webkit-details-marker { display: none; }
-.precise summary::after { content: "›"; margin-left: 8px; transition: transform .2s; }
-.precise[open] summary::after { transform: rotate(90deg); }
+.precise summary::after { content: "›"; margin-left: 8px; }
+.precise[open] summary::after { content: "⌄"; }
 .center { text-align: center; }
 .success { width: 64px; height: 64px; margin: 8px auto 16px; border-radius: 50%; background: var(--color-green); color: #000; font-size: 2rem; font-weight: 700; display: grid; place-items: center; animation: pop .4s ease both; }
 .chart { margin: 8px 0; }
@@ -82,3 +82,4 @@ button:disabled { opacity: .35; cursor: default; }
 .row:has(.stepper) > .grow { flex: 1 1 6rem; }
 .row:has(.stepper) .stepper { margin-left: auto; }
 .chart .lane { paint-order: stroke; stroke: #1c1c1e; stroke-width: 3px; stroke-linejoin: round; }
+.row .icon { width: 32px; height: 32px; }

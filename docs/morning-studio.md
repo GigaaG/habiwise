@@ -507,6 +507,15 @@ snapshot's `solarProduction` block and the optional `--planning planning.local.t
   listed as `unplaced`.
 - **Ties.** Starts within half a cent count as equal; then the one whose sun survives a
   30 % shortfall wins, then the cheaper, then the earlier.
+- **After midnight.** An appliance with `finish_next_day = true` may finish by its
+  `finish_by` tomorrow morning and so may start after midnight, as long as the prices and
+  the production for every quarter up to that time are known. Until tomorrow's tariffs
+  (around 13:00) or tomorrow's sun are known the appliance gets no planned advice and is
+  listed in `household.planning.awaitingTomorrow`: nothing is claimed about the best
+  moment. `params.startDay` and `params.finishDay` (`today` or `tomorrow`) say on which day
+  a window begins and ends; the cards print "(morgen)" after a time that is tomorrow.
+  `start_after` is a clock time today. Runs are counted in real elapsed time across the
+  clock changes.
 - **Postponing** the wash to tomorrow stays a price-only decision. A postponed wash is
   not planned today.
 - **Settings and origin.** Base load, cooking (your times, assumed average), fuse,

@@ -14,11 +14,13 @@
   what is missing is replaced by an example that fits the season and says so.
   New optional `appliances.<id>.start_after` (a quarter hour) and
   `appliances.<id>.finish_next_day` (the run ends by `finish_by` tomorrow morning).
-  A run still starts today, because the advice cards know no tomorrow start; the
-  planner takes a `latest_start` for this. Values the household leaves untouched
+  Runs may start after midnight when tomorrow's prices and sun are known; the advice
+  cards get `params.startDay`/`finishDay` and print "(morgen)", and until tomorrow is
+  known such an appliance is listed in `household.planning.awaitingTomorrow` with no
+  claim about the best moment. Values the household leaves untouched
   are not written and stay `standard`; unasked values are kept and the previous
   file is kept as `planning.previous.local.toml`. Not included: delayed-start
-  handling, other appliances or a car, runs that start tomorrow, and any detection
+  handling, other appliances or a car and any detection
   of appliances from consumption (backlog #103 needs real consumption data).
 - Plan appliances together by the cost of the whole programme (Task 031C, #93). With
   a fresh `solarProduction` block the dishwasher, washing machine and, when listed in

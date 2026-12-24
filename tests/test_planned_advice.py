@@ -274,20 +274,63 @@ def test_start_after_keeps_a_run_out_of_earlier_quarters() -> None:
     assert start >= local(TODAY, 13)
 
 
-def test_a_run_may_finish_the_next_morning_but_still_starts_today() -> None:
-    settings = parse_settings(
+def night_household(
+    day: date, tomorrow: bool, cheap: Callable[[datetime], float]
+) -> Record:
+    now = local(day, 20).astimezone(UTC)
+    tariffs = quarters(day, flat(0.30))
+    if tomorrow:
+        tariffs += quarters(day + timedelta(days=1), cheap)
+    cache = market_known(state(*tariffs, fetched_at=now - timedelta(minutes=5)))
+    night = parse_settings(
         {
             "appliances": {
                 "dishwasher": {
-                    "start_after": "20:00",
+                    "start_after": "21:00",
                     "finish_by": "07:00",
                     "finish_next_day": True,
                 }
             }
         }
     )
-    items = advice(build(pv=production(sun(10, 15)), settings=settings))
-    start, end = window(items["dishwasher"])
+    return household_block(
+        cache, now, AMS, production=production(sun(0, 0), day=day), settings=night
+    )
 
-    assert start.date() == TODAY
-    assert start >= local(TODAY, 20)
+
+def test_a_night_run_may_start_after_midnight_when_tomorrows_prices_are_known() -> None:
+    day = date(2026, 12, 16)
+    block = night_household(
+        day, True, lambda t: 0.10 if 2 <= t.hour < 5 and t.day == 17 else 0.30
+    )
+    item = advice(block)["dishwasher"]
+    start, end = window(item)
+
+    assert start >= local(day + timedelta(days=1), 2)
+    assert end <= local(day + timedelta(days=1), 5)
+    params = item["params"]
+    assert isinstance(params, dict)
+    assert (params["startDay"], params["finishDay"]) == ("tomorrow", "tomorrow")
+
+
+def test_without_tomorrows_prices_nothing_is_claimed_about_the_best_night_moment() -> (
+    None
+):
+    block = night_household(date(2026, 12, 16), False, flat())
+    planning = block["planning"]
+    assert isinstance(planning, dict)
+
+    assert planning["awaitingTomorrow"] == ["dishwasher"]
+    assert advice(block).get("dishwasher", {}).get("kind") != "dishwasher-solar"
+
+
+def test_a_night_run_across_the_spring_dst_change_keeps_its_real_duration() -> None:
+    day = date(2026, 3, 28)  # the clocks go forward in the night to the 29th
+    block = night_household(
+        day, True, lambda t: 0.10 if 3 <= t.hour < 6 and t.day == 29 else 0.30
+    )
+    start, end = window(advice(block)["dishwasher"])
+
+    assert end.astimezone(UTC) - start.astimezone(UTC) == timedelta(minutes=165)
+    assert start >= local(day + timedelta(days=1), 3)
+    assert end <= local(day + timedelta(days=1), 7)

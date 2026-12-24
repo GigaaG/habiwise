@@ -6,7 +6,7 @@
   const KEY = "habiwise-appliance-draft";
   const NL = (navigator.language || "en").toLowerCase().startsWith("nl");
   const T = window.STRINGS[NL ? "nl" : "en"];
-  let context = null, draft = null, screens = [], index = 0, direction = 1, result = null, busy = false, retry = null;
+  let rendered = false, context = null, draft = null, screens = [], index = 0, direction = 1, result = null, busy = false, retry = null;
 
   const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]);
   function h(tag, attrs = {}, ...kids) {
@@ -27,9 +27,12 @@
     return el;
   }
   const ICONS = {
-    dishwasher: [["rect", { x: 4, y: 3, width: 20, height: 22, rx: 3 }], ["line", { x1: 4, y1: 9, x2: 24, y2: 9 }], ["circle", { cx: 14, cy: 17, r: 4.5 }]],
-    washer: [["rect", { x: 4, y: 3, width: 20, height: 22, rx: 3 }], ["circle", { cx: 14, cy: 16, r: 6 }], ["circle", { cx: 8.5, cy: 7, r: 0.8 }]],
-    dryer: [["rect", { x: 4, y: 3, width: 20, height: 22, rx: 3 }], ["circle", { cx: 14, cy: 16, r: 6 }], ["path", { d: "M10.5 16c1.2-1.6 2.3-1.6 3.5 0s2.3 1.6 3.5 0" }]],
+    // Dishwasher: handle bar and a rack with plates standing in it.
+    dishwasher: [["rect", { x: 4, y: 3, width: 20, height: 22, rx: 3 }], ["line", { x1: 9, y1: 7, x2: 19, y2: 7 }], ["line", { x1: 7, y1: 21, x2: 21, y2: 21 }], ["path", { d: "M9 21v-8M14 21v-8M19 21v-8" }]],
+    // Washing machine: dial and buttons on top, a round door with water inside.
+    washer: [["rect", { x: 4, y: 3, width: 20, height: 22, rx: 3 }], ["line", { x1: 4, y1: 8, x2: 24, y2: 8 }], ["circle", { cx: 8, cy: 5.5, r: 0.7 }], ["circle", { cx: 14, cy: 17, r: 6 }], ["path", { d: "M9.5 17.5c1.5-1.4 3-1.4 4.5 0s3 1.4 4.5 0" }]],
+    // Dryer: warm air rising above a body with an empty round door.
+    dryer: [["rect", { x: 4, y: 9, width: 20, height: 16, rx: 3 }], ["circle", { cx: 14, cy: 18, r: 4.5 }], ["path", { d: "M9 6c-1-1 1-2 0-3M14 6c-1-1 1-2 0-3M19 6c-1-1 1-2 0-3" }]],
     "robot-vacuum": [["circle", { cx: 14, cy: 14, r: 10 }], ["circle", { cx: 14, cy: 14, r: 3 }], ["path", { d: "M7 6.5 10 9" }]],
   };
   const icon = (id) => svg("svg", { viewBox: "0 0 28 28", class: "icon", "aria-hidden": "true", fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" },
@@ -57,10 +60,10 @@
   const finishOf = (item) => parse(item.finish_by) + (item.finish_next_day ? 1440 : 0);
   const setFinish = (item, minutes) => { item.finish_next_day = minutes >= 1440; item.finish_by = clock(minutes); };
 
-  function stepper({ value, min, max, step, empty, start, onchange }) {
+  function stepper({ name, value, min, max, step, empty, start, onchange }) {
     const text = h("output", { class: "value", "aria-live": "polite" });
-    const less = h("button", { class: "step", type: "button", "aria-label": T.lessLabel }, "−");
-    const more = h("button", { class: "step", type: "button", "aria-label": T.moreLabel }, "+");
+    const less = h("button", { class: "step", type: "button", "aria-label": `${name}: ${T.lessLabel}` }, "−");
+    const more = h("button", { class: "step", type: "button", "aria-label": `${name}: ${T.moreLabel}` }, "+");
     const paint = () => {
       text.textContent = value === null ? empty : label(value);
       text.classList.toggle("none", value === null);
@@ -70,7 +73,7 @@
     less.addEventListener("click", () => { value = value - step < min ? (empty ? null : min) : value - step; paint(); onchange(value); });
     more.addEventListener("click", () => { value = value === null ? start : Math.min(value + step, max); paint(); onchange(value); });
     paint();
-    return h("span", { class: "stepper" }, less, text, more);
+    return h("span", { class: "stepper", role: "group", "aria-label": name }, less, text, more);
   }
   const decimal = (v) => v.toLocaleString(NL ? "nl-NL" : "en-GB", { maximumFractionDigits: 2 });
   function number(value, placeholder, onchange) {
@@ -110,6 +113,9 @@
     const content = result ? SCREENS.done() : SCREENS[screen.kind](screen);
     panel.replaceChildren(h("div", { class: `enter ${direction < 0 ? "from-left" : ""}` }, ...content));
     panel.scrollTop = 0;
+    const heading = panel.querySelector("h1");
+    if (heading && rendered) { heading.setAttribute("tabindex", "-1"); heading.focus({ preventScroll: true }); }
+    rendered = true;
     if (!result) save();
   }
 
@@ -140,9 +146,9 @@
       }));
       const precise = h("details", { class: "precise" }, h("summary", {}, T.precise));
       const preciseRows = () => precise.replaceChildren(h("summary", {}, T.precise), h("div", { class: "list" },
-        h("div", { class: "row" }, h("span", { class: "grow" }, T.notBefore), stepper({ value: parse(item.start_after), min: 0, max: 1380, step: 30, empty: T.anytime, start: 480,
+        h("div", { class: "row" }, h("span", { class: "grow" }, T.notBefore), stepper({ name: T.notBefore, value: parse(item.start_after), min: 0, max: 1380, step: 30, empty: T.anytime, start: 480,
           onchange: (v) => { item.start_after = v === null ? null : clock(v); item.habit = "custom"; paint(); save(); } })),
-        h("div", { class: "row" }, h("span", { class: "grow" }, T.by), stepper({ value: finishOf(item), min: 360, max: 2160, step: 30, empty: null, start: 1320,
+        h("div", { class: "row" }, h("span", { class: "grow" }, T.by), stepper({ name: T.by, value: finishOf(item), min: 360, max: 2160, step: 30, empty: null, start: 1320,
           onchange: (v) => { setFinish(item, v); item.habit = "custom"; paint(); save(); } }))));
       preciseRows();
       const size = h("details", { class: "precise" }, h("summary", {}, T.sizeTitle), h("p", { class: "secondary" }, T.sizeText),
@@ -158,8 +164,8 @@
       const cook = () => draft.cooking || (draft.cooking = { start: "17:30", end: "19:30" });
       const toggle = h("button", { class: "row", type: "button", "aria-pressed": String(!!draft.cooking) }, h("span", { class: "grow" }, T.cooks), h("span", { class: "check", "aria-hidden": "true" }));
       const times = h("div", { class: "list" },
-        h("div", { class: "row" }, h("span", { class: "grow" }, T.cookFrom), stepper({ value: parse(cook().start), min: 360, max: 1380, step: 30, empty: null, start: 1050, onchange: (v) => { cook().start = clock(v); save(); } })),
-        h("div", { class: "row" }, h("span", { class: "grow" }, T.cookTo), stepper({ value: parse(cook().end), min: 360, max: 1425, step: 30, empty: null, start: 1170, onchange: (v) => { cook().end = clock(v); save(); } })));
+        h("div", { class: "row" }, h("span", { class: "grow" }, T.cookFrom), stepper({ name: T.cookFrom, value: parse(cook().start), min: 360, max: 1380, step: 30, empty: null, start: 1050, onchange: (v) => { cook().start = clock(v); save(); } })),
+        h("div", { class: "row" }, h("span", { class: "grow" }, T.cookTo), stepper({ name: T.cookTo, value: parse(cook().end), min: 360, max: 1425, step: 30, empty: null, start: 1170, onchange: (v) => { cook().end = clock(v); save(); } })));
       times.hidden = !draft.cooking;
       toggle.addEventListener("click", () => {
         if (draft.cooking) draft.cooking = null; else cook();
@@ -189,7 +195,8 @@
           return h("div", { class: "row" }, icon(id), h("span", { class: "grow" }, h("b", {}, T.names[id]), h("small", {}, item.habit === "custom" || item.habit === "any" ? habitHint("custom", [item.start_after, item.finish_by, item.finish_next_day]) : habitName(id, item.habit))));
         })),
         h("p", { class: "secondary" }, T.savedText),
-        h("p", { class: "hint" }, result.previous ? fill(T.savedFile, { f: result.saved, p: result.previous_name }) : fill(T.savedFileNew, { f: result.saved }))];
+        h("details", { class: "precise" }, h("summary", {}, T.savedWhere),
+          h("p", { class: "hint" }, result.previous ? fill(T.savedFile, { f: result.saved, p: result.previous_name }) : fill(T.savedFileNew, { f: result.saved })))];
     },
   };
 
@@ -197,34 +204,42 @@
   $("retry").addEventListener("click", () => { if (retry) retry(); });
 
   function dayView(preview) {
-    const W = 360, left = 6, right = 354, top = 8, laneH = 36, lanes = Math.max(preview.runs.length, 1);
-    const plotH = lanes * laneH + 44, axisY = top + plotH, H = axisY + 22;
+    const W = 360, left = 6, right = 354, skyTop = 8, skyH = 84, gap = 8, laneH = 34;
+    const lanes = Math.max(preview.runs.length, 1), laneTop = skyTop + skyH + gap, axisY = laneTop + lanes * laneH + 6, H = axisY + 22;
     const span = Math.max(preview.to_h - preview.from_h, 1), x = (hour) => left + ((hour - preview.from_h) / span) * (right - left);
-    const el = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": T.day });
-    el.append(svg("rect", { x: 0, y: 0, width: W, height: H, rx: 12, fill: "#1c1c1e" }));
-    // Expensive hours: the dearest quarter of the known prices.
-    const prices = preview.curve.map((q) => q.buy).sort((a, b) => a - b), cutoff = prices[Math.floor(prices.length * 0.75)];
+    const color = (id) => COLORS[context.order.indexOf(id) % COLORS.length];
+    const mark = ` (${T.tomorrowMark})`;
+    const runText = (run) => (run.start_h >= 24 ? `${T.tomorrowMark} ${run.start}–${run.end}` : run.end_h >= 24 ? `${run.start}–${run.end}${mark}` : fill(T.runs, { s: run.start, e: run.end }));
+    const summary = preview.runs.map((run) => `${T.names[run.id]} ${runText(run)}`).join(", ");
+    const el = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": `${T.day}. ${summary}` });
+    el.append(svg("rect", { x: 0, y: 0, width: W, height: H, rx: 12, fill: "#1c1c1e" }),
+      svg("rect", { x: left, y: laneTop, width: right - left, height: lanes * laneH, rx: 6, fill: "rgba(255,255,255,0.05)" }));
+    // Expensive hours: the dearest quarter of the known prices, drawn in the sky strip only.
+    const prices = preview.curve.map((q) => q.buy).sort((p, q) => p - q), cutoff = prices[Math.floor(prices.length * 0.75)];
     let band = null;
-    const closeBand = (to) => { if (band !== null) el.append(svg("rect", { x: x(band), y: top, width: Math.max(x(to) - x(band), 1), height: plotH, fill: "rgba(255,69,58,0.22)" })); band = null; };
+    const closeBand = (to) => { if (band !== null) el.append(svg("rect", { x: x(band), y: skyTop, width: Math.max(x(to) - x(band), 1), height: skyH, fill: "rgba(255,69,58,0.22)" })); band = null; };
     for (const q of preview.curve) { if (q.buy >= cutoff && q.buy > preview.median_buy * 1.05) { if (band === null) band = q.h; } else closeBand(q.h); }
     closeBand(preview.curve[preview.curve.length - 1].h + 0.25);
-    // Gridlines every three hours, labelled with the clock.
+    // One time axis for both strips: a line every three hours, labelled with the clock.
     for (let hour = Math.ceil(preview.from_h / 3) * 3; hour <= preview.to_h; hour += 3) {
-      el.append(svg("line", { x1: x(hour), y1: top, x2: x(hour), y2: axisY, stroke: "rgba(255,255,255,0.12)" }));
-      const t = svg("text", { x: x(hour), y: axisY + 15, "text-anchor": "middle", class: "tick" }); t.textContent = hour === 24 ? "24" : pad(((hour % 24) + 24) % 24); el.append(t);
+      el.append(svg("line", { x1: x(hour), y1: skyTop, x2: x(hour), y2: axisY - 6, stroke: "rgba(255,255,255,0.12)" }));
+      const t = svg("text", { x: x(hour), y: axisY + 10, "text-anchor": "middle", class: "tick" }); t.textContent = pad(((hour % 24) + 24) % 24); el.append(t);
+    }
+    if (preview.from_h < 24 && preview.to_h > 24) {
+      el.append(svg("line", { x1: x(24), y1: skyTop, x2: x(24), y2: axisY - 6, stroke: "rgba(255,255,255,0.45)", "stroke-dasharray": "3 3" }));
+      const m = svg("text", { x: x(24) + 4, y: skyTop + 11, class: "tick" }); m.textContent = T.tomorrowMark; el.append(m);
     }
     // The sun, drawn only where it is known.
     const peak = Math.max(...preview.curve.map((q) => q.sun_w), 1);
     let points = [];
     const flush = () => { if (points.length > 1) el.append(svg("polyline", { points: points.join(" "), fill: "none", stroke: "#ffb340", "stroke-width": 2 })); points = []; };
-    for (const q of preview.curve) { if (!q.known) { flush(); continue; } points.push(`${x(q.h).toFixed(1)},${(axisY - (q.sun_w / peak) * (plotH - 12)).toFixed(1)}`); }
+    for (const q of preview.curve) { if (!q.known) { flush(); continue; } points.push(`${x(q.h).toFixed(1)},${(skyTop + skyH - 4 - (q.sun_w / peak) * (skyH - 22)).toFixed(1)}`); }
     flush();
-    // One lane per appliance, named above its bar.
-    const color = (id) => COLORS[context.order.indexOf(id) % COLORS.length];
+    // Appliances: one lane each on the same axis, named above the bar.
     preview.runs.forEach((run, row) => {
-      const y = top + 6 + row * laneH, from = x(run.start_h), width = Math.max(x(run.end_h) - from, 3);
-      const name = svg("text", { class: "lane", x: Math.min(from, W - 8 - T.names[run.id].length * 7.4), y: y + 12 }); name.textContent = T.names[run.id];
-      el.append(name, svg("rect", { x: from, y: y + 17, width, height: 12, rx: 3, fill: color(run.id) }));
+      const y = laneTop + row * laneH, from = x(run.start_h), width = Math.max(x(run.end_h) - from, 3);
+      const name = svg("text", { class: "lane", x: Math.min(from, right - 2 - T.names[run.id].length * 7.2), y: y + 13 }); name.textContent = T.names[run.id];
+      el.append(name, svg("rect", { x: from, y: y + 18, width, height: 10, rx: 3, fill: color(run.id) }));
     });
     const key = (swatch, text) => h("span", { class: "key" }, h("i", { style: `background:${swatch}` }), text);
     const s = preview.sources;
@@ -233,8 +248,9 @@
     return [h("p", { class: "secondary" }, source), el, h("p", { class: "legend" }, key("#ffb340", T.sun), key("rgba(255,69,58,0.55)", T.price)),
       h("ul", { class: "runs" },
         ...preview.runs.map((run) => h("li", {}, h("i", { class: "dot", style: `background:${color(run.id)}` }),
-          h("b", {}, T.names[run.id]), " ", fill(T.runs, { s: run.start, e: run.end }), h("br"),
+          h("b", {}, T.names[run.id]), " ", runText(run), h("br"),
           h("span", { class: "secondary" }, fill(T.why[run.why], { p: Math.round(run.sun_share * 100) })))),
+        ...preview.awaiting.map((id) => h("li", {}, h("i", { class: "dot", style: `background:${color(id)}` }), h("b", {}, T.names[id]), h("br"), h("span", { class: "secondary" }, T.awaiting))),
         ...preview.unplaced.map((id) => h("li", {}, h("i", { class: "dot", style: `background:${color(id)}` }), h("b", {}, T.names[id]), h("br"), h("span", { class: "secondary" }, T.nothing))))];
   }
   const COLORS = ["#0a84ff", "#30d158", "#bf5af2", "#40c8e0"];

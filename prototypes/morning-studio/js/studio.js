@@ -504,9 +504,11 @@
   function isPlannedRun(a) {
     return !!PLAN_NAME[a.id] && !!a.params.startAt && a.kind !== "washer-postpone";
   }
+  // Sort by the real start; the printed time may carry "(morgen)".
+  function runStart(a) { return a.chartWindow ? a.chartWindow.startMs : 0; }
   // One card for the day's appliance runs, in the order they start.
   function planCard(list) {
-    var rows = list.slice().sort(function (x, y) { return x.params.startAt < y.params.startAt ? -1 : 1; }).map(function (a) {
+    var rows = list.slice().sort(function (x, y) { return runStart(x) - runStart(y); }).map(function (a) {
       var tail = a.params.solar && a.params.solar.covers ? '<span class="plan-sun">zon</span>' : "";
       return '<li><span class="badge-icon">' + icon(a.symbol) + '</span><span class="plan-time">' + esc(a.params.startAt) + "–" + esc(a.params.finishAt) +
         '</span><span class="plan-name">' + esc(PLAN_NAME[a.id]) + "</span>" + tail + "</li>";

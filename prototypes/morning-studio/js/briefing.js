@@ -684,6 +684,9 @@
   function liveAdvice(a, windDirection) {
     var params = Object.assign({}, a.params);
     TIMES.forEach(function (key) { if (typeof params[key] === "string") params[key] = hhmm(params[key]); });
+    // A run that starts after midnight says so; one that only ends tomorrow marks its end.
+    if (a.params.startDay === "tomorrow" && params.startAt) params.startAt += " (morgen)";
+    else if (a.params.finishDay === "tomorrow" && params.finishAt) params.finishAt += " (morgen)";
     if (a.kind === "clothing") params.windDirection = windDirection;
     if (a.kind === "frost") params.scrapeMinutes = null;
     return Object.assign({}, a, { symbol: SYMBOL[a.kind] || "info", params: params });

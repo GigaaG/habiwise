@@ -10,7 +10,7 @@ the feed-in price is an assumption until the provider confirms it.
 """
 
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta, tzinfo
+from datetime import UTC, date, datetime, timedelta, tzinfo
 
 from habiwise.appliance_planner import STEP, Environment, Job, Placement, plan
 from habiwise.planning_settings import ApplianceSpec, PlanningSettings
@@ -41,6 +41,7 @@ def apply_plan(
         local.date() + timedelta(days=1), datetime.min.time(), timezone
     )
     jobs: list[Job] = []
+    awaiting: list[str] = []
     specs: dict[str, ApplianceSpec] = {}
     for spec in settings.enabled():
         record = records.get(spec.id)
@@ -57,14 +58,18 @@ def apply_plan(
         current = record["params"] if record is not None else None
         if isinstance(current, dict) and current.get("beforeDinner") is False:
             finish = max(finish, midnight)
-        specs[spec.id] = spec
         start = earliest
         if spec.start_after is not None:
             start = max(
                 start, datetime.combine(local.date(), spec.start_after, timezone)
             )
-        # A run begins today: the advice cards only know today's start times.
-        jobs.append(Job(spec.id, spec.profile_w, finish, start, midnight - STEP))
+        if spec.finish_next_day and not _covers(buy, production_w, midnight, finish):
+            # Tomorrow's prices or sun are not known yet: say nothing about the best
+            # moment rather than plan on what is known only until midnight.
+            awaiting.append(spec.id)
+            continue
+        specs[spec.id] = spec
+        jobs.append(Job(spec.id, spec.profile_w, finish, start))
 
     feed_in = (
         {q: settings.feed_in.value(m) for q, m in market.items()} if market else None
@@ -93,10 +98,17 @@ def apply_plan(
                 timezone,
                 result.feed_in_known,
                 settings,
+                local.date(),
             )
         else:
             records[job_id] = _fresh(
-                placement, spec, timezone, result.feed_in_known, settings, buy
+                placement,
+                spec,
+                timezone,
+                result.feed_in_known,
+                settings,
+                buy,
+                local.date(),
             )
     order = [*(str(item["id"]) for item in base)]
     order += [job for job in specs if job not in order and job in records]
@@ -105,9 +117,25 @@ def apply_plan(
         "feedInKnown": result.feed_in_known,
         "order": list(result.order),
         "unplaced": list(result.unplaced),
+        "awaitingTomorrow": awaiting,
         "settings": settings.listing(),
     }
     return [records[key] for key in order if key in records], summary
+
+
+def _covers(
+    buy: Mapping[datetime, float],
+    production_w: Mapping[datetime, float],
+    begin: datetime,
+    end: datetime,
+) -> bool:
+    """Whether every quarter hour from `begin` to `end` has a price and a production."""
+    quarter = begin.astimezone(UTC)
+    while quarter < end.astimezone(UTC):
+        if quarter not in buy or quarter not in production_w:
+            return False
+        quarter += STEP
+    return True
 
 
 def _known(
@@ -132,6 +160,7 @@ def _baseline(
     timezone: tzinfo,
     feed_in_known: bool,
     settings: PlanningSettings,
+    today: date,
 ) -> Record:
     params = dict(record["params"])  # type: ignore[call-overload]
     changed = params["startAt"] != _instant(placement.start, timezone) or params[
@@ -139,6 +168,8 @@ def _baseline(
     ] != _instant(placement.end, timezone)
     params["startAt"] = _instant(placement.start, timezone)
     params["finishAt"] = _instant(placement.end, timezone)
+    params["startDay"] = _day(placement.start, timezone, today)
+    params["finishDay"] = _day(placement.end, timezone, today)
     params["solar"] = _solar(placement, spec, settings)
     kind = str(record["kind"])
     if spec.id == "dishwasher":
@@ -169,6 +200,7 @@ def _fresh(
     feed_in_known: bool,
     settings: PlanningSettings,
     buy: Mapping[datetime, float],
+    today: date,
 ) -> Record:
     cost = _grid_cost(spec, buy, placement.start)
     return {
@@ -179,6 +211,8 @@ def _fresh(
         "params": {
             "startAt": _instant(placement.start, timezone),
             "finishAt": _instant(placement.end, timezone),
+            "startDay": _day(placement.start, timezone, today),
+            "finishDay": _day(placement.end, timezone, today),
             "readyBefore": spec.finish_by.strftime("%H:%M"),
             "costEur": None if cost is None else round(cost, 2),
             "energyKwh": round(spec.energy_kwh, 3),
@@ -209,6 +243,10 @@ def _grid_cost(
             return None
         total += watts * price * STEP.total_seconds() / 3600 / 1000
     return total
+
+
+def _day(value: datetime, timezone: tzinfo, today: date) -> str:
+    return "today" if value.astimezone(timezone).date() <= today else "tomorrow"
 
 
 def _instant(value: datetime, timezone: tzinfo) -> str:

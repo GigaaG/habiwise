@@ -54,7 +54,7 @@ def snapshot(sun: bool = True, tomorrow: bool = False) -> dict[str, Any]:
                     "state": "estimated",
                     "slicesWh": [500.0 if 10 <= h < 15 else 0.0] * 6,
                 }
-                for h in range(24)
+                for h in range(24 * (2 if tomorrow else 1))
             ],
         }
     return block
@@ -123,9 +123,47 @@ def test_in_the_evening_the_example_day_is_tomorrow_when_its_prices_are_known() 
         settings(washer={"finish_by": "22:00"}), AMS, evening, snapshot(tomorrow=True)
     )
 
-    assert result["day"] == "tomorrow"
-    assert result["from_h"] == 0.0 and result["runs"]
+    assert result["day"] == "evening"
+    assert result["runs"][0]["start_h"] >= 30  # a daytime run belongs to tomorrow
     assert (
         planning_preview.preview(settings(washer={}), AMS, evening, snapshot())["day"]
         == "today"
     )
+
+
+NIGHT = {
+    "dishwasher": {
+        "start_after": "21:00",
+        "finish_by": "07:00",
+        "finish_next_day": True,
+    }
+}
+
+
+def test_a_night_habit_waits_for_tomorrows_prices_instead_of_guessing() -> None:
+    result = planning_preview.preview(settings(**NIGHT), AMS, NOW, snapshot())
+
+    assert result["awaiting"] == ["dishwasher"]
+    assert "dishwasher" not in {run["id"] for run in result["runs"]}
+
+
+def test_a_night_run_may_start_after_midnight_when_tomorrow_is_known() -> None:
+    evening = NOW.replace(hour=14)
+    cheap_night = snapshot(tomorrow=True)
+    for item in cheap_night["household"]["tariffs"]["tomorrow"]["intervals"]:
+        hour = datetime.fromisoformat(item["start"]).hour
+        item["price"] = 0.05 if 2 <= hour < 5 else 0.30
+    result = planning_preview.preview(settings(**NIGHT), AMS, evening, cheap_night)
+    run = result["runs"][0]
+
+    assert result["awaiting"] == [] and 26 <= run["start_h"] and run["end_h"] <= 29.01
+
+
+def test_in_the_evening_a_night_run_is_planned_for_tonight() -> None:
+    evening = NOW.replace(hour=20)
+    result = planning_preview.preview(
+        settings(**NIGHT), AMS, evening, snapshot(tomorrow=True)
+    )
+    run = next(r for r in result["runs"] if r["id"] == "dishwasher")
+
+    assert result["awaiting"] == [] and 21 <= run["start_h"] < 31

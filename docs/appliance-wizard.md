@@ -49,8 +49,9 @@ duration. Both are estimates unless the household fills them in, and they stay
 labelled `standard` otherwise. A habit is recognised again only by its times;
 other times show as "My own times".
 
-A run always **starts today**, also when it must finish tomorrow morning: the
-advice cards know no start time tomorrow yet.
+A run may **start after midnight** when it must finish tomorrow morning, once
+tomorrow's prices and sun are known. Until then the wizard and the advice say they
+are waiting and claim nothing about the best moment.
 
 Household-level questions: when you cook (or not electrically); the main fuse is
 under "More about your home", optional. Base load is not asked.
@@ -115,15 +116,14 @@ Design of the question, for when #103 provides a pattern:
 
 Built: the wizard (`python -m habiwise.appliance_wizard`; `--planning`,
 `--output-dir`, `--lan`, `--port` default 8766, `--no-browser`), `start_after`,
-`finish_next_day` and `latest_start` in the planner, `planning_setup.py` that
+`finish_next_day` in the planner and advice, `planning_setup.py` that
 writes the file and `planning_preview.py` for the day. The wizard rewrites the
 file from its choices and keeps base load and feed-in terms; comments are not
 kept. The previous file is kept as `planning.previous.local.toml`.
 
 Not built: the delayed-start question (the advice cannot yet tell "set a timer"
-from "press start"), appliances beyond the four the planner knows, the car, runs
-that start tomorrow, "Add appliance" from a detection question, and all detection.
+from "press start"), appliances beyond the four the planner knows, the car, "Add appliance" from a detection question, and all detection.
 
 ## Open questions
 
-- Should a run that starts tomorrow be supported once the advice cards can say "tomorrow at 04:15"?
+- Should the example day also show the day after tomorrow when it is known?
