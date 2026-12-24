@@ -1,4 +1,4 @@
-# Appliance setup wizard (design)
+# Appliance setup wizard
 
 Status: **first version built** (Task 031E); the parts marked *not built* are
 design only. It builds on the planning
@@ -32,44 +32,51 @@ the household decides when it runs. Maximum stays 8 appliances (existing limit).
 
 ## Information per appliance
 
-Only what the planner uses, in the order a person can answer it.
+The wizard asks one plain question per appliance, a **daily habit**. The habit
+sets the times; exact times are optional.
 
-| Field | Asked as | Default / "Don't know" | Origin label |
-| --- | --- | --- | --- |
-| Which appliance | tap in step 1 | none | filled |
-| Finish by | "When must it be done?" | per-appliance default (`finish_by`) | standard or filled |
-| Earliest start | "From when may it run?" (for example not at night) | now (**new, not in the planner yet**) | standard or filled |
-| Delayed start | "Does it have a delayed-start function?" | assumed no; **only appliances that can wait get advice to start later** (**new**) | filled |
-| Energy per run | pick a size or programme, or "Don't know" | default profile | standard or filled |
-| Duration | same choice | default profile | standard or filled |
+| Habit | Dishwasher | Washer, dryer | Robot vacuum | Times written |
+| --- | --- | --- | --- | --- |
+| In the daytime, with the sun | yes | yes | yes ("when I am out") | from 09:00, done by 17:00 |
+| At night, done by breakfast | yes | no | no | from 21:00, done by 07:00 tomorrow |
+| In the evening | no | yes | no | from 17:00, done by 22:00 |
+| Does not matter | done by 07:00 tomorrow | done by 22:00 | done by 17:00 | no start limit |
 
-Energy and duration are estimates: a picture-based choice (eco, normal, intensive)
-fills the existing `phases`; "Don't know" keeps the documented default. A later
-self-learning task (#103) replaces them with measured values and labels them
-`learned`. A user entry always wins.
+Optional under "Prefer an exact time?": from when (`start_after`) and done by
+(`finish_by`, with `finish_next_day` for tomorrow morning), set with a stepper in
+24-hour time. Optional under "Do you know how much it uses?": energy per run and
+duration. Both are estimates unless the household fills them in, and they stay
+labelled `standard` otherwise. A habit is recognised again only by its times;
+other times show as "My own times".
 
-For an EV charger (later) the questions differ: how much must be charged (kWh or
-"to what percentage") and when you leave, instead of finish by and size.
+A run always **starts today**, also when it must finish tomorrow morning: the
+advice cards know no start time tomorrow yet.
 
-Household-level questions, asked once:
-
-- Cooking: when do you usually cook (window), "I don't cook with electricity" removes it.
-- Main fuse: standard 25 A, or "Don't know" (a photo hint of the meter box is a later idea).
-- Base load: not asked; a default of 300 W with the origin shown.
+Household-level questions: when you cook (or not electrically); the main fuse is
+under "More about your home", optional. Base load is not asked.
 
 ## Steps
 
-1. **What do you have at home?** Tap your appliances. Large movable ones are
-   pre-offered; small ones are not listed. An "Other appliance" tile opens the
-   same add-appliance screen with a free name and the fields above.
-2. **When must it be done?** One screen per chosen appliance: finish by, from
-   when, delayed start, size. Then one screen for cooking times.
-3. **This is your day.** A sample plan with your appliances on the price and sun
-   curve, with the origin label ("assumed" / "yours") per value. Nothing is
-   written until *Save*, which creates or updates `planning.local.toml` and keeps
-   unknown comments and values intact where possible.
+One question per screen; the progress bar is one continuous line.
 
-Reopening the wizard starts at step 3 with what was saved.
+1. **What do you have at home?** Icons for the four appliances the planner knows.
+2. **When does it usually run?** One screen per chosen appliance, then one for
+   cooking.
+3. **This is your day.** The appliances planned for today (or tomorrow, late in
+   the day, when tomorrow's prices are known) with one plain sentence per
+   appliance saying why that moment. Nothing is written until *Save*. The saved
+   screen lists what was stored and what Habiwise does with it (shows advice, never
+   switches anything on).
+
+The day uses the prices and modelled solar production of the stored
+`live.local.json` (`--output-dir`, default as Morning Studio) and makes no
+request. Prices and sun are replaced independently by an example that fits the
+season when they are missing; the screen says which it used. Why runs often sit
+early in the sun: once the sun covers the whole run, later is not cheaper, and the
+planner breaks that tie in favour of the earliest start.
+
+Input survives a reload (kept in the browser tab until saved); reopening a saved
+file shows its habits.
 
 ## Add appliance: two entry points, one screen
 
@@ -106,26 +113,17 @@ Design of the question, for when #103 provides a pattern:
 
 ## Built, and what is not
 
-Built: the wizard (`python -m habiwise.appliance_wizard`, options `--planning`,
-`--lan`, `--port` default 8766, `--no-browser`), `start_after` per appliance in
-the planner and `planning_setup.py` that writes the file. The wizard rewrites the
+Built: the wizard (`python -m habiwise.appliance_wizard`; `--planning`,
+`--output-dir`, `--lan`, `--port` default 8766, `--no-browser`), `start_after`,
+`finish_next_day` and `latest_start` in the planner, `planning_setup.py` that
+writes the file and `planning_preview.py` for the day. The wizard rewrites the
 file from its choices and keeps base load and feed-in terms; comments are not
-kept. The previous file is kept as `planning.previous.local.toml`. The example
-day in step 3 uses invented prices and sun.
+kept. The previous file is kept as `planning.previous.local.toml`.
 
 Not built: the delayed-start question (the advice cannot yet tell "set a timer"
-from "press start", so asking would change nothing), appliances beyond the four
-the planner knows, the car, "Add appliance" from a detection question, and all
-detection.
-
-## Planner changes this design needs (original list)
-
-- Per-appliance earliest start and a delayed-start flag in `planning_settings.py`
-  and the planner `Job.earliest` (today earliest is always "now").
-- A `learned` origin alongside `standard` and `filled` (reserved already).
-- A writer that updates `planning.local.toml` (today it is only read).
+from "press start"), appliances beyond the four the planner knows, the car, runs
+that start tomorrow, "Add appliance" from a detection question, and all detection.
 
 ## Open questions
 
-- Is the wizard allowed to ask for the fuse, or is "standard" enough until a meter reading exists?
-- Should the robot vacuum appear in the default tiles, given the tiny saving?
+- Should a run that starts tomorrow be supported once the advice cards can say "tomorrow at 04:15"?

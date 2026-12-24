@@ -57,6 +57,8 @@ class ApplianceSpec:
     finish_by: time
     start_after: time | None = None
     """Earliest time of day the run may start (a quarter hour), when the household set one."""
+    finish_next_day: bool = False
+    """The run may end by `finish_by` of the next morning (it still starts today)."""
 
     @property
     def duration(self) -> timedelta:
@@ -154,6 +156,8 @@ class PlanningSettings:
                     f"appliances.{spec.id}.finish_by", spec.finish_by.strftime("%H:%M")
                 ),
             ]
+            if spec.finish_next_day:
+                rows.append(self._row(f"appliances.{spec.id}.finish_next_day", True))
             if spec.start_after is not None:
                 rows.append(
                     self._row(
@@ -277,6 +281,7 @@ def _appliance(
             "phases",
             "finish_by",
             "start_after",
+            "finish_next_day",
         },
     )
     minutes0, watts0, finish0, enabled0 = _DEFAULT_APPLIANCES[name]
@@ -314,9 +319,14 @@ def _appliance(
             raise ConfigurationError(
                 f"appliances.{name}.start_after must be a whole quarter hour."
             )
+    next_day = entry.get("finish_next_day", False)
+    if not isinstance(next_day, bool):
+        raise ConfigurationError(
+            f"appliances.{name}.finish_next_day must be true or false."
+        )
     if listed:
         origins[f"appliances.{name}"] = FILLED if entry else STANDARD
-    return ApplianceSpec(name, enabled, phases, finish, start_after)
+    return ApplianceSpec(name, enabled, phases, finish, start_after, next_day)
 
 
 def _phases(value: object, name: str) -> tuple[tuple[int, float], ...]:

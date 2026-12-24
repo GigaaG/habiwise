@@ -52,17 +52,19 @@ def apply_plan(
             # The price-only window has no production forecast to compare against:
             # keep it rather than silently preferring windows whose sun is known.
             continue
-        finish = datetime.combine(local.date(), spec.finish_by, timezone)
+        finish_day = local.date() + timedelta(days=1 if spec.finish_next_day else 0)
+        finish = datetime.combine(finish_day, spec.finish_by, timezone)
         current = record["params"] if record is not None else None
         if isinstance(current, dict) and current.get("beforeDinner") is False:
-            finish = midnight
+            finish = max(finish, midnight)
         specs[spec.id] = spec
         start = earliest
         if spec.start_after is not None:
             start = max(
                 start, datetime.combine(local.date(), spec.start_after, timezone)
             )
-        jobs.append(Job(spec.id, spec.profile_w, finish, start))
+        # A run begins today: the advice cards only know today's start times.
+        jobs.append(Job(spec.id, spec.profile_w, finish, start, midnight - STEP))
 
     feed_in = (
         {q: settings.feed_in.value(m) for q, m in market.items()} if market else None

@@ -16,9 +16,10 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from habiwise import planning_setup
+from habiwise import planning_preview, planning_setup
 from habiwise._cli import SafeArgumentParser
 from habiwise.home import HomeProfile
+from habiwise.morning_studio import DEFAULT_OUTPUT_DIR, SNAPSHOT_NAME
 from habiwise.solar_wizard import (
     _PROTOTYPES,
     TOKEN_HEADER,
@@ -42,10 +43,17 @@ _STATIC = {
 class WizardApp:
     """Request handling without sockets, so it can be tested offline."""
 
-    def __init__(self, profile: HomeProfile, path: Path, token: str) -> None:
+    def __init__(
+        self,
+        profile: HomeProfile,
+        path: Path,
+        token: str,
+        snapshot: Path | None = None,
+    ) -> None:
         self.profile = profile
         self.path = path
         self.token = token
+        self.snapshot = snapshot
 
     def handle(
         self, method: str, target: str, headers: Mapping[str, str], body: bytes
@@ -96,11 +104,16 @@ class WizardApp:
         existing = planning_setup.load_raw(self.path)
         if path == "/api/preview":
             settings = planning_setup.validate(draft, existing)
-            day = datetime.now(self.profile.timezone)
+            stored = (
+                planning_preview.read_snapshot(self.snapshot) if self.snapshot else None
+            )
             return _json(
                 {
-                    "preview": planning_setup.preview(
-                        settings, self.profile.timezone, day
+                    "preview": planning_preview.preview(
+                        settings,
+                        self.profile.timezone,
+                        datetime.now(self.profile.timezone),
+                        stored,
                     )
                 }
             )
@@ -109,10 +122,19 @@ class WizardApp:
                 raise ConfigurationError("Saving needs an explicit confirmation.")
             base = document.get("base")
             planning_setup.validate(draft, existing)
+            had_file = self.path.exists()
             fingerprint = planning_setup.save(
                 self.path, draft, None if base is None else str(base)
             )
-            return _json({"saved": self.path.name, "base": fingerprint})
+            previous = self.path.name.removesuffix(".toml").removesuffix(".local")
+            return _json(
+                {
+                    "saved": self.path.name,
+                    "base": fingerprint,
+                    "previous": had_file,
+                    "previous_name": previous + ".previous.local.toml",
+                }
+            )
         return _error(404, "not-found", "Not found.")
 
 
@@ -124,6 +146,13 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=Path("planning.local.toml"),
         help="Planning file to create or update (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=DEFAULT_OUTPUT_DIR,
+        help="Morning Studio output directory; its stored snapshot gives the example "
+        "day real prices and solar production when present (default: %(default)s)",
     )
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument(
@@ -146,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Configuration error: {error}", file=sys.stderr)
         return 2
     token = secrets.token_urlsafe(24)
-    app = WizardApp(profile, args.planning, token)
+    app = WizardApp(profile, args.planning, token, args.output_dir / SNAPSHOT_NAME)
     host = "0.0.0.0" if args.lan else "127.0.0.1"
     try:
         server = ThreadingHTTPServer((host, args.port), _handler(app))  # type: ignore[arg-type]

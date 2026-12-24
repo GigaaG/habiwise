@@ -34,12 +34,14 @@ privacy-focused home intelligence.
   come from 3DBAG roof data; elsewhere you turn a compass arrow. Panel and inverter
   power you do not know are estimated, marked, and changeable later. [Wizard guide](docs/solar-wizard.md)
 - **Appliance setup wizard (first version):** Choose your appliances (dishwasher,
-  washing machine, dryer, robot vacuum), when each must be done and from when it
-  may run, when you cook and, if you know it, your main fuse, instead of editing
-  `planning.local.toml`. Energy and duration are estimates, marked as such, with
-  "I don't know" as a fine answer. You see an invented example day, not a forecast.
-  Detecting forgotten appliances from your consumption is planned, not built.
-  Run from the terminal; checked offline, not yet by the maintainer's smoke test.
+  washing machine, dryer, robot vacuum) and tell Habiwise in plain words when each
+  usually runs: in the daytime with the sun, at night ready for breakfast, in the
+  evening or whenever. Exact times, energy per run and your main fuse are optional;
+  what you leave open stays a marked estimate. The last screen shows your day
+  planned with your stored prices and the modelled solar production, or an example
+  that fits the season when those are missing, and says which. Run from the
+  terminal; checked offline, not yet by the maintainer's smoke test. Detecting
+  forgotten appliances from your consumption is planned, not built.
   [Wizard guide](docs/appliance-wizard.md)
 - **Solar production forecast (early, command line):** Describe your PV
   installation in a local file (any number of arrays, orientations, tilts and

@@ -16,14 +16,12 @@ import math
 import tomllib
 from collections.abc import Mapping
 from copy import deepcopy
-from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-from habiwise.appliance_planner import STEP, Environment, Job, plan
 from habiwise.local_credentials import write_private_text
 from habiwise.planning_settings import (
     PLAN_ORDER,
+    ApplianceSpec,
     PlanningSettings,
     load_settings,
     parse_settings,
@@ -32,7 +30,32 @@ from habiwise.startup import ConfigurationError
 
 APPLIANCES = PLAN_ORDER
 """Appliances the planner knows, in the order the wizard offers them."""
-_KEYS = ("finish_by", "start_after", "energy_kwh", "duration_minutes")
+type Habit = tuple[str | None, str, bool]
+"""(start_after, finish_by, finish_next_day) that a daily habit stands for."""
+HABITS: dict[str, dict[str, Habit]] = {
+    "dishwasher": {
+        "day": ("09:00", "17:00", False),
+        "night": ("21:00", "07:00", True),
+        "any": (None, "07:00", True),
+    },
+    "washer": {
+        "day": ("09:00", "17:00", False),
+        "evening": ("17:00", "22:00", False),
+        "any": (None, "22:00", False),
+    },
+    "dryer": {
+        "day": ("09:00", "17:00", False),
+        "evening": ("17:00", "22:00", False),
+        "any": (None, "22:00", False),
+    },
+    "robot-vacuum": {
+        "day": ("09:00", "17:00", False),
+        "any": (None, "17:00", False),
+    },
+}
+"""Plain-language habits per appliance; the wizard asks for a habit first and the
+precise times are optional. Nothing else is stored: a habit is only recognised
+again by its times, and other times are shown as the household's own."""
 _PROFILE_KEYS = ("energy_kwh", "power_w", "phases", "duration_minutes")
 
 
@@ -54,6 +77,13 @@ def draft_of(path: Path) -> dict[str, object]:
     settings = parse_settings({}) if first_time else load_settings(path)
     rows = {str(row["key"]): row for row in settings.listing()}
 
+    raw = {} if first_time else (load_raw(path) or {})
+    raw_appliances = raw.get("appliances", {})
+
+    def set_in_file(name: str, *keys: str) -> bool:
+        entry = raw_appliances.get(name, {}) if isinstance(raw_appliances, dict) else {}
+        return isinstance(entry, dict) and any(key in entry for key in keys)
+
     def filled(key: str) -> object:
         row = rows.get(key)
         return row["value"] if row and row["origin"] == "filled" else None
@@ -61,20 +91,44 @@ def draft_of(path: Path) -> dict[str, object]:
     appliances: dict[str, object] = {}
     for spec in settings.appliances:
         prefix = f"appliances.{spec.id}"
+        listed = f"appliances.{spec.id}" in settings.origins
+        start, finish, next_day = HABITS[spec.id]["any"]
+        if not listed:
+            # Not in the file yet: it starts at "does not matter".
+            times = (start, finish, next_day)
+            habit = "any"
+        else:
+            times = (
+                None
+                if spec.start_after is None
+                else spec.start_after.strftime("%H:%M"),
+                spec.finish_by.strftime("%H:%M"),
+                spec.finish_next_day,
+            )
+            habit = _habit_of(spec)
         appliances[spec.id] = {
             # Without a file nothing is ticked: the household chooses.
             "enabled": spec.enabled and not first_time,
-            "finish_by": spec.finish_by.strftime("%H:%M"),
-            "start_after": None
-            if spec.start_after is None
-            else spec.start_after.strftime("%H:%M"),
-            "energy_kwh": filled(f"{prefix}.energy_kwh"),
-            "duration_minutes": filled(f"{prefix}.duration_minutes"),
+            "start_after": times[0],
+            "finish_by": times[1],
+            "finish_next_day": times[2],
+            "habit": habit,
+            # Only what the household wrote: a derived value is still an estimate.
+            "energy_kwh": filled(f"{prefix}.energy_kwh")
+            if set_in_file(spec.id, "energy_kwh", "power_w", "phases")
+            else None,
+            "duration_minutes": filled(f"{prefix}.duration_minutes")
+            if set_in_file(spec.id, "duration_minutes", "phases")
+            else None,
             "default_energy_kwh": round(spec.energy_kwh, 2),
             "default_duration_minutes": int(spec.duration.total_seconds() // 60),
         }
     cooking = settings.cooking
     return {
+        "habits": {
+            name: {habit: list(times) for habit, times in options.items()}
+            for name, options in HABITS.items()
+        },
         "fuse_amps": filled("main_fuse_amps"),
         "default_fuse_amps": settings.fuse_amps,
         "cooking": None
@@ -85,6 +139,15 @@ def draft_of(path: Path) -> dict[str, object]:
         },
         "appliances": appliances,
     }
+
+
+def _habit_of(spec: ApplianceSpec) -> str:
+    start = None if spec.start_after is None else spec.start_after.strftime("%H:%M")
+    here = (start, spec.finish_by.strftime("%H:%M"), spec.finish_next_day)
+    for name, habit in HABITS[spec.id].items():
+        if habit == here:
+            return name
+    return "custom"
 
 
 def build_table(
@@ -130,11 +193,21 @@ def build_table(
             continue
         item = _section(appliances, name)
         item.pop("enabled", None)
+        next_day = values.get("finish_next_day") is True
         for key in ("finish_by", "start_after"):
             value = values.get(key)
-            if key == "finish_by" and key not in item and value == _default(name):
+            if (
+                key == "finish_by"
+                and key not in item
+                and not next_day
+                and value == _default(name)
+            ):
                 value = None  # untouched: it stays a labelled assumption
             _set(item, key, value)
+        if next_day:
+            item["finish_next_day"] = True
+        else:
+            item.pop("finish_next_day", None)
         profile = {key: values.get(key) for key in ("energy_kwh", "duration_minutes")}
         if any(value is not None for value in profile.values()):
             # A new estimate replaces an older power profile instead of mixing.
@@ -222,67 +295,6 @@ def to_toml(table: Mapping[str, object]) -> str:
                             lines += ["", f"[[{name}.{_key(key)}.{k}]]"]
                             lines += [f"{a} = {_toml(b)}" for a, b in phase.items()]
     return "\n".join(lines) + "\n"
-
-
-def preview(
-    settings: PlanningSettings, timezone: ZoneInfo, day: datetime
-) -> dict[str, object]:
-    """Plan the household's appliances on an invented day (not a forecast)."""
-    start = datetime.combine(day.date(), time(0), timezone)
-    quarters = [start.astimezone(UTC) + index * STEP for index in range(96)]
-    buy: dict[datetime, float] = {}
-    production: dict[datetime, float] = {}
-    for quarter in quarters:
-        hour = (
-            quarter.astimezone(timezone).hour + quarter.astimezone(timezone).minute / 60
-        )
-        buy[quarter] = 0.40 if 17 <= hour < 21 else 0.12 if 11 <= hour < 15 else 0.28
-        production[quarter] = (
-            3500 * math.sin(math.pi * (hour - 7) / 12) if 7 <= hour < 19 else 0.0
-        )
-    cooking = settings.cooking
-
-    def fixed(quarter: datetime) -> float:
-        watts = settings.base_load_w
-        if cooking and cooking.covers(quarter.astimezone(timezone).time()):
-            watts += cooking.average_w
-        return watts
-
-    jobs = []
-    for spec in settings.enabled():
-        earliest = start + timedelta(hours=6)
-        if spec.start_after is not None:
-            earliest = max(
-                earliest, datetime.combine(day.date(), spec.start_after, timezone)
-            )
-        finish = datetime.combine(day.date(), spec.finish_by, timezone)
-        jobs.append(Job(spec.id, spec.profile_w, finish, earliest))
-    result = plan(jobs, Environment(buy, production, fixed, settings.limit_w, None))
-    hours = [
-        {
-            "hour": index / 4,
-            "buy": buy[q],
-            "sun_w": round(production[q]),
-            "fixed_w": round(fixed(q)),
-        }
-        for index, q in enumerate(quarters)
-    ]
-    return {
-        "illustration": True,
-        "curve": hours,
-        "runs": [
-            {
-                "id": job_id,
-                "start": p.start.astimezone(timezone).strftime("%H:%M"),
-                "end": p.end.astimezone(timezone).strftime("%H:%M"),
-                "sun_share": round(p.sun_wh / (p.sun_wh + p.grid_wh), 2)
-                if p.sun_wh + p.grid_wh
-                else 0.0,
-            }
-            for job_id, p in result.placements.items()
-        ],
-        "unplaced": list(result.unplaced),
-    }
 
 
 def _section(table: dict[str, object], name: str) -> dict[str, object]:

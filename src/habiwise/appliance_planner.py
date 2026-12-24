@@ -38,6 +38,8 @@ class Job:
     finish_by: datetime
     earliest: datetime
     """First allowed start (a quarter-hour boundary)."""
+    latest_start: datetime | None = None
+    """Last allowed start, when the run must begin within a given day."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,7 +125,9 @@ def _place(
     duration = quarters * STEP
     options: list[Placement] = []
     start = job.earliest.astimezone(UTC)
-    while start + duration <= job.finish_by:
+    while start + duration <= job.finish_by and (
+        job.latest_start is None or start <= job.latest_start
+    ):
         found = _run(job, env, placed_w, start)
         if found is not None:
             options.append(found)

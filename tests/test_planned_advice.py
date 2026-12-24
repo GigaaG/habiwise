@@ -272,3 +272,22 @@ def test_start_after_keeps_a_run_out_of_earlier_quarters() -> None:
     start, _ = window(items["dishwasher"])
 
     assert start >= local(TODAY, 13)
+
+
+def test_a_run_may_finish_the_next_morning_but_still_starts_today() -> None:
+    settings = parse_settings(
+        {
+            "appliances": {
+                "dishwasher": {
+                    "start_after": "20:00",
+                    "finish_by": "07:00",
+                    "finish_next_day": True,
+                }
+            }
+        }
+    )
+    items = advice(build(pv=production(sun(10, 15)), settings=settings))
+    start, end = window(items["dishwasher"])
+
+    assert start.date() == TODAY
+    assert start >= local(TODAY, 20)

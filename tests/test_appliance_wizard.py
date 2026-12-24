@@ -89,10 +89,13 @@ def test_a_stale_save_is_a_conflict_and_a_bad_draft_is_refused(
     assert call(app, "POST", "/api/preview", bad)[0] == 400
 
 
-def test_the_preview_is_marked_as_an_illustration(
+def test_the_preview_says_where_its_prices_and_sun_come_from(
     app: appliance_wizard.WizardApp,
 ) -> None:
     status, body = call(app, "POST", "/api/preview", {"draft": DRAFT})
 
-    assert status == 200 and body["preview"]["illustration"] is True
+    assert status == 200 and body["preview"]["sources"] == {
+        "prices": "illustration",
+        "sun": "illustration",
+    }
     assert [run["id"] for run in body["preview"]["runs"]] == ["washer"]

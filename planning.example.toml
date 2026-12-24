@@ -27,6 +27,11 @@ energy_kwh = 1.4
 duration_minutes = 120
 finish_by = "22:00"
 
+[appliances.dishwasher]  # a night habit: starts after 21:00 today, done by 07:00 tomorrow
+start_after = "21:00"    # earliest start today, a whole quarter hour
+finish_by = "07:00"
+finish_next_day = true   # finish_by is tomorrow morning; the run itself still starts today
+
 [appliances.dryer]       # assumed condensing dryer: 2.5 kW for 75 minutes
 power_w = 2500
 duration_minutes = 75

@@ -2,9 +2,11 @@
 (() => {
   const token = location.hash.slice(1);
   const $ = (id) => document.getElementById(id);
-  const panel = $("panel"), next = $("next"), back = $("back"), message = $("message");
-  let T = window.STRINGS.en;
-  let context = null, draft = null, screens = [], index = 0, saved = false, busy = false;
+  const panel = $("panel"), next = $("next"), back = $("back"), message = $("message"), bar = $("bar");
+  const KEY = "habiwise-appliance-draft";
+  const NL = (navigator.language || "en").toLowerCase().startsWith("nl");
+  const T = window.STRINGS[NL ? "nl" : "en"];
+  let context = null, draft = null, screens = [], index = 0, direction = 1, result = null, busy = false, retry = null;
 
   const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]);
   function h(tag, attrs = {}, ...kids) {
@@ -12,11 +14,26 @@
     for (const [key, value] of Object.entries(attrs)) {
       if (key === "class") el.className = value;
       else if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
-      else if (value !== null && value !== undefined) el.setAttribute(key, value);
+      else if (value !== null && value !== undefined && value !== false) el.setAttribute(key, value);
     }
-    el.append(...kids.filter((kid) => kid !== null));
+    el.append(...kids.filter((kid) => kid !== null && kid !== undefined));
     return el;
   }
+  const SVG = "http://www.w3.org/2000/svg";
+  function svg(tag, attrs = {}, ...kids) {
+    const el = document.createElementNS(SVG, tag);
+    for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+    el.append(...kids);
+    return el;
+  }
+  const ICONS = {
+    dishwasher: [["rect", { x: 4, y: 3, width: 20, height: 22, rx: 3 }], ["line", { x1: 4, y1: 9, x2: 24, y2: 9 }], ["circle", { cx: 14, cy: 17, r: 4.5 }]],
+    washer: [["rect", { x: 4, y: 3, width: 20, height: 22, rx: 3 }], ["circle", { cx: 14, cy: 16, r: 6 }], ["circle", { cx: 8.5, cy: 7, r: 0.8 }]],
+    dryer: [["rect", { x: 4, y: 3, width: 20, height: 22, rx: 3 }], ["circle", { cx: 14, cy: 16, r: 6 }], ["path", { d: "M10.5 16c1.2-1.6 2.3-1.6 3.5 0s2.3 1.6 3.5 0" }]],
+    "robot-vacuum": [["circle", { cx: 14, cy: 14, r: 10 }], ["circle", { cx: 14, cy: 14, r: 3 }], ["path", { d: "M7 6.5 10 9" }]],
+  };
+  const icon = (id) => svg("svg", { viewBox: "0 0 28 28", class: "icon", "aria-hidden": "true", fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" },
+    ...ICONS[id].map(([tag, attrs]) => svg(tag, attrs)));
 
   async function api(path, body) {
     let response;
@@ -28,54 +45,72 @@
       });
     } catch { throw new Error(T.offline); }
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(response.status === 403 ? T.token : response.status === 409 ? T.conflict : data.message || T.failed);
-    }
+    if (!response.ok) throw new Error(response.status === 403 ? T.token : response.status === 409 ? T.conflict : data.message || T.failed);
     return data;
   }
 
-  const chosen = () => context.order.filter((id) => draft.appliances[id].enabled);
-  function buildScreens() {
-    screens = [{ kind: "apps", step: 1 }, ...chosen().map((id) => ({ kind: "appliance", id, step: 2 })),
-      { kind: "cooking", step: 2 }, { kind: "day", step: 3 }];
-  }
+  // Times are minutes after midnight; a finish of 1440 or more is the next morning.
+  const pad = (n) => String(n).padStart(2, "0");
+  const clock = (minutes) => `${pad(Math.floor(minutes / 60) % 24)}:${pad(minutes % 60)}`;
+  const parse = (value) => (value ? Number(value.slice(0, 2)) * 60 + Number(value.slice(3)) : null);
+  const label = (minutes) => (minutes >= 1440 ? `${T.tomorrow} ${clock(minutes)}` : clock(minutes));
+  const finishOf = (item) => parse(item.finish_by) + (item.finish_next_day ? 1440 : 0);
+  const setFinish = (item, minutes) => { item.finish_next_day = minutes >= 1440; item.finish_by = clock(minutes); };
 
-  // 24-hour clock in every locale: <input type="time"> follows the browser's locale.
-  const time = (value, onchange) => {
-    const [hh, mm] = value ? value.split(":") : ["", ""];
-    const hour = h("select", { "aria-label": "hh" }, h("option", { value: "" }, "--"),
-      ...Array.from({ length: 24 }, (_, n) => String(n).padStart(2, "0")).map((v) => h("option", { value: v }, v)));
-    const minute = h("select", { "aria-label": "mm" },
-      ...["00", "15", "30", "45"].map((v) => h("option", { value: v }, v)));
-    hour.value = hh; minute.value = mm || "00";
-    const change = () => { onchange(hour.value === "" ? null : `${hour.value}:${minute.value}`); };
-    hour.addEventListener("change", change); minute.addEventListener("change", change);
-    return h("span", { class: "clock" }, hour, ":", minute);
-  };
-  // Decimal comma in Dutch; the comma or the point is accepted when typing.
-  const decimal = (v) => v.toLocaleString(T === window.STRINGS.nl ? "nl-NL" : "en-GB", { maximumFractionDigits: 2 });
-  const number = (value, placeholder, onchange) => {
+  function stepper({ value, min, max, step, empty, start, onchange }) {
+    const text = h("output", { class: "value", "aria-live": "polite" });
+    const less = h("button", { class: "step", type: "button", "aria-label": T.lessLabel }, "−");
+    const more = h("button", { class: "step", type: "button", "aria-label": T.moreLabel }, "+");
+    const paint = () => {
+      text.textContent = value === null ? empty : label(value);
+      text.classList.toggle("none", value === null);
+      less.disabled = value === null || (!empty && value <= min);
+      more.disabled = value !== null && value >= max;
+    };
+    less.addEventListener("click", () => { value = value - step < min ? (empty ? null : min) : value - step; paint(); onchange(value); });
+    more.addEventListener("click", () => { value = value === null ? start : Math.min(value + step, max); paint(); onchange(value); });
+    paint();
+    return h("span", { class: "stepper" }, less, text, more);
+  }
+  const decimal = (v) => v.toLocaleString(NL ? "nl-NL" : "en-GB", { maximumFractionDigits: 2 });
+  function number(value, placeholder, onchange) {
     const input = h("input", { type: "text", inputmode: "decimal", autocomplete: "off", placeholder, value: value == null ? "" : decimal(value) });
     input.addEventListener("input", () => {
       const parsed = Number(input.value.trim().replace(",", "."));
       onchange(input.value.trim() === "" || !Number.isFinite(parsed) ? null : parsed);
     });
+    input.addEventListener("focus", () => setTimeout(() => input.scrollIntoView({ block: "center", behavior: "smooth" }), 250));
     return input;
+  }
+
+  const chosen = () => context.order.filter((id) => draft.appliances[id].enabled);
+  const buildScreens = () => {
+    screens = [{ kind: "apps" }, ...chosen().map((id) => ({ kind: "appliance", id })), { kind: "cooking" }, { kind: "day" }];
   };
-  const COLORS = ["#0a84ff", "#30d158", "#bf5af2", "#40c8e0"];
+  const habitName = (id, habit) => (habit === "day" && id === "robot-vacuum" ? T.habits.dayRobot : T.habits[habit]);
+  const habitHint = (habit, [start, finish, nextDay]) => {
+    const done = label(parse(finish) + (nextDay ? 1440 : 0));
+    if (habit === "any") return fill(T.doneBy, { b: done });
+    return start ? (nextDay ? fill(T.startDone, { a: start, b: done }) : fill(T.between, { a: start, b: done })) : fill(T.doneBy, { b: done });
+  };
+  const applyHabit = (item, [start, finish, nextDay]) => { item.start_after = start; item.finish_by = finish; item.finish_next_day = nextDay; };
+
+  const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ base: context.base, draft, index })); } catch { /* private mode */ } };
 
   function render() {
-    message.textContent = "";
+    message.textContent = ""; retry = null; $("retry").hidden = true;
     const screen = screens[index];
-    back.textContent = index ? T.back : "";
-    back.hidden = !index || saved;
-    $("progress").replaceChildren(...[1, 2, 3].map((n) => h("i", { class: n <= screen.step ? "done" : "" })));
-    $("progress").setAttribute("aria-label", fill(T.step, { n: screen.step }));
+    back.hidden = !index || !!result;
+    back.textContent = T.back;
+    bar.style.width = `${result ? 100 : ((index + 1) / screens.length) * 100}%`;
+    $("progress").setAttribute("aria-label", fill(T.step, { n: index + 1, m: screens.length }));
+    next.hidden = !!result;
     next.disabled = screen.kind === "apps" && !chosen().length;
-    next.textContent = screen.kind === "day" ? (saved ? "" : T.save) : T.next;
-    next.hidden = saved;
-    panel.replaceChildren(...SCREENS[screen.kind](screen));
+    next.textContent = screen.kind === "day" ? T.save : T.next;
+    const content = result ? SCREENS.done() : SCREENS[screen.kind](screen);
+    panel.replaceChildren(h("div", { class: `enter ${direction < 0 ? "from-left" : ""}` }, ...content));
     panel.scrollTop = 0;
+    if (!result) save();
   }
 
   const SCREENS = {
@@ -84,99 +119,158 @@
         h("div", { class: "list" }, ...context.order.map((id) => {
           const item = draft.appliances[id];
           const row = h("button", { class: "row", type: "button", "aria-pressed": String(item.enabled) },
-            h("span", {}, T.names[id], h("small", {}, T.hints[id])), h("span", { class: "check", "aria-hidden": "true" }));
-          row.addEventListener("click", () => { item.enabled = !item.enabled; row.setAttribute("aria-pressed", String(item.enabled)); buildScreens(); next.disabled = !chosen().length; message.textContent = chosen().length ? "" : T.needOne; });
+            icon(id), h("span", { class: "grow" }, T.names[id]), h("span", { class: "check", "aria-hidden": "true" }));
+          row.addEventListener("click", () => {
+            item.enabled = !item.enabled; row.setAttribute("aria-pressed", String(item.enabled)); buildScreens();
+            next.disabled = !chosen().length; message.textContent = chosen().length ? "" : T.needOne; save();
+          });
           return row;
         })), h("p", { class: "hint" }, T.skipText)];
     },
     appliance(screen) {
-      const item = draft.appliances[screen.id];
-      const name = T.names[screen.id].toLowerCase();
-      const precise = h("details", { class: "precise" }, h("summary", {}, T.precise),
-        h("p", { class: "secondary" }, T.sizeText),
+      const id = screen.id, item = draft.appliances[id], habits = context.draft_habits[id];
+      const name = T.names[id].toLowerCase();
+      const options = h("div", { class: "list", role: "radiogroup" });
+      const paint = () => options.replaceChildren(...[...Object.keys(habits), ...(item.habit === "custom" ? ["custom"] : [])].map((habit) => {
+        const row = h("button", { class: "row choice", type: "button", role: "radio", "aria-checked": String(item.habit === habit) },
+          h("span", { class: "grow" }, habitName(id, habit), h("small", {}, habit === "custom" ? habitHint(habit, [item.start_after, item.finish_by, item.finish_next_day]) : habitHint(habit, habits[habit]))),
+          h("span", { class: "check radio", "aria-hidden": "true" }));
+        row.addEventListener("click", () => { if (habit !== "custom") { item.habit = habit; applyHabit(item, habits[habit]); paint(); preciseRows(); save(); } });
+        return row;
+      }));
+      const precise = h("details", { class: "precise" }, h("summary", {}, T.precise));
+      const preciseRows = () => precise.replaceChildren(h("summary", {}, T.precise), h("div", { class: "list" },
+        h("div", { class: "row" }, h("span", { class: "grow" }, T.notBefore), stepper({ value: parse(item.start_after), min: 0, max: 1380, step: 30, empty: T.anytime, start: 480,
+          onchange: (v) => { item.start_after = v === null ? null : clock(v); item.habit = "custom"; paint(); save(); } })),
+        h("div", { class: "row" }, h("span", { class: "grow" }, T.by), stepper({ value: finishOf(item), min: 360, max: 2160, step: 30, empty: null, start: 1320,
+          onchange: (v) => { setFinish(item, v); item.habit = "custom"; paint(); save(); } }))));
+      preciseRows();
+      const size = h("details", { class: "precise" }, h("summary", {}, T.sizeTitle), h("p", { class: "secondary" }, T.sizeText),
         h("div", { class: "list" },
-          h("label", { class: "row" }, h("span", {}, T.energy), number(item.energy_kwh, fill(T.standard, { v: decimal(item.default_energy_kwh) }), (v) => { item.energy_kwh = v; })),
-          h("label", { class: "row" }, h("span", {}, T.minutes), number(item.duration_minutes, fill(T.standard, { v: item.default_duration_minutes }), (v) => { item.duration_minutes = v; }))),
-        h("p", { class: "hint" }, T.unknown + ": " + T.leaveEmpty));
-      precise.open = item.energy_kwh != null || item.duration_minutes != null;
-      return [h("h1", {}, fill(T.doneBy, { a: name })),
-        h("div", { class: "list" }, h("label", { class: "row" }, h("span", {}, T.by), time(item.finish_by, (v) => { item.finish_by = v || item.finish_by; }))),
-        h("p", { class: "secondary" }, T.from),
-        h("div", { class: "list" }, h("label", { class: "row" }, h("span", {}, T.fromLabel), time(item.start_after, (v) => { item.start_after = v; }))),
-        h("p", { class: "hint" }, T.fromText), precise];
+          h("label", { class: "row" }, h("span", { class: "grow" }, T.energy), number(item.energy_kwh, fill(T.standard, { v: decimal(item.default_energy_kwh) }), (v) => { item.energy_kwh = v; save(); })),
+          h("label", { class: "row" }, h("span", { class: "grow" }, T.minutes), number(item.duration_minutes, fill(T.standard, { v: item.default_duration_minutes }), (v) => { item.duration_minutes = v; save(); }))));
+      size.open = item.energy_kwh != null || item.duration_minutes != null;
+      precise.open = item.habit === "custom";
+      paint();
+      return [h("h1", {}, fill(T.when, { a: name })), options, precise, size];
     },
     cooking() {
       const cook = () => draft.cooking || (draft.cooking = { start: "17:30", end: "19:30" });
-      const toggle = h("button", { class: "row", type: "button", "aria-pressed": String(!!draft.cooking) }, h("span", {}, T.cooks), h("span", { class: "check", "aria-hidden": "true" }));
-      const times = h("div", { class: "list" }, h("label", { class: "row" }, h("span", {}, T.cookFrom), time(cook().start, (v) => { cook().start = v || "17:30"; })),
-        h("label", { class: "row" }, h("span", {}, T.cookTo), time(cook().end, (v) => { cook().end = v || "19:30"; })));
+      const toggle = h("button", { class: "row", type: "button", "aria-pressed": String(!!draft.cooking) }, h("span", { class: "grow" }, T.cooks), h("span", { class: "check", "aria-hidden": "true" }));
+      const times = h("div", { class: "list" },
+        h("div", { class: "row" }, h("span", { class: "grow" }, T.cookFrom), stepper({ value: parse(cook().start), min: 360, max: 1380, step: 30, empty: null, start: 1050, onchange: (v) => { cook().start = clock(v); save(); } })),
+        h("div", { class: "row" }, h("span", { class: "grow" }, T.cookTo), stepper({ value: parse(cook().end), min: 360, max: 1425, step: 30, empty: null, start: 1170, onchange: (v) => { cook().end = clock(v); save(); } })));
       times.hidden = !draft.cooking;
       toggle.addEventListener("click", () => {
-        if (draft.cooking) { draft.cooking = null; } else { cook(); }
-        toggle.setAttribute("aria-pressed", String(!!draft.cooking)); times.hidden = !draft.cooking;
+        if (draft.cooking) draft.cooking = null; else cook();
+        toggle.setAttribute("aria-pressed", String(!!draft.cooking)); times.hidden = !draft.cooking; save();
       });
-      return [h("h1", {}, T.cooking), h("p", { class: "secondary" }, T.cookingText), h("div", { class: "list" }, toggle), times,
-        h("h1", {}, T.fuse), h("p", { class: "secondary" }, T.fuseText),
-        h("div", { class: "list" }, h("label", { class: "row" }, h("span", {}, T.amps),
-          number(draft.fuse_amps, fill(T.standard, { v: draft.default_fuse_amps }), (v) => { draft.fuse_amps = v; })))];
+      const more = h("details", { class: "precise" }, h("summary", {}, T.more2), h("div", { class: "list" },
+        h("label", { class: "row" }, h("span", { class: "grow" }, T.fuse),
+          number(draft.fuse_amps, fill(T.standard, { v: draft.default_fuse_amps }), (v) => { draft.fuse_amps = v; save(); }))),
+        h("p", { class: "hint" }, T.fuseText));
+      more.open = draft.fuse_amps != null;
+      return [h("h1", {}, T.cooking), h("p", { class: "secondary" }, T.cookingText), h("div", { class: "list" }, toggle), times, more];
     },
     day() {
-      if (saved) return [h("h1", {}, T.saved), h("p", { class: "secondary" }, T.savedText)];
-      const box = h("div", {}, h("p", { class: "secondary" }, "…"));
-      api("/api/preview", { draft }).then(({ preview }) => box.replaceChildren(...dayView(preview)))
-        .catch((error) => { message.textContent = error.message; box.replaceChildren(); next.disabled = true; });
-      return [h("h1", {}, T.day), h("p", { class: "secondary" }, T.dayText), box];
+      const box = h("div", {}, h("p", { class: "secondary" }, T.dayLoading));
+      const load = () => {
+        box.replaceChildren(h("p", { class: "secondary" }, T.dayLoading));
+        api("/api/preview", { draft }).then(({ preview }) => { box.replaceChildren(...dayView(preview)); next.disabled = false; })
+          .catch((error) => { message.textContent = error.message; box.replaceChildren(); next.disabled = true; showRetry(load); });
+      };
+      next.disabled = true; load();
+      return [h("h1", {}, T.day), box];
+    },
+    done() {
+      return [h("div", { class: "success", "aria-hidden": "true" }, "✓"), h("h1", { class: "center" }, T.saved),
+        h("div", { class: "list" }, ...chosen().map((id) => {
+          const item = draft.appliances[id];
+          return h("div", { class: "row" }, icon(id), h("span", { class: "grow" }, h("b", {}, T.names[id]), h("small", {}, item.habit === "custom" || item.habit === "any" ? habitHint("custom", [item.start_after, item.finish_by, item.finish_next_day]) : habitName(id, item.habit))));
+        })),
+        h("p", { class: "secondary" }, T.savedText),
+        h("p", { class: "hint" }, result.previous ? fill(T.savedFile, { f: result.saved, p: result.previous_name }) : fill(T.savedFileNew, { f: result.saved }))];
     },
   };
 
+  function showRetry(action) { retry = action; $("retry").hidden = false; }
+  $("retry").addEventListener("click", () => { if (retry) retry(); });
+
   function dayView(preview) {
-    const W = 360, H = 150, x = (hour) => (hour / 24) * W, baseY = H - 18;
+    const W = 360, left = 6, right = 354, top = 8, laneH = 36, lanes = Math.max(preview.runs.length, 1);
+    const plotH = lanes * laneH + 44, axisY = top + plotH, H = axisY + 22;
+    const span = Math.max(preview.to_h - preview.from_h, 1), x = (hour) => left + ((hour - preview.from_h) / span) * (right - left);
+    const el = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": T.day });
+    el.append(svg("rect", { x: 0, y: 0, width: W, height: H, rx: 12, fill: "#1c1c1e" }));
+    // Expensive hours: the dearest quarter of the known prices.
+    const prices = preview.curve.map((q) => q.buy).sort((a, b) => a - b), cutoff = prices[Math.floor(prices.length * 0.75)];
+    let band = null;
+    const closeBand = (to) => { if (band !== null) el.append(svg("rect", { x: x(band), y: top, width: Math.max(x(to) - x(band), 1), height: plotH, fill: "rgba(255,69,58,0.22)" })); band = null; };
+    for (const q of preview.curve) { if (q.buy >= cutoff && q.buy > preview.median_buy * 1.05) { if (band === null) band = q.h; } else closeBand(q.h); }
+    closeBand(preview.curve[preview.curve.length - 1].h + 0.25);
+    // Gridlines every three hours, labelled with the clock.
+    for (let hour = Math.ceil(preview.from_h / 3) * 3; hour <= preview.to_h; hour += 3) {
+      el.append(svg("line", { x1: x(hour), y1: top, x2: x(hour), y2: axisY, stroke: "rgba(255,255,255,0.12)" }));
+      const t = svg("text", { x: x(hour), y: axisY + 15, "text-anchor": "middle", class: "tick" }); t.textContent = hour === 24 ? "24" : pad(((hour % 24) + 24) % 24); el.append(t);
+    }
+    // The sun, drawn only where it is known.
     const peak = Math.max(...preview.curve.map((q) => q.sun_w), 1);
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "chart"); svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", T.day);
-    const add = (name, attrs, text) => { const el = document.createElementNS(svg.namespaceURI, name); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); if (text) el.textContent = text; svg.append(el); };
-    for (const q of preview.curve) if (q.buy >= 0.35) add("rect", { x: x(q.hour), y: 0, width: W / 96, height: baseY, fill: "rgba(255,69,58,0.25)" });
-    const line = preview.curve.map((q) => `${x(q.hour).toFixed(1)},${(baseY - (q.sun_w / peak) * (baseY - 52)).toFixed(1)}`).join(" ");
-    add("polyline", { points: line, fill: "none", stroke: "#ffb340", "stroke-width": 2 });
+    let points = [];
+    const flush = () => { if (points.length > 1) el.append(svg("polyline", { points: points.join(" "), fill: "none", stroke: "#ffb340", "stroke-width": 2 })); points = []; };
+    for (const q of preview.curve) { if (!q.known) { flush(); continue; } points.push(`${x(q.h).toFixed(1)},${(axisY - (q.sun_w / peak) * (plotH - 12)).toFixed(1)}`); }
+    flush();
+    // One lane per appliance, named above its bar.
     const color = (id) => COLORS[context.order.indexOf(id) % COLORS.length];
     preview.runs.forEach((run, row) => {
-      const [sh, sm] = run.start.split(":").map(Number), [eh, em] = run.end.split(":").map(Number);
-      const left = x(sh + sm / 60), width = Math.max(x(eh + em / 60) - left, 2), y = 6 + row * 12;
-      add("rect", { x: left, y, width, height: 9, rx: 2, fill: color(run.id) });
-      const label = T.names[run.id];
-      // Beside the bar, on the side with room, so every bar is named.
-      add("text", left + width + 4 + label.length * 5.2 < W ? { x: left + width + 4, y: y + 8 } : { x: left - 4, y: y + 8, "text-anchor": "end" }, label);
+      const y = top + 6 + row * laneH, from = x(run.start_h), width = Math.max(x(run.end_h) - from, 3);
+      const name = svg("text", { class: "lane", x: Math.min(from, W - 8 - T.names[run.id].length * 7.4), y: y + 12 }); name.textContent = T.names[run.id];
+      el.append(name, svg("rect", { x: from, y: y + 17, width, height: 12, rx: 3, fill: color(run.id) }));
     });
-    [0, 6, 12, 18, 24].forEach((hour) => add("text", { x: Math.min(x(hour), W - 14), y: H - 4 }, String(hour)));
     const key = (swatch, text) => h("span", { class: "key" }, h("i", { style: `background:${swatch}` }), text);
-    return [svg, h("p", { class: "legend" }, key("#ffb340", T.sun), key("rgba(255,69,58,0.55)", T.price)),
+    const s = preview.sources;
+    const forDay = T.forDay[preview.day] + " ";
+    const source = forDay + (s.prices === "stored" ? (s.sun === "stored" ? T.srcStoredBoth : T.srcStoredPrices) : (s.sun === "stored" ? T.srcStoredSun : T.srcExample));
+    return [h("p", { class: "secondary" }, source), el, h("p", { class: "legend" }, key("#ffb340", T.sun), key("rgba(255,69,58,0.55)", T.price)),
       h("ul", { class: "runs" },
         ...preview.runs.map((run) => h("li", {}, h("i", { class: "dot", style: `background:${color(run.id)}` }),
-          h("b", {}, fill(T.runs, { a: T.names[run.id], s: run.start, e: run.end })), h("br"),
-          h("span", { class: "secondary" }, fill(T.sunShare, { p: Math.round(run.sun_share * 100) })))),
+          h("b", {}, T.names[run.id]), " ", fill(T.runs, { s: run.start, e: run.end }), h("br"),
+          h("span", { class: "secondary" }, fill(T.why[run.why], { p: Math.round(run.sun_share * 100) })))),
         ...preview.unplaced.map((id) => h("li", {}, h("i", { class: "dot", style: `background:${color(id)}` }), h("b", {}, T.names[id]), h("br"), h("span", { class: "secondary" }, T.nothing))))];
   }
+  const COLORS = ["#0a84ff", "#30d158", "#bf5af2", "#40c8e0"];
 
   next.addEventListener("click", async () => {
     if (busy) return;
     const screen = screens[index];
-    if (screen.kind === "apps" && !chosen().length) { message.textContent = T.needOne; return; }
-    if (screen.kind !== "day") { index += 1; render(); return; }
-    busy = true; next.disabled = true; next.textContent = T.saving;
-    try {
-      await api("/api/save", { draft, base: context.base, confirm: true });
-      saved = true;
-    } catch (error) { message.textContent = error.message; }
-    busy = false; render();
+    if (screen.kind !== "day") { direction = 1; index += 1; render(); return; }
+    const attempt = async () => {
+      busy = true; next.disabled = true; next.textContent = T.saving; message.textContent = ""; $("retry").hidden = true;
+      try {
+        result = await api("/api/save", { draft, base: context.base, confirm: true });
+        try { sessionStorage.removeItem(KEY); } catch { /* ignore */ }
+      } catch (error) { message.textContent = error.message; showRetry(attempt); }
+      busy = false; if (result) render(); else { next.disabled = false; next.textContent = T.save; }
+    };
+    await attempt();
   });
-  back.addEventListener("click", () => { if (index) { index -= 1; render(); } });
+  back.addEventListener("click", () => { if (index) { direction = -1; index -= 1; render(); } });
 
-  (async () => {
-    T = window.STRINGS[(navigator.language || "en").toLowerCase().startsWith("nl") ? "nl" : "en"];
-    document.documentElement.lang = T === window.STRINGS.nl ? "nl" : "en";
-    back.textContent = "";
-    try { context = await api("/api/context"); } catch (error) { panel.replaceChildren(h("p", { class: "message" }, error.message)); next.hidden = true; return; }
-    draft = context.draft; buildScreens(); render();
-  })();
+  async function start() {
+    $("retry").textContent = T.retry;
+    document.documentElement.lang = NL ? "nl" : "en";
+    back.textContent = ""; back.hidden = true;
+    try { context = await api("/api/context"); } catch (error) {
+      panel.replaceChildren(h("p", { class: "message" }, error.message)); next.hidden = true; showRetry(start); return;
+    }
+    context.draft_habits = context.draft.habits;
+    draft = context.draft;
+    try {
+      const kept = JSON.parse(sessionStorage.getItem(KEY) || "null");
+      if (kept && kept.base === context.base) { draft = kept.draft; draft.habits = context.draft.habits; buildScreens(); index = Math.min(kept.index, screens.length - 1); }
+    } catch { /* ignore */ }
+    if (!screens.length) buildScreens();
+    index = Math.min(index, screens.length - 1);
+    render();
+  }
+  start();
 })();

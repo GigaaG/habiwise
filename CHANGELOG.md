@@ -4,15 +4,22 @@
 
 - Add the appliance setup wizard (Task 031E, #103 design only), first version.
   `python -m habiwise.appliance_wizard household.local.toml` starts a short-lived
-  local web page that writes `planning.local.toml` in three steps (appliances,
-  times, an invented example day), in Dutch or English. New optional
-  `appliances.<id>.start_after` (a quarter hour; the planner does not start the run
-  earlier). Values the household leaves untouched are not written and stay labelled
-  `standard`; unasked values (base load, feed-in terms) are kept, and the previous
+  local web page that writes `planning.local.toml`, in Dutch or English. Per
+  appliance it asks a daily habit in plain words (daytime with the sun, at night
+  ready for breakfast, in the evening, does not matter); exact times, the energy
+  per run and the duration are optional. It also asks when you cook and, under
+  "more about your home", the main fuse. The last screen plans your appliances for
+  today or, late in the day, tomorrow, from the prices and the modelled solar
+  production in the stored `live.local.json` (`--output-dir`, no request is made);
+  what is missing is replaced by an example that fits the season and says so.
+  New optional `appliances.<id>.start_after` (a quarter hour) and
+  `appliances.<id>.finish_next_day` (the run ends by `finish_by` tomorrow morning).
+  A run still starts today, because the advice cards know no tomorrow start; the
+  planner takes a `latest_start` for this. Values the household leaves untouched
+  are not written and stay `standard`; unasked values are kept and the previous
   file is kept as `planning.previous.local.toml`. Not included: delayed-start
-  handling, other appliances or a car, and any detection of appliances from
-  consumption (backlog #103 needs real consumption data).
-
+  handling, other appliances or a car, runs that start tomorrow, and any detection
+  of appliances from consumption (backlog #103 needs real consumption data).
 - Plan appliances together by the cost of the whole programme (Task 031C, #93). With
   a fresh `solarProduction` block the dishwasher, washing machine and, when listed in
   the optional `--planning planning.local.toml`, a dryer and a robot vacuum are placed

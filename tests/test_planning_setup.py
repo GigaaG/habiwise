@@ -1,16 +1,12 @@
 """The appliance wizard's draft: what it writes, keeps and refuses."""
 
-from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import pytest
 
 from habiwise import planning_setup
 from habiwise.planning_settings import load_settings, parse_settings
 from habiwise.startup import ConfigurationError
-
-AMS = ZoneInfo("Europe/Amsterdam")
 
 
 def draft(**appliances: dict[str, object]) -> dict[str, object]:
@@ -100,17 +96,6 @@ def test_bad_values_are_rejected_before_anything_is_written(tmp_path: Path) -> N
     assert not path.exists()
 
 
-def test_the_preview_plans_into_the_sun_and_says_it_is_an_illustration() -> None:
-    settings = planning_setup.validate(draft(dishwasher={}, washer={}), None)
-    result = planning_setup.preview(settings, AMS, datetime(2026, 6, 21, tzinfo=AMS))
-
-    runs = result["runs"]
-    assert isinstance(runs, list)
-    assert result["illustration"] is True
-    assert {run["id"] for run in runs} == {"dishwasher", "washer"}
-    assert all(run["sun_share"] > 0 for run in runs)
-
-
 def test_untouched_defaults_are_not_written_as_if_the_household_chose_them() -> None:
     table = planning_setup.build_table(
         {
@@ -122,3 +107,54 @@ def test_untouched_defaults_are_not_written_as_if_the_household_chose_them() -> 
 
     assert "cooking" not in table
     assert table["appliances"]["washer"] == {}  # type: ignore[index]
+
+
+def test_a_habit_is_recognised_from_the_saved_times(tmp_path: Path) -> None:
+    path = tmp_path / "planning.local.toml"
+    saved = draft(
+        dishwasher={
+            "start_after": "21:00",
+            "finish_by": "07:00",
+            "finish_next_day": True,
+        },
+        washer={"finish_by": "21:15"},
+    )
+    planning_setup.save(path, saved, None)
+    appliances = planning_setup.draft_of(path)["appliances"]
+
+    assert appliances["dishwasher"]["habit"] == "night"  # type: ignore[index]
+    assert appliances["washer"]["habit"] == "custom"  # type: ignore[index]
+    assert load_settings(path).appliances[0].finish_next_day is True
+
+
+def test_every_habit_is_a_valid_set_of_times() -> None:
+    for name, habits in planning_setup.HABITS.items():
+        for start, finish, next_day in habits.values():
+            parse_settings(
+                {
+                    "appliances": {
+                        name: {
+                            "finish_by": finish,
+                            "finish_next_day": next_day,
+                            **({} if start is None else {"start_after": start}),
+                        }
+                    }
+                }
+            )
+
+
+def test_the_draft_offers_each_habit_with_its_times(tmp_path: Path) -> None:
+    habits = planning_setup.draft_of(tmp_path / "none.local.toml")["habits"]
+
+    assert habits["dishwasher"]["night"] == ["21:00", "07:00", True]  # type: ignore[index]
+    assert habits["robot-vacuum"]["any"] == [None, "17:00", False]  # type: ignore[index]
+
+
+def test_an_appliance_the_household_only_timed_still_shows_estimates(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "planning.local.toml"
+    path.write_text('[appliances.washer]\nfinish_by = "21:00"\n', encoding="utf-8")
+    washer = planning_setup.draft_of(path)["appliances"]["washer"]  # type: ignore[index]
+
+    assert washer["energy_kwh"] is None and washer["duration_minutes"] is None
