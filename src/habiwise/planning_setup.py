@@ -50,7 +50,8 @@ def fingerprint(path: Path) -> str | None:
 
 def draft_of(path: Path) -> dict[str, object]:
     """What the wizard shows: the saved choices, or the documented defaults."""
-    settings = load_settings(path) if path.exists() else parse_settings({})
+    first_time = not path.exists()
+    settings = parse_settings({}) if first_time else load_settings(path)
     rows = {str(row["key"]): row for row in settings.listing()}
 
     def filled(key: str) -> object:
@@ -61,7 +62,8 @@ def draft_of(path: Path) -> dict[str, object]:
     for spec in settings.appliances:
         prefix = f"appliances.{spec.id}"
         appliances[spec.id] = {
-            "enabled": spec.enabled,
+            # Without a file nothing is ticked: the household chooses.
+            "enabled": spec.enabled and not first_time,
             "finish_by": spec.finish_by.strftime("%H:%M"),
             "start_after": None
             if spec.start_after is None

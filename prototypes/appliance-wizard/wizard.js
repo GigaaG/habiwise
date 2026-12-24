@@ -40,16 +40,29 @@
       { kind: "cooking", step: 2 }, { kind: "day", step: 3 }];
   }
 
+  // 24-hour clock in every locale: <input type="time"> follows the browser's locale.
   const time = (value, onchange) => {
-    const input = h("input", { type: "time", step: 900, value: value || "" });
-    input.addEventListener("change", () => onchange(input.value || null));
-    return input;
+    const [hh, mm] = value ? value.split(":") : ["", ""];
+    const hour = h("select", { "aria-label": "hh" }, h("option", { value: "" }, "--"),
+      ...Array.from({ length: 24 }, (_, n) => String(n).padStart(2, "0")).map((v) => h("option", { value: v }, v)));
+    const minute = h("select", { "aria-label": "mm" },
+      ...["00", "15", "30", "45"].map((v) => h("option", { value: v }, v)));
+    hour.value = hh; minute.value = mm || "00";
+    const change = () => { onchange(hour.value === "" ? null : `${hour.value}:${minute.value}`); };
+    hour.addEventListener("change", change); minute.addEventListener("change", change);
+    return h("span", { class: "clock" }, hour, ":", minute);
   };
+  // Decimal comma in Dutch; the comma or the point is accepted when typing.
+  const decimal = (v) => v.toLocaleString(T === window.STRINGS.nl ? "nl-NL" : "en-GB", { maximumFractionDigits: 2 });
   const number = (value, placeholder, onchange) => {
-    const input = h("input", { type: "number", inputmode: "decimal", min: 0, step: "any", placeholder, value: value ?? "" });
-    input.addEventListener("input", () => onchange(input.value === "" ? null : Number(input.value)));
+    const input = h("input", { type: "text", inputmode: "decimal", autocomplete: "off", placeholder, value: value == null ? "" : decimal(value) });
+    input.addEventListener("input", () => {
+      const parsed = Number(input.value.trim().replace(",", "."));
+      onchange(input.value.trim() === "" || !Number.isFinite(parsed) ? null : parsed);
+    });
     return input;
   };
+  const COLORS = ["#0a84ff", "#30d158", "#bf5af2", "#40c8e0"];
 
   function render() {
     message.textContent = "";
@@ -58,7 +71,7 @@
     back.hidden = !index || saved;
     $("progress").replaceChildren(...[1, 2, 3].map((n) => h("i", { class: n <= screen.step ? "done" : "" })));
     $("progress").setAttribute("aria-label", fill(T.step, { n: screen.step }));
-    next.disabled = false;
+    next.disabled = screen.kind === "apps" && !chosen().length;
     next.textContent = screen.kind === "day" ? (saved ? "" : T.save) : T.next;
     next.hidden = saved;
     panel.replaceChildren(...SCREENS[screen.kind](screen));
@@ -72,22 +85,25 @@
           const item = draft.appliances[id];
           const row = h("button", { class: "row", type: "button", "aria-pressed": String(item.enabled) },
             h("span", {}, T.names[id], h("small", {}, T.hints[id])), h("span", { class: "check", "aria-hidden": "true" }));
-          row.addEventListener("click", () => { item.enabled = !item.enabled; row.setAttribute("aria-pressed", String(item.enabled)); buildScreens(); });
+          row.addEventListener("click", () => { item.enabled = !item.enabled; row.setAttribute("aria-pressed", String(item.enabled)); buildScreens(); next.disabled = !chosen().length; message.textContent = chosen().length ? "" : T.needOne; });
           return row;
         })), h("p", { class: "hint" }, T.skipText)];
     },
     appliance(screen) {
       const item = draft.appliances[screen.id];
       const name = T.names[screen.id].toLowerCase();
-      return [h("h1", {}, fill(T.doneBy, { a: name })), h("p", { class: "secondary" }, T.doneByText),
-        h("div", { class: "list" }, h("label", { class: "row" }, h("span", {}, T.by), time(item.finish_by, (v) => { item.finish_by = v; }))),
-        h("h1", {}, T.from), h("p", { class: "secondary" }, T.fromText),
-        h("div", { class: "list" }, h("label", { class: "row" }, h("span", {}, T.anytime), time(item.start_after, (v) => { item.start_after = v; }))),
-        h("h1", {}, T.size), h("p", { class: "secondary" }, T.sizeText),
+      const precise = h("details", { class: "precise" }, h("summary", {}, T.precise),
+        h("p", { class: "secondary" }, T.sizeText),
         h("div", { class: "list" },
-          h("label", { class: "row" }, h("span", {}, T.energy), number(item.energy_kwh, fill(T.standard, { v: item.default_energy_kwh }), (v) => { item.energy_kwh = v; })),
+          h("label", { class: "row" }, h("span", {}, T.energy), number(item.energy_kwh, fill(T.standard, { v: decimal(item.default_energy_kwh) }), (v) => { item.energy_kwh = v; })),
           h("label", { class: "row" }, h("span", {}, T.minutes), number(item.duration_minutes, fill(T.standard, { v: item.default_duration_minutes }), (v) => { item.duration_minutes = v; }))),
-        h("p", { class: "hint" }, T.unknown + ": " + T.leaveEmpty)];
+        h("p", { class: "hint" }, T.unknown + ": " + T.leaveEmpty));
+      precise.open = item.energy_kwh != null || item.duration_minutes != null;
+      return [h("h1", {}, fill(T.doneBy, { a: name })),
+        h("div", { class: "list" }, h("label", { class: "row" }, h("span", {}, T.by), time(item.finish_by, (v) => { item.finish_by = v || item.finish_by; }))),
+        h("p", { class: "secondary" }, T.from),
+        h("div", { class: "list" }, h("label", { class: "row" }, h("span", {}, T.fromLabel), time(item.start_after, (v) => { item.start_after = v; }))),
+        h("p", { class: "hint" }, T.fromText), precise];
     },
     cooking() {
       const cook = () => draft.cooking || (draft.cooking = { start: "17:30", end: "19:30" });
@@ -114,22 +130,32 @@
   };
 
   function dayView(preview) {
-    const W = 360, H = 140, x = (hour) => (hour / 24) * W;
+    const W = 360, H = 150, x = (hour) => (hour / 24) * W, baseY = H - 18;
     const peak = Math.max(...preview.curve.map((q) => q.sun_w), 1);
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "chart"); svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", T.day);
     const add = (name, attrs, text) => { const el = document.createElementNS(svg.namespaceURI, name); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); if (text) el.textContent = text; svg.append(el); };
-    for (const q of preview.curve) if (q.buy >= 0.35) add("rect", { x: x(q.hour), y: 0, width: W / 96, height: H - 18, fill: "rgba(255,69,58,0.25)" });
-    const line = preview.curve.map((q) => `${x(q.hour).toFixed(1)},${(H - 18 - (q.sun_w / peak) * (H - 40)).toFixed(1)}`).join(" ");
+    for (const q of preview.curve) if (q.buy >= 0.35) add("rect", { x: x(q.hour), y: 0, width: W / 96, height: baseY, fill: "rgba(255,69,58,0.25)" });
+    const line = preview.curve.map((q) => `${x(q.hour).toFixed(1)},${(baseY - (q.sun_w / peak) * (baseY - 52)).toFixed(1)}`).join(" ");
     add("polyline", { points: line, fill: "none", stroke: "#ffb340", "stroke-width": 2 });
+    const color = (id) => COLORS[context.order.indexOf(id) % COLORS.length];
     preview.runs.forEach((run, row) => {
       const [sh, sm] = run.start.split(":").map(Number), [eh, em] = run.end.split(":").map(Number);
-      add("rect", { x: x(sh + sm / 60), y: 8 + row * 12, width: Math.max(x(eh + em / 60) - x(sh + sm / 60), 2), height: 8, rx: 2, fill: "#0a84ff" });
+      const left = x(sh + sm / 60), width = Math.max(x(eh + em / 60) - left, 2), y = 6 + row * 12;
+      add("rect", { x: left, y, width, height: 9, rx: 2, fill: color(run.id) });
+      const label = T.names[run.id];
+      // Beside the bar, on the side with room, so every bar is named.
+      add("text", left + width + 4 + label.length * 5.2 < W ? { x: left + width + 4, y: y + 8 } : { x: left - 4, y: y + 8, "text-anchor": "end" }, label);
     });
     [0, 6, 12, 18, 24].forEach((hour) => add("text", { x: Math.min(x(hour), W - 14), y: H - 4 }, String(hour)));
-    return [svg, h("p", { class: "hint" }, T.sun + " · " + T.price), h("ul", { class: "runs" },
-      ...preview.runs.map((run) => h("li", {}, h("b", {}, fill(T.runs, { a: T.names[run.id], s: run.start, e: run.end })), h("br"), h("span", { class: "secondary" }, fill(T.sunShare, { p: Math.round(run.sun_share * 100) })))),
-      ...preview.unplaced.map((id) => h("li", {}, h("b", {}, T.names[id]), h("br"), h("span", { class: "secondary" }, T.nothing))))];
+    const key = (swatch, text) => h("span", { class: "key" }, h("i", { style: `background:${swatch}` }), text);
+    return [svg, h("p", { class: "legend" }, key("#ffb340", T.sun), key("rgba(255,69,58,0.55)", T.price)),
+      h("ul", { class: "runs" },
+        ...preview.runs.map((run) => h("li", {}, h("i", { class: "dot", style: `background:${color(run.id)}` }),
+          h("b", {}, fill(T.runs, { a: T.names[run.id], s: run.start, e: run.end })), h("br"),
+          h("span", { class: "secondary" }, fill(T.sunShare, { p: Math.round(run.sun_share * 100) })))),
+        ...preview.unplaced.map((id) => h("li", {}, h("i", { class: "dot", style: `background:${color(id)}` }), h("b", {}, T.names[id]), h("br"), h("span", { class: "secondary" }, T.nothing))))];
   }
 
   next.addEventListener("click", async () => {

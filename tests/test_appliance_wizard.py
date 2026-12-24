@@ -53,8 +53,8 @@ def test_context_offers_the_defaults_when_there_is_no_file(
     status, context = call(app, "GET", "/api/context")
 
     assert status == 200 and context["base"] is None
-    assert context["draft"]["appliances"]["washer"]["enabled"] is True
-    assert context["draft"]["appliances"]["dryer"]["enabled"] is False
+    assert not any(item["enabled"] for item in context["draft"]["appliances"].values())
+    assert context["draft"]["appliances"]["washer"]["default_energy_kwh"] == 1.4
 
 
 def test_saving_needs_confirmation_then_writes_what_was_chosen(
@@ -74,6 +74,8 @@ def test_saving_needs_confirmation_then_writes_what_was_chosen(
     # The next load carries the new base, so a second save is not a conflict.
     _, context = call(app, "GET", "/api/context")
     assert context["base"] == saved["base"]
+    assert context["draft"]["appliances"]["washer"]["enabled"] is True
+    assert context["draft"]["appliances"]["dishwasher"]["enabled"] is False
 
 
 def test_a_stale_save_is_a_conflict_and_a_bad_draft_is_refused(
