@@ -200,17 +200,26 @@ def appliance_advice(
         _cheapest(slots, WASHER, washer_earliest, finish)
     )
     later = None
+    any_later = None
     if tomorrow_status == "published":
-        start = datetime.combine(
-            local.date() + timedelta(days=1), washer_from, timezone
-        )
-        tomorrow_finish = datetime.combine(
-            local.date() + timedelta(days=1), WASHER.finish_by, timezone
-        )
+        tomorrow = local.date() + timedelta(days=1)
+        start = datetime.combine(tomorrow, washer_from, timezone)
+        tomorrow_finish = datetime.combine(tomorrow, WASHER.finish_by, timezone)
         later = _cheapest(slots, WASHER, start, tomorrow_finish)
+        any_later = _cheapest(slots, WASHER, midnight, tomorrow_finish)
     if today is None and later is None:
         return advice
     params: Record = {"tomorrowStatus": tomorrow_status}
+    # Quiet hours keep the wash out of the night. Say so when the night was cheaper, so
+    # that the card never calls the chosen start "the cheapest" when it is not.
+    any_today = _cheapest(slots, WASHER, earliest, finish, avoid=dish_window) or (
+        _cheapest(slots, WASHER, earliest, finish)
+    )
+    if washer_from == QUIET_START and any(
+        run is not None and free is not None and free.cost < run.cost - 0.005
+        for run, free in ((today, any_today), (later, any_later))
+    ):
+        params["daytimeOnly"] = True
     if today is not None:
         params |= {
             "startAt": _instant(today.start, timezone),

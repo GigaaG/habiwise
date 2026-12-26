@@ -467,3 +467,40 @@ def test_a_household_that_chose_the_night_for_the_washer_gets_it() -> None:
     ]
     start, _ = window(washer)
     assert start >= local(TODAY + timedelta(days=1), 0)
+
+
+def _flag(block: Record, appliance: str) -> object:
+    params = advice(block)[appliance]["params"]
+    assert isinstance(params, dict)
+    return params.get("daytimeOnly")
+
+
+def test_a_wash_kept_out_of_a_cheaper_night_does_not_claim_the_cheapest_power() -> None:
+    # Tomorrow's night is cheaper, but the wash starts at 07:00: the card must say
+    # "cheapest by day", not "cheapest".
+    block = _quiet_block(None, local(TODAY, 21, 20))
+    assert advice(block)["washer"]["kind"] == "washer-postpone"
+    assert _flag(block, "washer") is True
+
+
+def test_with_flat_prices_there_is_nothing_to_qualify() -> None:
+    cache = market_known(
+        state(*quarters(TODAY, flat()), *quarters(TODAY + timedelta(days=1), flat()))
+    )
+    block = household_block(cache, local(TODAY, 21, 20), AMS)
+    assert _flag(block, "washer") is None
+
+
+def test_a_start_the_household_named_is_not_qualified() -> None:
+    chosen = parse_settings({"appliances": {"washer": {"start_after": "17:00"}}})
+    assert _flag(_quiet_block(chosen, local(TODAY, 21, 20)), "washer") is None
+
+
+def test_a_planned_run_kept_out_of_a_cheaper_night_is_qualified_too() -> None:
+    # 04:50: the cheap quarters before 06:00 are still ahead but off limits.
+    block = _quiet_block(
+        dryer_and_robot(), local(TODAY, 4, 50), production(sun(11, 15))
+    )
+    items = advice(block)
+    assert datetime.fromisoformat(items["dryer"]["params"]["startAt"]).hour >= 7  # type: ignore[index]
+    assert _flag(block, "dryer") is True

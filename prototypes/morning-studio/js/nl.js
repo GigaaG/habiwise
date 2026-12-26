@@ -135,9 +135,11 @@
     if ((day || p.startDay) !== "tomorrow") return "om " + clock;
     return (Number(clock.slice(0, 2)) < 6 ? "vannacht om " : "morgen om ") + clock;
   }
+  // "Goedkoopste stroom" only when nothing cheaper was left out (quiet hours exclude the night).
+  function cheapest(p) { return p.daytimeOnly ? "Goedkoopst overdag" : "Goedkoopste stroom"; }
   function planned(a) {
     var p = a.params;
-    var reason = p.solar && p.solar.covers ? "Vooral eigen zon" : "Goedkoopste stroom";
+    var reason = p.solar && p.solar.covers ? "Vooral eigen zon" : cheapest(p);
     return {
       title: machine(a.kind) + " " + at(p, p.startAt),
       detail: reason + ", klaar om " + String(p.finishAt).replace(" (morgen)", "") + (p.finishDay === "tomorrow" && p.startDay !== "tomorrow" ? " (morgen)" : "") + ".",
@@ -259,7 +261,7 @@
         if (a.certainty === "known") {
           return {
             title: "Wasmachine " + at(p, p.tomorrowStartAt, "tomorrow"),
-            detail: "Goedkoopste stroom" + (!brief && p.benefitEur ? ", scheelt ongeveer " + money(p.benefitEur) : "") + ".",
+            detail: cheapest(p) + (!brief && p.benefitEur ? ", scheelt ongeveer " + money(p.benefitEur) : "") + ".",
             why: "De tarieven van morgen zijn al gepubliceerd en duidelijk lager. Dit is geen verwachting maar een vaststaand tarief.",
           };
         }
@@ -276,7 +278,7 @@
         }[p.tomorrowStatus];
         return {
           title: "Wasmachine " + at(p, p.startAt),
-          detail: "Goedkoopste stroom, klaar om " + p.finishAt + ".",
+          detail: cheapest(p) + ", klaar om " + p.finishAt + ".",
           why: (whyTomorrow || "Uitstellen tot morgen levert naar verwachting hooguit " + money(p.benefitEur || 0) + " op. Dat is te weinig om de was te laten liggen. De tarieven van morgen zijn nog niet gepubliceerd."),
         };
       }

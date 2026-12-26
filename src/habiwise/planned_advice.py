@@ -46,6 +46,7 @@ def apply_plan(
         local.date() + timedelta(days=1), datetime.min.time(), timezone
     )
     jobs: list[Job] = []
+    open_windows: dict[str, tuple[datetime, datetime]] = {}
     awaiting: list[str] = []
     specs: dict[str, ApplianceSpec] = {}
     for spec in settings.enabled():
@@ -79,6 +80,8 @@ def apply_plan(
             awaiting.append(spec.id)
             continue
         specs[spec.id] = spec
+        if spec.start_after is None and spec.id in NOISY_APPLIANCES:
+            open_windows[spec.id] = (earliest, finish)
         jobs.append(Job(spec.id, spec.profile_w, finish, start))
 
     feed_in = (
@@ -120,6 +123,17 @@ def apply_plan(
                 buy,
                 local.date(),
             )
+    for job_id, (begin, end) in open_windows.items():
+        quiet_run = result.placements.get(job_id)
+        if quiet_run is None:
+            continue
+        # Quiet hours kept this run out of the night: say so when the night was cheaper.
+        chosen = _grid_cost(specs[job_id], buy, quiet_run.start)
+        free = _cheapest_grid_cost(specs[job_id], buy, begin, end)
+        if chosen is not None and free is not None and free < chosen - 0.005:
+            params = records[job_id]["params"]
+            assert isinstance(params, dict)
+            params["daytimeOnly"] = True
     order = [*(str(item["id"]) for item in base)]
     order += [job for job in specs if job not in order and job in records]
     summary: Record = {
@@ -255,6 +269,20 @@ def _grid_cost(
             return None
         total += watts * price * STEP.total_seconds() / 3600 / 1000
     return total
+
+
+def _cheapest_grid_cost(
+    spec: ApplianceSpec, buy: Mapping[datetime, float], begin: datetime, end: datetime
+) -> float | None:
+    """The lowest purchase-price cost of a run that starts at or after `begin` and ends by `end`."""
+    best: float | None = None
+    start = begin.astimezone(UTC)
+    while start + len(spec.profile_w) * STEP <= end.astimezone(UTC):
+        cost = _grid_cost(spec, buy, start)
+        if cost is not None and (best is None or cost < best):
+            best = cost
+        start += STEP
+    return best
 
 
 def _day(value: datetime, timezone: tzinfo, today: date) -> str:

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Appliance advice marks a washer, dryer or robot run that quiet hours (before 07:00) kept
+  out of a cheaper night with `daytimeOnly`; the studio then says "Goedkoopst overdag"
+  instead of "Goedkoopste stroom". The map attribution no longer overlaps the scale bar.
 - Morning Studio follows the day (Task 032, #85). A new `context` block in the snapshot
   lists the local date, the day type, the parts of the day (night, morning, midday,
   dinner, evening) with their start and end, tomorrow's day type and the window in which

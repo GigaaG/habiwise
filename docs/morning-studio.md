@@ -577,6 +577,9 @@ snapshot's `solarProduction` block and the optional `--planning planning.local.t
   clock changes.
 - **Postponing** the wash to tomorrow stays a price-only decision. A postponed wash is
   not planned today.
+- **Quiet hours.** Washer, dryer and robot vacuum never start before 07:00. When that kept
+  the run out of a cheaper night, the record carries `daytimeOnly` and the card says
+  "Goedkoopst overdag"; "Goedkoopste stroom" is only used when it is true.
 - **Settings and origin.** Base load, cooking (your times, assumed average), fuse,
   feed-in rules and appliance profiles come from the planning file; each carries
   `standard` (an assumption) or `filled`; `learned` is reserved for measured profiles
