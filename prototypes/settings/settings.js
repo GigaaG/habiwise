@@ -186,7 +186,7 @@
     }
     nodes.push(heading(T.devices));
     var rows = s.devices.length ? s.devices.map(function (d) {
-      var item = row(d.label || T.device, d.id === s.current ? T.thisPhone : "", "#/device/" + d.id, T.pairedOn + " " + new Date(d.pairedAt).toLocaleString(NL ? "nl-NL" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
+      var item = row(d.label || T.device, d.id === s.current ? T.thisPhone : "", "#/device/" + d.id, T.pairedOn + " " + new Date(d.pairedAt).toLocaleDateString(NL ? "nl-NL" : "en-GB", { day: "numeric", month: "short" }));
       return item;
     }) : [h("div", { class: "row", text: T.noDevices })];
     nodes.push(list.apply(null, rows.concat([row(T.pairAnother, "", "/pair")])));
