@@ -51,12 +51,11 @@
   commute tab is left out (`/studio/` also finds its files now). The service adds what it
   knows to the snapshot script, so the studio tells "still fetching", "not set up" ("Koppel
   Zonneplan voor stroomprijzen"), "not working now" and "off" apart, shows one calm empty
-  state per tab and drops the rain card when no radar is set up. `serve --import-from FOLDER` copies an existing checkout's settings
+  state per tab and drops the rain card when no radar is set up.
+  `serve --import-from FOLDER` copies an existing checkout's settings
   files (names only, nothing overwritten). No new dependency. See
   [Run it at home](docs/running-at-home.md).
 
-- Morning Studio: the bin card (first scene and *Thuis*) shows a pictogram and colour per kind (GFT leaf green,
-  paper document blue, PMD bottle orange, residual and other the grey bin); two kinds show both icons.
 - Morning Studio: the bin card (first scene and *Thuis*) shows a pictogram and colour per kind (GFT apple core green,
   paper box blue, PMD bottle and can orange, residual a knotted bag, other the grey bin); two kinds show both icons.
   "Ophaaldagen onbekend" is a pale-yellow triangle with a white title (calm, not PMD orange).
