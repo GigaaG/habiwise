@@ -22,24 +22,28 @@ class WasteSchedule:
     unknown, not empty."""
 
 
-KINDS = ("gft", "rest", "paper", "packaging", "other")
+KINDS = ("gft", "rest", "paper", "packaging", "textile", "other")
 _KIND_WORDS = (
     ("gft", ("gft", "groente", "organisch", "etensrest")),
-    ("rest", ("rest",)),
+    ("rest", ("restafval", "rest afval")),
     ("paper", ("papier", "karton")),
     ("packaging", ("plastic", "pmd", "verpakking", "drinkpak", "blik")),
+    ("textile", ("textiel",)),
 )
 _SHORT_NAMES = {
     "gft": "GFT",
     "rest": "restafval",
     "paper": "papier",
     "packaging": "plastic en blik",
+    "textile": "textiel",
 }
 
 
 def classify(title: str) -> str:
     """The kind of a provider's stream title, or `other` when it is not recognised."""
     lowered = title.casefold()
+    if lowered.strip() == "rest":
+        return "rest"
     for kind, words in _KIND_WORDS:
         if any(word in lowered for word in words):
             return kind

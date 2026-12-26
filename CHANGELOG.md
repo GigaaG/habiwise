@@ -10,6 +10,9 @@
 - Waste kinds are recognised for the names the HVC app is described to use ("gft & etensresten",
   "restafval", "plastic, blik & drinkpakken", "papier en karton"; unconfirmed against HVC's data) and
   PMD is titled "plastic en blik".
+- Waste kind "textiel" (T-shirt, violet) and honest handling of unknown streams: they keep HVC's name with the
+  plain bin, never read as restafval, and the card says only that the stream is in the calendar instead of
+  "Zet vanavond buiten". Evidence per kind in `docs/integrations/hvc.md`.
 - Fix: a dishwasher run moved to the household's own habit window (for example a night run
   ending 23:45) no longer carries the price-only baseline's "klaar vóór 18:00" and
   "before dinner" claim; the habit's own deadline replaces it (`readyBefore`,

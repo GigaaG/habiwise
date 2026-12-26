@@ -687,6 +687,7 @@ button:focus { outline: none; }
 .bin-paper { --bin: #6cb4ff; }
 .bin-packaging { --bin: #ffa733; }
 .bin-rest { --bin: #c7ccd6; }
+.bin-textile { --bin: #c9a2ff; }
 .bin-other { --bin: #c7ccd6; }
 .bin-badges { display: inline-flex; gap: 14px; flex: none; }
 .bin-badges .badge-icon { color: var(--bin, var(--tone-caution)); background: color-mix(in srgb, var(--bin, var(--tone-caution)) 22%, transparent); }

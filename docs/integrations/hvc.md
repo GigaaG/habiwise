@@ -119,3 +119,22 @@ responses have distinct messages. If either calendar year fails, the
 command reports an error without displaying a partial calendar. Ordinary
 output and diagnostics omit the household address, HVC address identifier,
 and raw provider errors.
+
+## Waste kinds
+
+`habiwise.waste.classify` maps a stream title to a kind. What each recognised kind rests on
+(none of this was confirmed against HVC's live data from the development environment):
+
+| Kind | Title words | Evidence |
+| --- | --- | --- |
+| GFT | gft, groente, organisch, etensrest | stream titles described for the HVC app ("gft & etensresten") |
+| Restafval | restafval, or exactly "rest" | the same description ("restafval") |
+| Papier | papier, karton | the same description ("papier en karton") |
+| Plastic en blik | plastic, pmd, verpakking, drinkpak, blik | the same description ("plastic, blik & drinkpakken"); a municipal variant such as "Plastic gemeente ..." is read as the same kind |
+| Textiel | textiel | a stream listing quoted in a community forum thread about an HVC address (second-hand, unverified) |
+
+Everything else (for example Kerstbomen, Glas, Grofvuil, Snoeiafval, Luiers, Klein chemisch afval) is
+`other`: shown under HVC's own name with the plain bin, and without a "put it out tonight" line,
+because no source here shows whether such a stream is collected at the door, dropped off or taken
+on appointment. HVC's own page lists bulky and pruning waste as collected on appointment. Add a kind
+only with a source, and keep the stream titles of a real address out of the repository.

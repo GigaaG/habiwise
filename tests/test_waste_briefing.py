@@ -61,6 +61,15 @@ def build(
         ("plastic, blik & drinkpakken", "packaging", "plastic en blik"),
         ("papier en karton", "paper", "papier"),
         ("Etensresten", "gft", "GFT"),
+        # Documented in community projects that read the HVC calendar (unconfirmed for this address).
+        ("textiel", "textile", "textiel"),
+        ("Plastic gemeente Zaanstad", "packaging", "plastic en blik"),
+        ("Rest", "rest", "restafval"),
+        # Never "restafval" by accident: unknown streams keep the provider's own name.
+        ("Forest clearing", "other", "forest clearing"),
+        ("Grofvuil op afspraak", "other", "grofvuil op afspraak"),
+        ("Glas", "other", "glas"),
+        ("Klein chemisch afval", "other", "klein chemisch afval"),
         ("Kerstbomen", "other", "kerstbomen"),
         ("Unknown waste stream (9)", "other", "unknown waste stream (9)"),
     ],
