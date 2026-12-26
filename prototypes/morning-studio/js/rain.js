@@ -125,11 +125,16 @@
       H.basemap.layers(radar.map, projector(radar), [0, 0, MAP_PX, MAP_PX]) + "</svg>";
   }
 
+  function km2px(radar) { return (radar.radiusKm >= 30 ? 10 : 5) * MAP_PX / (2 * (radar.radiusKm + 0.5)); }
+
   function overlaySvg(radar) {
     var r = radar.radiusKm + 0.5;
     var k = MAP_PX / (2 * r);
     var project = projector(radar);
-    var out = H.basemap.labels(radar.map, project);
+    var home0 = project(0, 0);
+    // Keep names off the home marker, the time badge (top left), the north arrow and the scale bar.
+    var out = H.basemap.labels(radar.map, project, { bounds: [MAP_PX, MAP_PX], avoid: [
+      [home0[0] - 24, home0[1] - 24, home0[0] + 24, home0[1] + 24], [8, 8, 290, 64], [MAP_PX - 60, 8, MAP_PX - 4, 72], [8, MAP_PX - 60, 8 + km2px(radar) + 70, MAP_PX - 4]] });
     var km = radar.radiusKm >= 30 ? 10 : 5;
     var bar = km * k, bx = 18, by = MAP_PX - 18;
     out += '<g class="scale"><polyline points="' + bx + "," + (by - 7) + " " + bx + "," + by + " " + (bx + bar).toFixed(1) + "," + by + " " + (bx + bar).toFixed(1) + "," + (by - 7) +

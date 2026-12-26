@@ -89,3 +89,9 @@ as the system does. Reduced motion removes the transitions.
 - Morning Studio map labels were raised for TV distance: places 22, water 20, road numbers 19, scale and north 21 (measured in a render with fictional radar data in a temporary copy; the scenario itself is unchanged).
 - Apple references: support.apple.com was allowed; its first request answered 429 (rate limit) and further requests were not made, so no side-by-side measurement exists. All sizes stay estimates, except system colours (HIG Color page) and the 44 pt touch target.
 - HIGAgentSkills (third-party summary of the HIG, MIT licence for its own material, Apple's text remains Apple's; read as reference only, nothing copied): it confirms the 44 pt minimum hit region and that grouped forms may use a mini switch, but gives no iPhone sizes for switches, rows or list corners. The only size table in it (28/32/44/52/64 pt buttons) is for visionOS, so it is not used here.
+
+## Round 4 notes
+
+- The appliance chart labels every sixth hour on every width (lines stay every three hours); no width-dependent dropping.
+- The icon-row separator inset follows `--row-x` (row padding plus icon and gap), so it also starts at the text on the smallest iPhone.
+- Map labels in Morning Studio avoid each other, the map edge, the home marker, the time badge, the north arrow and the scale bar: a place name tries above its dot, then below, then is left out. Checked with fictional radar data that put names on the home marker, near the corners and close together; the temporary test copy is not committed.

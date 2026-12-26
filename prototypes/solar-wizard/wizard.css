@@ -66,7 +66,7 @@ h2 { font-size: 1.176rem; margin: 20px 0 8px; }
 .row small { display: block; font-size: 0.7647rem; color: var(--orange); }
 .row small.hint { color: var(--label-2); }
 .roof + .roof { border-top: 1px solid var(--separator); }
-.roof .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roof .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-box: normal; padding-bottom: 2px; }
 .caption { margin-top: 0; margin-bottom: 6px; }
 .tick { width: 72px; height: 72px; margin: 18vh auto 20px; border-radius: 36px; background: var(--green); color: #fff; font-size: 2.353rem; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .compass:focus, .compass:focus-visible { outline: none; }

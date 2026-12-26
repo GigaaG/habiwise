@@ -217,8 +217,9 @@
     for (let hour = Math.ceil(preview.from_h / 3) * 3; hour <= preview.to_h; hour += 3) {
       el.append(svg("line", { x1: x(hour), y1: skyTop, x2: x(hour), y2: axisY - 6, class: "grid" }));
       const t = svg("text", { x: x(hour), y: axisY + 10, "text-anchor": x(hour) > W - 16 ? "end" : x(hour) < 16 ? "start" : "middle", class: "tick" }); t.textContent = pad(((hour % 24) + 24) % 24);
-      // An edge label is pulled inward; drop its neighbour if the two would touch.
-      if (!(x(hour) < 16 + 22 && x(hour) >= 16) && !(x(hour) > W - 16 - 22 && x(hour) <= W - 16)) el.append(t); else if (x(hour) < 16 || x(hour) > W - 16) el.append(t);
+      // Lines every three hours, labels every six: the same steps on every width.
+      if (((hour % 6) + 6) % 6 === 0) el.append(t);
+
     }
     if (preview.from_h < 24 && preview.to_h > 24) {
       el.append(svg("line", { x1: x(24), y1: skyTop, x2: x(24), y2: axisY - 6, class: "midnight", "stroke-dasharray": "3 3" }));
