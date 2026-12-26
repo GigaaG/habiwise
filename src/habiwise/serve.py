@@ -1,19 +1,21 @@
-"""Run Habiwise as a service: refresh every source and show Morning Studio.
+"""Run Habiwise as a service: refresh every source, show Morning Studio, set up.
 
 One process keeps the household's sources fresh on their own rhythms (see
-`home_jobs`) and serves the studio on the home network. The studio and its data
-open only on the host's own screen or on a phone paired with a code from that
-screen (see `pairing`). Devices outside the private network are refused.
+`home_jobs`) and serves, on the home network, Morning Studio, a settings page and
+the setup wizards. Everything opens only on the host's own screen or on a device
+paired with a code (see `pairing`). Devices outside the private network are
+refused.
 
-The connection is plain HTTP. That is acceptable for a snapshot on a network
-you trust, but keys must never cross it: this service has no place to type one
-from a phone. Keys are entered on the host (see `docs/running-at-home.md`).
+The connection is plain HTTP. That is acceptable for a snapshot on a network you
+trust, but keys must never cross it: this service has no place to type one from a
+phone. Keys are entered on the host (see `docs/running-at-home.md`).
 """
 
 import http.cookies
 import ipaddress
 import json
 import os
+import secrets
 import signal
 import sys
 import threading
@@ -22,23 +24,32 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
-from habiwise import home_jobs, morning_studio, pairing
+from habiwise import (
+    appliance_wizard,
+    home_jobs,
+    morning_studio,
+    pairing,
+    qr,
+    solar_wizard,
+)
 from habiwise._cli import SafeArgumentParser, bounded_whole_number
 from habiwise.runtime import Scheduler
 from habiwise.solar_wizard import _lan_address
+from habiwise.startup import ConfigurationError, load_home_profile
 
 DEFAULT_PORT = 8780
 DEFAULT_HOME = Path.home() / ".habiwise"
 COOKIE = "hw_device"
-MAX_BODY = 4 * 1024
+MAX_BODY = 64 * 1024
 TICK_SECONDS = 10
 _PROTOTYPES = Path(__file__).resolve().parents[2] / "prototypes"
 _STUDIO = _PROTOTYPES / "morning-studio"
 _CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
+    "img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; "
     "form-action 'none'; frame-ancestors 'none'"
 )
 _TYPES = {
@@ -54,13 +65,22 @@ _TYPES = {
 }
 _DATA_FILES = (morning_studio.SCRIPT_NAME, morning_studio.SNAPSHOT_NAME)
 _DATA_FOLDERS = (morning_studio.BASEMAP_DIR, "news")
+# Pages and styles that carry no household data. The pairing page must open for
+# a device that is not paired yet.
 _PUBLIC = {
-    "/pair.css": ("pair/pair.css", None),
-    "/pair.js": ("pair/pair.js", None),
-    "/tokens.css": ("morning-studio/styles/tokens.css", None),
-    "/controls.css": ("shared/controls.css", None),
+    "/pair.css": "pair/pair.css",
+    "/pair.js": "pair/pair.js",
+    "/controls.css": "shared/controls.css",
+}
+_SETTINGS = {
+    "/settings.css": "settings/settings.css",
+    "/settings.js": "settings/settings.js",
+    "/pair-screen.css": "pair/screen.css",
+    "/tokens.css": "morning-studio/styles/tokens.css",
+    "/controls.js": "shared/controls.js",
 }
 _LOCAL_NAMES = ("localhost", "127.0.0.1", "[::1]")
+_WIZARDS = ("solar", "appliances")
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +101,31 @@ def _error(status: int, code: str, message: str) -> Reply:
     return _json({"error": code, "message": message}, status)
 
 
+def _label(agent: str) -> str:
+    for needle, name in (
+        ("iPhone", "iPhone"),
+        ("iPad", "iPad"),
+        ("Android", "Android"),
+        ("Windows", "Windows"),
+        ("Macintosh", "Mac"),
+        ("Linux", "Linux"),
+    ):
+        if needle in agent:
+            return name
+    return ""
+
+
+@dataclass(frozen=True, slots=True)
+class _Who:
+    screen: bool
+    device: str | None
+    agent: str = ""
+
+    @property
+    def allowed(self) -> bool:
+        return self.screen or self.device is not None
+
+
 class ServiceApp:
     """Request handling without sockets, so it can be tested offline."""
 
@@ -90,11 +135,17 @@ class ServiceApp:
         book: pairing.Pairing,
         report: Callable[[], list[dict[str, object]]],
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        addresses: Callable[[], list[str]] = lambda: [],
     ) -> None:
         self.home = home
         self.book = book
         self.report = report
         self.clock = clock
+        self.addresses = addresses
+        self._inner = secrets.token_urlsafe(24)  # between this service and a wizard
+        self._wizards: dict[str, tuple[float, Any]] = {}
+
+    # -- entry ----------------------------------------------------------------
 
     def handle(
         self,
@@ -104,22 +155,30 @@ class ServiceApp:
         body: bytes,
         client: str,
     ) -> Reply:
+        given = {key.lower(): value for key, value in headers.items()}
         if not _private(client):
             return _error(403, "network", "Only the home network can use Habiwise.")
-        host = headers.get("Host", "")
+        host = given.get("host", "")
         if not _host_ok(host):
             return _error(421, "host", "Use the address printed by Habiwise.")
-        origin = headers.get("Origin")
-        if method == "POST" and origin and urlsplit(origin).netloc != host:
-            return _error(403, "origin", "Cross-site requests are refused.")
-        screen = _is_screen(client, host)
-        allowed = screen or self.book.is_paired(_device(headers.get("Cookie", "")))
-        path = urlsplit(target).path
+        if method == "POST":
+            origin = given.get("origin")
+            if origin and urlsplit(origin).netloc != host:
+                return _error(403, "origin", "Cross-site requests are refused.")
+            kind = given.get("content-type", "").split(";")[0].strip().lower()
+            if kind != "application/json":
+                return _error(415, "type", "Send JSON.")
+        who = _Who(
+            screen=_is_screen(client, host),
+            device=self.book.device_of(_device(given.get("cookie", ""))),
+            agent=given.get("user-agent", ""),
+        )
+        url = urlsplit(target)
         try:
             if method == "GET":
-                return self._get(path, allowed, screen)
+                return self._get(url.path, url.query, who)
             if method == "POST":
-                return self._post(path, body, allowed, screen)
+                return self._post(url.path, url.query, body, who)
         except pairing.Locked as locked:
             wait = max(0, int((locked.until - self.clock()).total_seconds()))
             return _error(429, "locked", f"Pairing is locked for {wait} seconds.")
@@ -127,36 +186,46 @@ class ServiceApp:
             return _error(400, "invalid", "Invalid request.")
         return _error(405, "method", "Not allowed.")
 
-    def _get(self, path: str, allowed: bool, screen: bool) -> Reply:
+    # -- GET ------------------------------------------------------------------
+
+    def _get(self, path: str, query: str, who: _Who) -> Reply:
         if path in _PUBLIC:
-            return _file(_PROTOTYPES, _PUBLIC[path][0])
-        if path == "/pair" and screen:
-            return _file(_PROTOTYPES, "pair/screen.html")
+            return _file(_PROTOTYPES, _PUBLIC[path])
         if path == "/":
-            name = "morning-studio/index.html" if allowed else "pair/index.html"
+            if not who.allowed:
+                return _file(_PROTOTYPES, "pair/index.html")
+            name = "morning-studio/index.html" if who.screen else "settings/index.html"
             return _file(_PROTOTYPES, name)
-        if not allowed:
+        if not who.allowed:
             return _error(403, "pairing", "Pair this device first.")
-        if path == "/api/status":
-            return self._status()
+        if path in ("/settings", "/settings/"):
+            return _file(_PROTOTYPES, "settings/index.html")
+        if path in ("/studio", "/studio/"):
+            return _file(_PROTOTYPES, "morning-studio/index.html")
+        if path == "/pair":
+            return _file(_PROTOTYPES, "pair/screen.html")
+        if path in _SETTINGS:
+            return _file(_PROTOTYPES, _SETTINGS[path])
+        if path == "/api/settings":
+            return self._settings(who)
         if path.startswith("/data/"):
             return self._data(path.removeprefix("/data/"))
         if path.startswith(("/js/", "/styles/")):
             return _file(_STUDIO, path.removeprefix("/"))
+        if path.startswith("/setup/"):
+            return self._wizard("GET", path, query, b"")
         return _error(404, "not-found", "Not found.")
 
-    def _post(self, path: str, body: bytes, allowed: bool, screen: bool) -> Reply:
+    # -- POST -----------------------------------------------------------------
+
+    def _post(self, path: str, query: str, body: bytes, who: _Who) -> Reply:
         if len(body) > MAX_BODY:
             return _error(413, "too-large", "Request too large.")
-        if path == "/api/pair/code" and screen:
-            code, lifetime = self.book.new_code()
-            return _json({"code": code, "expiresIn": int(lifetime.total_seconds())})
         if path == "/api/pair":
-            document = json.loads(body)
-            code = document["code"]
+            code = json.loads(body)["code"]
             if not isinstance(code, str) or not code.isdigit() or len(code) > 12:
                 raise ValueError
-            token = self.book.redeem(code)
+            token = self.book.redeem(code, _label(who.agent))
             if token is None:
                 return _json(
                     {"error": "code", "remaining": self.book.attempts_left()}, 403
@@ -165,21 +234,49 @@ class ServiceApp:
                 f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"
             )
             return _json({"ok": True}, headers=(("Set-Cookie", cookie),))
-        if path == "/api/unpair":
-            if not screen:
-                return _error(403, "screen", "Only the host's own screen can do this.")
-            self.book.forget_all()
-            return _json({"ok": True})
-        if not allowed:
+        if not who.allowed:
             return _error(403, "pairing", "Pair this device first.")
+        if path == "/api/pair/code":
+            code, lifetime = self.book.new_code()
+            addresses = self.addresses()
+            return _json(
+                {
+                    "code": code,
+                    "expiresIn": int(lifetime.total_seconds()),
+                    "addresses": addresses,
+                    # The address only: a code in it would stay in the phone's history.
+                    "qr": qr.svg(qr.encode(addresses[0])) if addresses else None,
+                }
+            )
+        if path == "/api/devices/remove":
+            return _json({"removed": self.book.forget(str(json.loads(body)["id"]))})
+        if path == "/api/sources":
+            document = json.loads(body)
+            name, enabled = document["name"], document["enabled"]
+            if not isinstance(enabled, bool) or name not in home_jobs.SOURCES:
+                raise ValueError
+            home_jobs.write_enabled(self.home, name, enabled)
+            return _json({"ok": True})
+        if path.startswith("/setup/"):
+            return self._wizard("POST", path, query, body)
         return _error(404, "not-found", "Not found.")
 
-    def _status(self) -> Reply:
+    # -- parts ----------------------------------------------------------------
+
+    def _settings(self, who: _Who) -> Reply:
+        now = self.clock()
         return _json(
             {
-                "now": self.clock().isoformat(),
-                "devices": self.book.device_count(),
-                "sources": self.report(),
+                "now": now.isoformat(),
+                "screen": who.screen,
+                "current": who.device,
+                "home": str(self.home),
+                "hasHome": (self.home / home_jobs.HOUSEHOLD).is_file(),
+                "sources": home_jobs.describe(self.home, self.report(), now),
+                "devices": self.book.devices(),
+                "wizards": {
+                    name: self._wizard_app(name) is not None for name in _WIZARDS
+                },
             }
         )
 
@@ -188,6 +285,51 @@ class ServiceApp:
         if relative in _DATA_FILES or ("/" in relative and top in _DATA_FOLDERS):
             return _file(self.home / home_jobs.DATA, relative)
         return _error(404, "not-found", "Not found.")
+
+    def _wizard_app(self, name: str) -> Any:
+        """The wizard for this household, rebuilt when the household file changes."""
+        household = self.home / home_jobs.HOUSEHOLD
+        try:
+            stamp = household.stat().st_mtime
+            profile = load_home_profile(household)
+        except (OSError, ConfigurationError):
+            return None
+        if profile is None:
+            return None
+        kept = self._wizards.get(name)
+        if kept is not None and kept[0] == stamp:
+            return kept[1]
+        app: Any
+        if name == "solar":
+            app = solar_wizard.WizardApp(
+                profile, self.home / home_jobs.SOLAR, self._inner
+            )
+        else:
+            app = appliance_wizard.WizardApp(
+                profile,
+                self.home / home_jobs.PLANNING,
+                self._inner,
+                self.home / home_jobs.DATA / morning_studio.SNAPSHOT_NAME,
+            )
+        self._wizards[name] = (stamp, app)
+        return app
+
+    def _wizard(self, method: str, path: str, query: str, body: bytes) -> Reply:
+        """Hand a request to a setup wizard under /setup/<name>/."""
+        parts = path.split("/", 3)  # "", "setup", name, rest
+        name = parts[2] if len(parts) > 2 else ""
+        if name not in _WIZARDS:
+            return _error(404, "not-found", "Not found.")
+        if len(parts) == 3:
+            return Reply(301, "text/plain", b"", (("Location", f"/setup/{name}/"),))
+        app = self._wizard_app(name)
+        if app is None:
+            return _error(409, "home", "Set up the household file first.")
+        inner = "/" + parts[3] + (f"?{query}" if query else "")
+        status, kind, data = app.handle(
+            method, inner, {solar_wizard.TOKEN_HEADER: self._inner}, body
+        )
+        return Reply(status, kind, data)
 
 
 def _file(root: Path, relative: str) -> Reply:
@@ -212,9 +354,13 @@ def _private(client: str) -> bool:
     return address.is_loopback or address.is_private or address.is_link_local
 
 
+def _host_name(host: str) -> str:
+    return host if host.endswith("]") else host.rsplit(":", 1)[0]
+
+
 def _host_ok(host: str) -> bool:
     """Refuse names that could belong to a web page trying to reach this service."""
-    name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+    name = _host_name(host)
     if name in _LOCAL_NAMES:
         return True
     try:
@@ -231,8 +377,7 @@ def _is_screen(client: str, host: str) -> bool:
         loopback = ipaddress.ip_address(client.split("%", 1)[0]).is_loopback
     except ValueError:
         return False
-    name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
-    return loopback and name in _LOCAL_NAMES
+    return loopback and _host_name(host) in _LOCAL_NAMES
 
 
 def _device(cookie_header: str) -> str:
@@ -317,7 +462,10 @@ def request_code(port: int) -> int:
     import urllib.request
 
     request = urllib.request.Request(
-        f"http://127.0.0.1:{port}/api/pair/code", data=b"{}", method="POST"
+        f"http://127.0.0.1:{port}/api/pair/code",
+        data=b"{}",
+        method="POST",
+        headers={"Content-Type": "application/json"},
     )
     try:
         with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310
@@ -325,10 +473,22 @@ def request_code(port: int) -> int:
     except OSError:
         print("Habiwise is not running here, or pairing is locked.", file=sys.stderr)
         return 1
-    print(
-        f"Pairing code: {data['code']}  (valid for {data['expiresIn'] // 60} minutes)"
-    )
+    minutes = data["expiresIn"] // 60
+    print(f"Pairing code: {data['code']}  (valid for {minutes} minutes)")
+    for address in data.get("addresses", []):
+        print(f"Open on the phone: {address}")
     return 0
+
+
+def lan_addresses(port: int) -> list[str]:
+    """Where a phone on the same network can reach this computer, best first."""
+    import socket
+
+    found = [f"http://{_lan_address()}:{port}/"]
+    name = socket.gethostname().split(".")[0]
+    if name:
+        found.append(f"http://{name}.local:{port}/")
+    return found
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -362,8 +522,14 @@ def main(argv: list[str] | None = None) -> int:
     )  # relative defaults (.local.env, caches) then live in the home folder
     service = Service(home)
     book = pairing.Pairing(home / pairing.FILE_NAME)
-    app = ServiceApp(home, book, service.report)
     host = "127.0.0.1" if args.local_only else "0.0.0.0"
+    holder: list[ThreadingHTTPServer] = []
+    app = ServiceApp(
+        home,
+        book,
+        service.report,
+        addresses=lambda: lan_addresses(holder[0].server_port) if holder else [],
+    )
     try:
         server = ThreadingHTTPServer((host, args.port), _handler(app))
     except (OSError, OverflowError):
@@ -373,9 +539,8 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+    holder.append(server)
     stop = threading.Event()
-    worker = threading.Thread(target=_loop, args=(service, stop), name="refresh")
-    worker.start()
 
     def shut_down(*_: object) -> None:
         stop.set()
@@ -387,8 +552,12 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Habiwise serves {home} on port {server.server_port}.")
     print(f"On this computer's screen: http://127.0.0.1:{server.server_port}/")
     if not args.local_only:
-        print(f"Other devices (pair once): {_lan_names(server.server_port)}")
+        for address in lan_addresses(server.server_port):
+            print(f"Other devices (pair once): {address}")
     print("Press Ctrl+C to stop.", flush=True)
+    # Start refreshing only after the last print: a job captures standard output.
+    worker = threading.Thread(target=_loop, args=(service, stop), name="refresh")
+    worker.start()
     try:
         server.serve_forever()
     finally:
@@ -396,12 +565,6 @@ def main(argv: list[str] | None = None) -> int:
         worker.join(timeout=60)
         server.server_close()
     return 0
-
-
-def _lan_names(port: int) -> str:
-    import socket
-
-    return f"http://{_lan_address()}:{port}/ or http://{socket.gethostname()}.local:{port}/"
 
 
 if __name__ == "__main__":

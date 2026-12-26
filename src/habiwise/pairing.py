@@ -43,7 +43,7 @@ class Pairing:
         self._expires = datetime.min.replace(tzinfo=UTC)
         self._wrong = 0
         self._locked_until: datetime | None = None
-        self._hashes = self._load()
+        self._devices = self._load()
 
     def new_code(self) -> tuple[str, timedelta]:
         """Create a code, replacing any earlier one. Call it only for the host's screen."""
@@ -57,7 +57,7 @@ class Pairing:
             self._wrong = 0
             return self._code, CODE_LIFETIME
 
-    def redeem(self, code: str) -> str | None:
+    def redeem(self, code: str, label: str = "") -> str | None:
         """Return a new device token for the right code, else None."""
         with self._lock:
             now = self._clock()
@@ -71,9 +71,15 @@ class Pairing:
             ):
                 self._code = None
                 token = secrets.token_urlsafe(32)
-                if len(self._hashes) >= MAX_DEVICES:
-                    self._hashes = self._hashes[1:]
-                self._hashes = [*self._hashes, _hash(token)]
+                if len(self._devices) >= MAX_DEVICES:
+                    self._devices = self._devices[1:]
+                device = {
+                    "id": secrets.token_hex(4),
+                    "hash": _hash(token),
+                    "label": _clean(label),
+                    "pairedAt": now.isoformat(),
+                }
+                self._devices = [*self._devices, device]
                 self._save()
                 return token
             if live:
@@ -90,35 +96,73 @@ class Pairing:
     def is_paired(self, token: str) -> bool:
         if not token:
             return False
+        return self.device_of(token) is not None
+
+    def device_of(self, token: str) -> str | None:
+        """The id of the device that holds this token, if it is paired."""
+        if not token:
+            return None
         candidate = _hash(token)
         with self._lock:
-            return any(hmac.compare_digest(candidate, known) for known in self._hashes)
+            for device in self._devices:
+                if hmac.compare_digest(candidate, device["hash"]):
+                    return device["id"]
+        return None
+
+    def devices(self) -> list[dict[str, str]]:
+        """Id, label and pairing time of each paired device; never a token or hash."""
+        with self._lock:
+            return [
+                {key: device[key] for key in ("id", "label", "pairedAt")}
+                for device in self._devices
+            ]
 
     def device_count(self) -> int:
         with self._lock:
-            return len(self._hashes)
+            return len(self._devices)
+
+    def forget(self, device_id: str) -> bool:
+        with self._lock:
+            kept = [d for d in self._devices if d["id"] != device_id]
+            changed = len(kept) != len(self._devices)
+            self._devices = kept
+            if changed:
+                self._save()
+            return changed
 
     def forget_all(self) -> None:
         with self._lock:
-            self._hashes = []
+            self._devices = []
             self._save()
 
-    def _load(self) -> list[str]:
+    def _load(self) -> list[dict[str, str]]:
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
-            hashes = data["devices"]
-            if isinstance(hashes, list) and all(
-                isinstance(item, str) and len(item) == 64 for item in hashes
-            ):
-                return hashes[-MAX_DEVICES:]
+            found = data["devices"]
+            if isinstance(found, list) and all(_valid(item) for item in found):
+                return [dict(item) for item in found][-MAX_DEVICES:]
         except (OSError, ValueError, KeyError, TypeError):
             pass
         return []
 
     def _save(self) -> None:
         local_credentials.write_private_text(
-            self._path, json.dumps({"devices": self._hashes}) + "\n"
+            self._path, json.dumps({"devices": self._devices}) + "\n"
         )
+
+
+def _valid(item: object) -> bool:
+    return (
+        isinstance(item, dict)
+        and all(
+            isinstance(item.get(k), str) for k in ("id", "hash", "label", "pairedAt")
+        )
+        and len(item["hash"]) == 64
+    )
+
+
+def _clean(label: str) -> str:
+    return "".join(c for c in label if c.isprintable())[:40].strip()
 
 
 def _hash(token: str) -> str:

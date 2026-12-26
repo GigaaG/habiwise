@@ -1010,6 +1010,7 @@
       case "radar": H.rain.activate(); break;
       case "link": el.click(); break;
       case "close": closeSheet(); break;
+      case "pair": window.location.href = "/pair"; break;
       case "scenario": closeSheet(); switchScenario(arg); break;
       case "audio-play": state.audio.playing = !state.audio.playing; refreshAudio(); break;
       case "audio-vol": state.audio.volume = Math.max(0, Math.min(100, state.audio.volume + Number(arg))); refreshAudio(); break;
@@ -1175,6 +1176,8 @@
           return '<button type="button" tabindex="-1" class="option' + (selected ? " is-selected" : "") + '" data-focus data-focus-id="sc-' + o.id + '" data-action="scenario:' + o.id + '"' + (selected ? " data-autofocus" : "") + ">" +
             "<span><b>" + esc(o.label) + "</b><span>" + esc(o.description) + "</span></span>" + icon("check") + "</button>";
         }).join("") + '</div><div class="actions">' +
+        (/^https?:$/.test(window.location.protocol)
+          ? '<button type="button" tabindex="-1" class="pill" data-focus data-focus-id="sc-pair" data-action="pair">' + icon("info") + "Telefoon koppelen</button>" : "") +
         '<button type="button" tabindex="-1" class="pill" data-focus data-focus-id="sc-sources" data-action="sheet:sources">' + icon("info") + "Bronnen &amp; licenties</button>" +
         closeButton() + "</div></div>";
     }

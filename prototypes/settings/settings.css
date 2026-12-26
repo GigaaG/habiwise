@@ -1,0 +1,35 @@
+/* Settings: iOS inset grouped lists on the shared controls (controls.css). */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; background: var(--bg); color: var(--label); font: 17px/1.3 -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+.page { max-width: 560px; margin: 0 auto; padding: max(28px, env(safe-area-inset-top)) 16px max(40px, env(safe-area-inset-bottom)); }
+h1 { margin: 12px 20px 20px; font-size: 2.1176rem; line-height: 1.15; font-weight: 700; }
+h2 { margin: 28px 20px 8px; font-size: 0.8824rem; line-height: 1.3; font-weight: 400; text-transform: uppercase; letter-spacing: 0.02em; color: var(--label-2); }
+.page .list { margin-bottom: 8px; }
+.footnote { margin: 0 20px 8px; }
+a.row { color: inherit; text-decoration: none; }
+a.row:active { background: var(--pressed); }
+a.row.disclose::after { content: ""; flex: none; width: 8px; height: 8px; margin: 0 3px 0 -4px; border: solid var(--label-3); border-width: 2.4px 2.4px 0 0; border-radius: 1.5px; transform: rotate(45deg); }
+.row.off { opacity: .45; pointer-events: none; }
+.row .title { display: block; font-weight: 400; }
+.row small.problem { color: var(--warn-text); }
+.row small code { font: 0.8235rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; color: var(--label); }
+.dot { flex: none; width: 10px; height: 10px; border-radius: 5px; background: var(--label-3); }
+.dot.ok { background: var(--green); }
+.dot.problem { background: var(--orange); }
+.dot.setup { background: var(--label-3); }
+.row .tag { flex: none; padding: 2px 8px; border-radius: 10px; background: var(--fill-2); font-size: 0.7647rem; color: var(--label-2); }
+.row .remove { flex: none; min-height: 44px; padding: 0 4px; color: var(--red-text); font: inherit; }
+.row .remove.sure { font-weight: 600; }
+.banner { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; padding: 14px 20px; border-radius: var(--list-radius); background: var(--surface); animation: arrive .4s ease-out; }
+.banner .check { flex: none; width: 28px; height: 28px; border-radius: 14px; background: var(--green); position: relative; }
+.banner .check::after { content: ""; position: absolute; left: 10px; top: 6px; width: 7px; height: 13px; border: solid #fff; border-width: 0 3px 3px 0; transform: rotate(45deg); }
+.banner b { display: block; font-weight: 600; }
+.banner span { color: var(--label-2); font-size: 0.8824rem; }
+@keyframes arrive { from { opacity: 0; transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .banner { animation: none; } }
+.row.with-icon { --inset: 42px; }
+.row .dot { margin-right: 2px; }
+.row small { white-space: normal; } .row .grow small:only-of-type { }
+.row > .grow > small:last-child { overflow-wrap: anywhere; }
+.page .row .grow { min-width: 0; }
+.row .tag, .row .remove { white-space: nowrap; }

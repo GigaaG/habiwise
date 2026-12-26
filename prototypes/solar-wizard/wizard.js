@@ -9,6 +9,8 @@
   const lang = (navigator.language || "nl").startsWith("nl") ? "nl" : "en";
   const T = window.STRINGS[lang];
   const token = location.hash.slice(1);
+  // Opened from the settings page of `habiwise.serve`: leaving returns there.
+  const MOUNTED = location.pathname.startsWith("/setup/");
   const ROOF = "3DBAG roof surface";
   const PANEL_WP = 400;
   const UNKNOWN_RATING = "unknown; set to total panel capacity";
@@ -253,7 +255,7 @@
     state.photoFailed = false;
     mapState();
     try {
-      const blob = await api(`/api/imagery?lat=${lat}&lon=${lon}&span=${span}`);
+      const blob = await api(`api/imagery?lat=${lat}&lon=${lon}&span=${span}`);
       if (key !== photoKey) return;
       const url = URL.createObjectURL(blob);
       const probe = new Image();
@@ -356,7 +358,7 @@
     const { lat, lon } = state.view;
     state.anchor = { lat, lon };
     // The outline only helps to recognise the home; the flow works without it.
-    api(`/api/parcel?lat=${lat.toFixed(7)}&lon=${lon.toFixed(7)}`)
+    api(`api/parcel?lat=${lat.toFixed(7)}&lon=${lon.toFixed(7)}`)
       .then((result) => {
         if (run !== parcelRun) return;
         state.parcel = result.outline;
@@ -373,7 +375,7 @@
     state.faces = null;
     state.roofsFailed = false;
     // An enrichment: the roof can also be added by hand when this is unavailable.
-    const result = await api(`/api/roofs?lat=${lat.toFixed(7)}&lon=${lon.toFixed(7)}`)
+    const result = await api(`api/roofs?lat=${lat.toFixed(7)}&lon=${lon.toFixed(7)}`)
       .catch(() => null);
     if (run !== areaRun) return;
     areaPending = false;
@@ -691,7 +693,7 @@
   }
   function back() {
     const previous = state.trail.pop();
-    if (!previous) return;
+    if (!previous) { if (MOUNTED) location.assign("/"); return; }
     // A roof abandoned before its direction is known is dropped.
     if (state.screen === "direction" && state.current && !(state.current.azimuth && state.current.tilt))
       state.arrays = state.arrays.filter((a) => a !== state.current);
@@ -723,7 +725,7 @@
       const now = new Date();
       const day = { today: `${year}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`,
         summer: `${year}-06-21`, winter: `${year}-12-21` }[state.day];
-      const result = await api("/api/preview", { draft: draft(), date: day });
+      const result = await api("api/preview", { draft: draft(), date: day });
       if (run !== previewRun) return;
       state.preview = result.preview || false;
       state.lost = "";
@@ -742,9 +744,9 @@
     state.lost = "";
     render();
     try {
-      const result = await api("/api/save", { draft: draft(), base: state.base, confirm: true });
+      const result = await api("api/save", { draft: draft(), base: state.base, confirm: true });
       state.base = result.base;
-      state.summer = (await api("/api/preview", { draft: draft(), date: `${new Date().getFullYear()}-06-21` })
+      state.summer = (await api("api/preview", { draft: draft(), date: `${new Date().getFullYear()}-06-21` })
         .catch(() => ({}))).preview?.total_kwh ?? null;
       state.trail = [];
       state.screen = "saved";
@@ -756,7 +758,7 @@
       state.retrySave = true;
       if (error.code === "conflict") {
         // Keep what was entered; saving again is then a deliberate choice.
-        state.base = (await api("/api/context").catch(() => ({ base: state.base }))).base;
+        state.base = (await api("api/context").catch(() => ({ base: state.base }))).base;
         state.message = T.conflict;
       } else {
         state.lost = error.code === "offline" ? "save" : "";
@@ -1078,6 +1080,7 @@
             state.summer ? h("p", { className: "yield" }, fill(T.summerDay, { v: fixed(state.summer) })) : null,
             h("p", { className: "secondary" }, T.savedText))],
         link: [T.adjust, () => { state.trail = [{ screen: "home", current: null }, { screen: "faces", current: null }]; state.screen = "review"; state.motion = "back"; review(); }],
+        ...(MOUNTED ? { primary: [T.done, () => location.assign("/")] } : {}),
       };
     },
   };
@@ -1091,7 +1094,7 @@
     document.documentElement.lang = lang;
     $("back").textContent = T.back;
     $("back").setAttribute("aria-label", T.back);
-    $("back").style.visibility = state.trail.length ? "visible" : "hidden";
+    $("back").style.visibility = state.trail.length || MOUNTED ? "visible" : "hidden";
     const step = STEP[state.screen] || [...state.trail].reverse().map((e) => STEP[e.screen]).find(Boolean) || 3;
     if (!$("progress").children.length) $("progress").append(h("i"), h("i"), h("i"));
     [...$("progress").children].forEach((bar, i) => bar.classList.toggle("done", i < step));
@@ -1231,7 +1234,7 @@
     state.screen = "home";
     state.context = null;
     render();
-    api("/api/context").then((context) => {
+    api("api/context").then((context) => {
       state.context = context;
       state.base = context.base;
       fromFile(context);

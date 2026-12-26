@@ -9,7 +9,13 @@
   phone pairs once with a six-digit code shown only on the host's screen (valid five
   minutes, one use, locked after five wrong guesses); devices outside the private
   network are refused. New files: `runtime.py`, `home_jobs.py`, `pairing.py`,
-  `serve.py`, `prototypes/pair/`. No new dependency. See
+  `serve.py`, `qr.py`, `prototypes/pair/`, `prototypes/settings/`. The pairing screen is
+  a dark Studio screen with a QR code (own encoder, checked once with OpenCV) and the
+  address, reachable from Studio's settings sheet; a paired phone lands on a settings
+  page with the solar and appliance wizards under `/setup/`, per-source status in plain
+  language (judged on the snapshot, not the exit status), source switches and the list
+  of paired devices with removal. Keys cannot be entered from a phone. The wizards use
+  relative URLs now and leave back to the settings page. No new dependency. See
   [Run it at home](docs/running-at-home.md).
 
 - Appliance advice marks a washer, dryer or robot run that quiet hours (before 07:00) kept

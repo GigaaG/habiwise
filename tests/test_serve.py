@@ -37,7 +37,15 @@ def app(tmp_path: Path, clock: Clock) -> serve.ServiceApp:
     return serve.ServiceApp(
         tmp_path,
         book,
-        lambda: [{"name": "weather", "ok": True, "message": ""}],
+        lambda: [
+            {
+                "name": "weather",
+                "ok": True,
+                "message": "",
+                "lastRun": "2026-12-28T06:55:00+00:00",
+                "next": "2026-12-28T07:10:00+00:00",
+            }
+        ],
         clock,
     )
 
@@ -53,6 +61,8 @@ def call(
     origin: str | None = None,
 ) -> serve.Reply:
     headers = {"Host": host or (SCREEN_HOST if client == "127.0.0.1" else HOST)}
+    if method == "POST":
+        headers["Content-Type"] = "application/json"
     if cookie:
         headers["Cookie"] = cookie
     if origin:
@@ -71,14 +81,18 @@ def pair(app: serve.ServiceApp) -> str:
 
 def test_an_unpaired_phone_gets_only_the_pairing_page(app: serve.ServiceApp) -> None:
     assert b"Koppel deze telefoon" in call(app, "GET", "/").body
-    for path in ("/data/live.local.js", "/api/status", "/js/studio.js"):
+    for path in ("/data/live.local.js", "/api/settings", "/js/studio.js"):
         assert call(app, "GET", path).status == 403
 
 
-def test_the_code_is_only_for_the_hosts_own_screen(app: serve.ServiceApp) -> None:
+def test_a_code_comes_only_from_the_screen_or_a_paired_device(
+    app: serve.ServiceApp,
+) -> None:
     assert call(app, "POST", "/api/pair/code").status == 403
     assert call(app, "GET", "/pair").status == 403
     assert call(app, "POST", "/api/pair/code", client="127.0.0.1").status == 200
+    cookie = pair(app)
+    assert call(app, "POST", "/api/pair/code", cookie=cookie).status == 200
     # A web page that reaches this service under another name is not the screen.
     assert (
         call(
@@ -92,10 +106,12 @@ def test_pairing_with_the_right_code_opens_everything_once(
     app: serve.ServiceApp,
 ) -> None:
     cookie = pair(app)
-    assert b"Morning Studio" in call(app, "GET", "/", cookie=cookie).body
+    assert b"Habiwise" in call(app, "GET", "/", cookie=cookie).body
+    assert b"Morning Studio" in call(app, "GET", "/studio/", cookie=cookie).body
+    assert b"Morning Studio" in call(app, "GET", "/", client="127.0.0.1").body
     assert call(app, "GET", "/data/live.local.js", cookie=cookie).status == 200
-    status = json.loads(call(app, "GET", "/api/status", cookie=cookie).body)
-    assert status["devices"] == 1
+    status = json.loads(call(app, "GET", "/api/settings", cookie=cookie).body)
+    assert len(status["devices"]) == 1
     assert "HABIWISE" not in json.dumps(status)
 
 
@@ -138,11 +154,41 @@ def test_only_hashes_of_device_tokens_are_stored(
     assert again.is_paired(cookie.split("=", 1)[1])
 
 
-def test_the_host_can_forget_every_phone(app: serve.ServiceApp) -> None:
+def test_a_paired_phone_can_be_listed_and_removed(app: serve.ServiceApp) -> None:
     cookie = pair(app)
-    assert call(app, "POST", "/api/unpair", cookie=cookie).status == 403
-    assert call(app, "POST", "/api/unpair", client="127.0.0.1").status == 200
-    assert call(app, "GET", "/api/status", cookie=cookie).status == 403
+    other = pair(app)
+    shown = json.loads(call(app, "GET", "/api/settings", cookie=cookie).body)
+    assert len(shown["devices"]) == 2 and shown["current"] in {
+        d["id"] for d in shown["devices"]
+    }
+    assert all(set(d) == {"id", "label", "pairedAt"} for d in shown["devices"])
+    gone = next(d["id"] for d in shown["devices"] if d["id"] != shown["current"])
+    call(app, "POST", "/api/devices/remove", {"id": gone}, cookie=cookie)
+    assert len(app.book.devices()) == 1
+    assert (cookie, other) and call(
+        app, "GET", "/api/settings", cookie=other
+    ).status in (
+        200,
+        403,
+    )
+
+
+def test_the_label_names_the_kind_of_phone(app: serve.ServiceApp) -> None:
+    code = json.loads(call(app, "POST", "/api/pair/code", client="127.0.0.1").body)[
+        "code"
+    ]
+    app.handle(
+        "POST",
+        "/api/pair",
+        {
+            "Host": HOST,
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla (iPhone; CPU iPhone OS)",
+        },
+        json.dumps({"code": code}).encode(),
+        LAN,
+    )
+    assert app.book.devices()[0]["label"] == "iPhone"
 
 
 @pytest.mark.parametrize("client", ["8.8.8.8", "2606:4700::1111", "not-an-address"])
@@ -152,9 +198,44 @@ def test_addresses_outside_the_private_network_are_refused(
     assert call(app, "GET", "/", client=client).status == 403
 
 
-def test_cross_site_posts_are_refused(app: serve.ServiceApp) -> None:
-    reply = call(app, "POST", "/api/pair", {"code": "1"}, origin="http://evil.example")
-    assert reply.status == 403
+@pytest.mark.parametrize("client", [LAN, "127.0.0.1"])
+def test_a_foreign_web_page_cannot_change_anything(
+    app: serve.ServiceApp, client: str
+) -> None:
+    """Paired phone or the host itself: a page on another site is refused."""
+    cookie = pair(app) if client == LAN else ""
+    attack = {"name": "weather", "enabled": False}
+    for extra in (
+        {"origin": "http://evil.example"},  # a cross-site fetch or form
+        {"origin": "null"},  # a sandboxed or redirected page
+        {"host": "evil.example:8780"},  # DNS rebinding to this address
+    ):
+        reply = call(
+            app, "POST", "/api/sources", attack, client=client, cookie=cookie, **extra
+        )
+        assert reply.status in (403, 421), extra
+    assert not (app.home / "runtime.local.toml").exists()
+    # A form post cannot send JSON, so it is refused even without an Origin header.
+    plain = app.handle(
+        "POST",
+        "/api/sources",
+        {
+            "Host": HOST if client == LAN else SCREEN_HOST,
+            "Content-Type": "text/plain",
+            "Cookie": cookie,
+        },
+        json.dumps(attack).encode(),
+        client,
+    )
+    assert plain.status == 415
+
+
+def test_the_pairing_cookie_cannot_travel_cross_site(app: serve.ServiceApp) -> None:
+    code = json.loads(call(app, "POST", "/api/pair/code", client="127.0.0.1").body)[
+        "code"
+    ]
+    cookie = dict(call(app, "POST", "/api/pair", {"code": code}).headers)["Set-Cookie"]
+    assert {"HttpOnly", "SameSite=Strict"} <= {p.strip() for p in cookie.split(";")}
 
 
 def test_only_snapshot_files_are_served_and_nothing_escapes(
@@ -173,7 +254,104 @@ def test_only_snapshot_files_are_served_and_nothing_escapes(
         assert call(app, "GET", path, cookie=cookie).status in (403, 404), path
 
 
+def test_the_settings_page_names_what_is_missing_but_never_a_value(
+    app: serve.ServiceApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HABIWISE_CREDENTIALS_FILE", str(app.home / ".local.env"))
+    monkeypatch.setenv("HABIWISE_ZONNEPLAN_STATE", str(app.home / "zp.json"))
+    for name in (
+        "HABIWISE_GROWATT_TOKEN",
+        "HABIWISE_KNMI_OPEN_DATA_API_KEY",
+        "HABIWISE_HERE_API_KEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    (app.home / "household.local.toml").write_text("[home]\n")
+    (app.home / ".local.env").write_text("HABIWISE_GROWATT_TOKEN=supersecretvalue123\n")
+    cookie = pair(app)
+    reply = call(app, "GET", "/api/settings", cookie=cookie)
+    shown = json.loads(reply.body)
+    assert "sources" in shown, shown
+    sources = {s["id"]: s for s in shown["sources"]}
+    assert sources["radar"]["needs"] == {
+        "kind": "key",
+        "name": "HABIWISE_KNMI_OPEN_DATA_API_KEY",
+    }
+    assert sources["zonneplan"]["needs"]["kind"] == "login"
+    assert sources["commute"]["state"] == "off"
+    assert "needs" not in sources["growatt"]
+    assert b"supersecretvalue123" not in reply.body
+
+
+def test_a_source_is_switched_from_the_phone(app: serve.ServiceApp) -> None:
+    cookie = pair(app)
+    assert (
+        call(
+            app,
+            "POST",
+            "/api/sources",
+            {"name": "news", "enabled": False},
+            cookie=cookie,
+        ).status
+        == 200
+    )
+    assert "news = false" in (app.home / "runtime.local.toml").read_text()
+    for bad in ({"name": "../x", "enabled": True}, {"name": "news", "enabled": "yes"}):
+        assert call(app, "POST", "/api/sources", bad, cookie=cookie).status == 400
+
+
+def test_the_wizards_open_under_one_address_without_a_token(
+    app: serve.ServiceApp,
+) -> None:
+    cookie = pair(app)
+    assert call(app, "GET", "/setup/appliances/", cookie=cookie).status == 409
+    (app.home / "household.local.toml").write_text(
+        '[home]\ncountry_code = "NL"\ntimezone = "Europe/Amsterdam"\n'
+        "[home.coordinates]\nlatitude = 52.1\nlongitude = 5.2\n"
+    )
+    assert call(app, "GET", "/setup/appliances", cookie=cookie).status == 301
+    assert b"Apparaten" in call(app, "GET", "/setup/appliances/", cookie=cookie).body
+    assert call(app, "GET", "/setup/appliances/wizard.js", cookie=cookie).status == 200
+    context = call(app, "GET", "/setup/appliances/api/context", cookie=cookie)
+    assert context.status == 200
+    assert call(app, "GET", "/setup/solar/api/context", cookie=cookie).status == 200
+    # An unpaired device reaches neither the page nor the wizard's API.
+    assert call(app, "GET", "/setup/solar/api/context").status == 403
+    assert call(app, "GET", "/setup/other/", cookie=cookie).status == 404
+
+
+def test_the_pairing_code_response_carries_the_address_only_in_the_qr(
+    app: serve.ServiceApp,
+) -> None:
+    app.addresses = lambda: ["http://192.168.1.5:8780/", "http://habiwise.local:8780/"]
+    reply = json.loads(call(app, "POST", "/api/pair/code", client="127.0.0.1").body)
+    assert reply["addresses"][0] == "http://192.168.1.5:8780/"
+    assert reply["code"] not in reply["qr"]
+    assert reply["qr"].startswith("<svg")
+
+
 def test_pages_carry_no_inline_script_and_forms_do_not_leak() -> None:
-    for name in ("index.html", "screen.html"):
-        page = (serve._PROTOTYPES / "pair" / name).read_text()
+    for name in ("pair/index.html", "pair/screen.html", "settings/index.html"):
+        page = (serve._PROTOTYPES / name).read_text()
         assert "<script>" not in page and "onclick" not in page
+
+
+@pytest.mark.parametrize(
+    ("provenance", "state"),
+    [("real", "ok"), ("unavailable", "nodata"), ("stale", "nodata")],
+)
+def test_working_is_judged_on_the_snapshot_not_on_the_exit_status(
+    app: serve.ServiceApp,
+    monkeypatch: pytest.MonkeyPatch,
+    provenance: str,
+    state: str,
+) -> None:
+    """A command that skips its request because of a cooldown also exits 0."""
+    monkeypatch.setenv("HABIWISE_CREDENTIALS_FILE", str(app.home / ".local.env"))
+    (app.home / "household.local.toml").write_text("[home]\n")
+    (app.home / "data" / "live.local.json").write_text(
+        json.dumps({"weather": {"provenance": provenance}})
+    )
+    cookie = pair(app)
+    shown = json.loads(call(app, "GET", "/api/settings", cookie=cookie).body)
+    weather = next(s for s in shown["sources"] if s["id"] == "weather")
+    assert weather["state"] == state

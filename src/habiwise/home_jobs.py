@@ -7,6 +7,7 @@ refresh makes paid HERE requests whose cost is not settled.
 """
 
 import importlib.util
+import json
 import os
 import tomllib
 from collections.abc import Callable
@@ -174,3 +175,103 @@ def _timezone(home: Path) -> tzinfo:
     except ConfigurationError:
         profile = None
     return profile.timezone if profile else ZoneInfo("Europe/Amsterdam")
+
+
+SOURCES = ("weather", "news", "radar", "zonneplan", "growatt", "commute")
+
+
+def write_enabled(home: Path, name: str, enabled: bool) -> None:
+    """Switch one source on or off in `runtime.local.toml`, keeping the others."""
+    if name not in DEFAULT_SOURCES:
+        raise ValueError
+    chosen = enabled_sources(home)
+    chosen[name] = enabled
+    lines = ["[sources]", *(f"{n} = {str(chosen[n]).lower()}" for n in SOURCES)]
+    local_credentials.write_private_text(home / SETTINGS, "\n".join(lines) + "\n")
+
+
+def describe(
+    home: Path, report: list[dict[str, object]], now: datetime
+) -> list[dict[str, object]]:
+    """What the settings screen says about each source, as codes the screen words."""
+    chosen = enabled_sources(home)
+    ran = {str(item["name"]): item for item in report}
+    result: list[dict[str, object]] = []
+    for name in SOURCES:
+        entry: dict[str, object] = {"id": name, "enabled": chosen[name]}
+        missing = _missing(home, name)
+        job = ran.get(name)
+        if not chosen[name]:
+            state = "off"
+        elif missing is not None:
+            state, entry["needs"] = "setup", missing
+        elif job is None:
+            state = "starting"
+        elif job["lastRun"] is None:
+            state = (
+                "outside-window"
+                if name == "commute" and not _commute_relevant(home, now)
+                else "starting"
+            )
+        else:
+            entry["lastRun"] = job["lastRun"]
+            # A command that skips a request because of its cooldown also succeeds,
+            # so "working" is judged on what the snapshot holds, not on the exit status.
+            if job["ok"] and _fresh(home, name):
+                state = "ok"
+            else:
+                state = "problem" if not job["ok"] else "nodata"
+                entry["next"] = job["next"]
+                if not job["ok"]:
+                    entry["detail"] = job["message"]
+        entry["state"] = state
+        result.append(entry)
+    return result
+
+
+_BLOCKS = {
+    "weather": "weather",
+    "zonneplan": "household",
+    "news": "news",
+    "radar": "precipitation",
+    "commute": "commute",
+}
+
+
+def _fresh(home: Path, name: str) -> bool:
+    """Whether the stored snapshot holds real, current data from this source."""
+    block = _BLOCKS.get(name)
+    if block is None:
+        return True  # Growatt feeds a local store, not the studio snapshot
+    try:
+        snapshot = json.loads(
+            (home / DATA / morning_studio.SNAPSHOT_NAME).read_text(encoding="utf-8")
+        )
+        provenance = snapshot[block]["provenance"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return provenance == "real" or (
+        isinstance(provenance, dict) and provenance.get("status") == "real"
+    )
+
+
+def _missing(home: Path, name: str) -> dict[str, str] | None:
+    """The one thing that is missing, for a person to read; never a value."""
+    if not (home / HOUSEHOLD).is_file():
+        return {"kind": "file", "name": HOUSEHOLD}
+    if name == "news" and not (home / NEWS).is_file():
+        return {"kind": "file", "name": NEWS}
+    if name == "commute" and not (home / COMMUTE).is_file():
+        return {"kind": "file", "name": COMMUTE}
+    keys = {
+        "radar": knmi_radar.API_KEY_ENV,
+        "growatt": growatt.TOKEN_ENV,
+        "commute": here_routing.API_KEY_ENV,
+    }
+    if name in keys and not has_credential(keys[name]):
+        return {"kind": "key", "name": keys[name]}
+    if name == "radar" and importlib.util.find_spec("h5py") is None:
+        return {"kind": "package", "name": "h5py"}
+    if name == "zonneplan" and not zonneplan_cache.state_file_path().is_file():
+        return {"kind": "login", "name": "python -m habiwise.zonneplan login"}
+    return None
