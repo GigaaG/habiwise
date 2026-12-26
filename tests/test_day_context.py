@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -147,3 +147,97 @@ def test_missing_routines_file_is_a_configuration_error(tmp_path: Path) -> None:
 
 def test_defaults_are_a_valid_routine() -> None:
     assert isinstance(day_context.DEFAULT_ROUTINES, Routines)
+
+
+@pytest.mark.parametrize(
+    ("year", "easter", "kings", "ascension", "whit_monday"),
+    [
+        (
+            2025,
+            date(2025, 4, 20),
+            date(2025, 4, 26),
+            date(2025, 5, 29),
+            date(2025, 6, 9),
+        ),
+        (
+            2026,
+            date(2026, 4, 5),
+            date(2026, 4, 27),
+            date(2026, 5, 14),
+            date(2026, 5, 25),
+        ),
+        (
+            2027,
+            date(2027, 3, 28),
+            date(2027, 4, 27),
+            date(2027, 5, 6),
+            date(2027, 5, 17),
+        ),
+        (
+            2038,
+            date(2038, 4, 25),
+            date(2038, 4, 27),
+            date(2038, 6, 3),
+            date(2038, 6, 14),
+        ),
+    ],
+)
+def test_dutch_holidays_are_calculated(
+    year: int, easter: date, kings: date, ascension: date, whit_monday: date
+) -> None:
+    days = day_context.dutch_holidays(year)
+    assert day_context.easter(year) == easter
+    assert days[kings] == "kings-day" and days[ascension] == "ascension"
+    assert days[whit_monday] == "whit-monday"
+    assert (
+        days[date(year, 12, 25)] == "christmas" and days[date(year, 1, 1)] == "new-year"
+    )
+    assert days[easter] == "easter"
+
+
+def test_liberation_day_is_free_only_in_lustrum_years() -> None:
+    assert date(2025, 5, 5) in day_context.dutch_holidays(2025)
+    assert date(2026, 5, 5) not in day_context.dutch_holidays(2026)
+
+
+def test_a_public_holiday_on_a_workday_has_no_commute_advice() -> None:
+    kings = at(27, 8, month=4)  # Monday 27 April 2026, Koningsdag
+    block = build(kings, AMSTERDAM)
+    assert (block["dayType"], block["freeBecause"]) == ("free", "kings-day")
+    assert block["commute"] == {"relevant": False, "window": None}
+    assert block["tomorrow"]["dayType"] == "workday"
+    assert build(at(24, 20), AMSTERDAM)["tomorrow"] == {
+        "date": "2026-12-25",
+        "weekday": "fri",
+        "dayType": "free",
+        "freeBecause": "christmas",
+    }
+
+
+def test_holidays_can_be_switched_off_and_single_days_added(tmp_path: Path) -> None:
+    path = tmp_path / "routines.local.toml"
+    path.write_text(
+        '[routines]\nholidays = false\ndays_off = ["2026-12-15", 2026-12-16]\n'
+    )
+    routines = load_routines(path)
+    assert day_context.day_kind(date(2026, 12, 15), routines) == ("free", "day-off")
+    assert day_context.day_kind(date(2026, 12, 16), routines) == ("free", "day-off")
+    assert day_context.day_kind(date(2026, 4, 27), routines) == ("workday", None)
+    assert routines.origins["holidays"] == "filled"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'holidays = "yes"',
+        'days_off = "2026-12-15"',
+        'days_off = ["15-12-2026"]',
+        'days_off = ["2026-02-30"]',
+        "days_off = [5]",
+    ],
+)
+def test_invalid_holiday_settings_are_rejected(tmp_path: Path, body: str) -> None:
+    path = tmp_path / "routines.local.toml"
+    path.write_text(f"[routines]\n{body}\n")
+    with pytest.raises(ConfigurationError):
+        load_routines(path)

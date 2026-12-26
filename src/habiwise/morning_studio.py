@@ -18,6 +18,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -137,6 +138,9 @@ def build_snapshot(
         precipitation_block["lastRefresh"] = dict(radar_last_refresh)
     snapshot["precipitation"] = precipitation_block
     snapshot["solarProduction"] = production
+    if profile is not None and profile.country_code != "NL":
+        # Only the Dutch calendar is built in; elsewhere the household lists its days off.
+        routines = replace(routines, holidays=False)
     snapshot["context"] = day_context.build(now, timezone, routines)
     return snapshot
 

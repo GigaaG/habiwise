@@ -12,8 +12,9 @@ from the listed boundaries and never need another provider request. `phase` and
 
 Nothing here knows whether anybody is at home or at work. Commute advice is
 relevant on configured workdays inside the configured window, never because of
-a presumed location. Public and school holidays are not consulted yet (#27,
-#28), so a holiday on a workday is still treated as a workday.
+a presumed location. Dutch public holidays are calculated here, without any
+service; school holidays are not consulted (#28), and the household lists single
+days off itself.
 """
 
 from __future__ import annotations
@@ -37,6 +38,47 @@ STANDARD = "standard"
 FILLED = "filled"
 
 
+def easter(year: int) -> date:
+    """Easter Sunday in the Gregorian calendar (anonymous Gregorian algorithm)."""
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = divmod(b, 4)
+    g = (b - (b + 8) // 25 + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    ell = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * ell) // 451
+    month, day = divmod(h + ell - 7 * m + 114, 31)
+    return date(year, month, day + 1)
+
+
+def dutch_holidays(year: int) -> dict[date, str]:
+    """The Dutch public holidays of `year`, calculated; no service is consulted.
+
+    Nieuwjaarsdag, both Easter and Whit days, Koningsdag (26 April when the 27th
+    is a Sunday), Hemelvaartsdag and both Christmas days. Bevrijdingsdag is a
+    day off in years divisible by five only (many employers give it every year;
+    add 5 May in `days_off` for that). Goede Vrijdag is not a public holiday.
+    """
+    paas = easter(year)
+    koning = date(year, 4, 27)
+    if koning.weekday() == 6:
+        koning = date(year, 4, 26)
+    days = {
+        date(year, 1, 1): "new-year",
+        paas: "easter",
+        paas + timedelta(days=1): "easter-monday",
+        koning: "kings-day",
+        paas + timedelta(days=39): "ascension",
+        paas + timedelta(days=49): "whit-sunday",
+        paas + timedelta(days=50): "whit-monday",
+        date(year, 12, 25): "christmas",
+        date(year, 12, 26): "boxing-day",
+    }
+    if year % 5 == 0:
+        days[date(year, 5, 5)] = "liberation-day"
+    return days
+
+
 @dataclass(frozen=True, slots=True)
 class Routines:
     """The household's daily rhythm; every default is an assumption, not a measurement."""
@@ -49,6 +91,10 @@ class Routines:
     evening_from: time = time(20, 0)
     commute_from: time = time(5, 0)
     commute_until: time = time(10, 0)
+    holidays: bool = True
+    """Treat Dutch public holidays as days without commute advice."""
+    days_off: tuple[date, ...] = ()
+    """Single days the household is free (leave, a bridge day), as local dates."""
     origins: Mapping[str, str] | None = None
     """Per setting: `standard` or `filled`, for the documentation of provenance."""
 
@@ -73,12 +119,27 @@ def phase_at(
     return result
 
 
+def day_kind(
+    day: date, routines: Routines = DEFAULT_ROUTINES
+) -> tuple[str, str | None]:
+    """`workday` or `free` for a local date, and why it is free when that is known."""
+    if day in routines.days_off:
+        return "free", "day-off"
+    if routines.holidays:
+        holiday = dutch_holidays(day.year).get(day)
+        if holiday is not None:
+            return "free", holiday
+    if day.weekday() not in routines.workdays:
+        return "free", None
+    return "workday", None
+
+
 def commute_relevant(
     now: datetime, timezone: tzinfo, routines: Routines = DEFAULT_ROUTINES
 ) -> bool:
     """Whether commute advice still makes sense: a workday, inside the commute window."""
     local = now.astimezone(timezone)
-    if local.weekday() not in routines.workdays:
+    if day_kind(local.date(), routines)[0] != "workday":
         return False
     clock = local.time().replace(tzinfo=None)
     return routines.commute_from <= clock < routines.commute_until
@@ -102,11 +163,14 @@ def build(
         "relevantFrom": _local(day, routines.commute_from, timezone).isoformat(),
         "relevantUntil": _local(day, routines.commute_until, timezone).isoformat(),
     }
-    workday = day.weekday() in routines.workdays
+    kind, reason = day_kind(day, routines)
+    workday = kind == "workday"
     return {
         "date": day.isoformat(),
         "weekday": WEEKDAY_NAMES[day.weekday()],
-        "dayType": "workday" if workday else "free",
+        "dayType": kind,
+        "freeBecause": reason,
+        "tomorrow": _tomorrow(day + timedelta(days=1), routines),
         "phase": phase_at(now, timezone, routines),
         "phases": [
             {"id": phase, "from": begin.isoformat(), "until": end.isoformat()}
@@ -118,6 +182,16 @@ def build(
         },
         "validUntil": midnight.isoformat(),
         "origins": dict(routines.origins or {}),
+    }
+
+
+def _tomorrow(day: date, routines: Routines) -> dict[str, Any]:
+    kind, reason = day_kind(day, routines)
+    return {
+        "date": day.isoformat(),
+        "weekday": WEEKDAY_NAMES[day.weekday()],
+        "dayType": kind,
+        "freeBecause": reason,
     }
 
 
@@ -157,13 +231,15 @@ def parse_routines(table: Mapping[str, object]) -> Routines:
         "evening_from",
         "commute_from",
         "commute_until",
+        "holidays",
+        "days_off",
     }
     extra = set(body) - allowed
     if extra:
         raise ConfigurationError(f"Unknown routines setting: {sorted(extra)[0]}.")
     values: dict[str, Any] = {}
     origins: dict[str, str] = {}
-    for key in allowed - {"workdays"}:
+    for key in _BOUNDARIES + ("commute_from", "commute_until"):
         default = getattr(DEFAULT_ROUTINES, key)
         if key in body:
             values[key] = _clock(body[key], key)
@@ -176,6 +252,16 @@ def parse_routines(table: Mapping[str, object]) -> Routines:
         origins["workdays"] = FILLED
     else:
         origins["workdays"] = STANDARD
+    if "holidays" in body:
+        if not isinstance(body["holidays"], bool):
+            raise ConfigurationError("holidays must be true or false.")
+        values["holidays"] = body["holidays"]
+        origins["holidays"] = FILLED
+    else:
+        origins["holidays"] = STANDARD
+    if "days_off" in body:
+        values["days_off"] = _days_off(body["days_off"])
+        origins["days_off"] = FILLED
     cuts = [values[name] for name in _BOUNDARIES]
     if cuts != sorted(set(cuts)):
         raise ConfigurationError(
@@ -204,4 +290,23 @@ def _workdays(value: object) -> tuple[int, ...]:
                 "workdays may contain only mon, tue, wed, thu, fri, sat and sun."
             )
         days.add(WEEKDAY_NAMES.index(item.lower()))
+    return tuple(sorted(days))
+
+
+def _days_off(value: object) -> tuple[date, ...]:
+    if not isinstance(value, list):
+        raise ConfigurationError('days_off must be a list such as ["2026-12-28"].')
+    days: set[date] = set()
+    for item in value:
+        if isinstance(item, date) and not isinstance(item, datetime):
+            days.add(item)  # a TOML date literal
+        elif isinstance(item, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", item):
+            try:
+                days.add(date.fromisoformat(item))
+            except ValueError:
+                raise ConfigurationError(
+                    f"days_off holds an invalid date: {item}."
+                ) from None
+        else:
+            raise ConfigurationError("days_off must hold dates such as 2026-12-28.")
     return tuple(sorted(days))
