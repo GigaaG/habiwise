@@ -682,11 +682,26 @@ button:focus { outline: none; }
 /* The card is one action column wide: its edges line up with the third appliance card above. */
 .h-charts { display: grid; gap: 24px; min-height: 0; min-width: 0; }
 .waste-card { padding: 34px; display: grid; align-content: center; justify-items: start; gap: 28px; }
-.waste-card .badge-icon { width: 84px; height: 84px; border-radius: 26px; display: grid; place-items: center; font-size: 46px; color: var(--tone-caution); background: color-mix(in srgb, var(--tone-caution) 22%, transparent); }
+/* Bin colours people know: green GFT, blue paper, orange PMD, grey residual. HVC's own colours are unconfirmed. */
+.bin-gft { --bin: #4ade80; }
+.bin-paper { --bin: #6cb4ff; }
+.bin-packaging { --bin: #ffa733; }
+.bin-rest { --bin: #c7ccd6; }
+.bin-other { --bin: #c7ccd6; }
+.bin-badges { display: inline-flex; gap: 14px; flex: none; }
+.bin-badges .badge-icon { color: var(--bin, var(--tone-caution)); background: color-mix(in srgb, var(--bin, var(--tone-caution)) 22%, transparent); }
+.waste-card .badge-icon { width: 84px; height: 84px; border-radius: 26px; display: grid; place-items: center; font-size: 46px; }
+/* A calendar that cannot be trusted is a warning: red, triangle, dashed edge; never the orange of PMD. */
+.waste-unknown { border: 3px dashed color-mix(in srgb, var(--color-red) 70%, transparent); }
+.waste-unknown .badge-icon { color: #ff8a80; background: color-mix(in srgb, var(--color-red) 24%, transparent); }
+.waste-unknown h3 { color: #ffb3ac; }
 .waste-copy { display: grid; gap: 6px; }
 .waste-copy .eyebrow { text-transform: none; letter-spacing: 0; }
 .waste-copy h3 { font: var(--title-3); margin: 0; }
 .waste-copy p { margin: 0; font: var(--callout); color: var(--label-secondary); }
 .waste-copy .waste-age { display: flex; align-items: center; gap: 10px; margin-top: 8px; font: var(--caption-1); color: var(--color-orange); }
 .h-split .chart { min-width: 0; }
-.waste-copy .waste-do { color: var(--tone-caution); font-weight: 600; margin-top: 8px; }
+.waste-copy .waste-do { color: var(--bin, var(--label-primary, #fff)); font-weight: 600; margin-top: 8px; }
+/* Two kinds in a first-scene card share the one badge column, side by side at half size. */
+.advice .bin-badges.multi { gap: 8px; width: 84px; justify-content: space-between; }
+.advice .bin-badges.multi .badge-icon { width: 38px; height: 38px; border-radius: 12px; font-size: 22px; }

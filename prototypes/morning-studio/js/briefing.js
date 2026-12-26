@@ -891,9 +891,9 @@
     });
     var cards = days.filter(function (d) { return d.out; }).map(function (d) {
       return {
-        id: "waste-" + d.date, kind: "waste-out", tone: "caution", symbol: "waste",
+        id: "waste-" + d.date, kind: "waste-out", tone: "caution", symbol: "waste-" + d.kinds[0],
         certainty: status === "real" ? "known" : "expected", pinned: true,
-        params: { when: d.out, names: d.names, date: d.date, staleDays: status === "stale" ? ageDays : null },
+        params: { when: d.out, names: d.names, kinds: d.kinds, date: d.date, staleDays: status === "stale" ? ageDays : null },
         reason: { kind: "waste-calendar", params: {} },
       };
     });

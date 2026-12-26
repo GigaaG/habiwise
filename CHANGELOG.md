@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Morning Studio: the bin card (first scene and *Thuis*) shows a pictogram and colour per kind (GFT leaf green,
+  paper document blue, PMD bottle orange, residual and other the grey bin); two kinds show both icons.
+  "Ophaaldagen onbekend" is a red triangle with a dashed edge so it cannot be mistaken for PMD.
 - Fix: a dishwasher run moved to the household's own habit window (for example a night run
   ending 23:45) no longer carries the price-only baseline's "klaar vóór 18:00" and
   "before dinner" claim; the habit's own deadline replaces it (`readyBefore`,
