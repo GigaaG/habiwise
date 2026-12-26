@@ -142,11 +142,16 @@ def test_commute_needs_explicit_opt_in_and_a_key(
     assert "commute" not in names(tmp_path)
 
 
-def test_waste_is_off_until_chosen_and_runs_twice_a_day(tmp_path: Path) -> None:
+def test_waste_runs_twice_a_day_once_there_is_a_dutch_address(tmp_path: Path) -> None:
     (tmp_path / home_jobs.HOUSEHOLD).write_text("[home]\n")
     assert "waste" not in names(tmp_path)
-    (tmp_path / home_jobs.SETTINGS).write_text("[sources]\nwaste = true\n")
+    (tmp_path / home_jobs.HOUSEHOLD).write_text(
+        '[home]\ncountry_code = "NL"\ntimezone = "Europe/Amsterdam"\n'
+        '[home.address]\npostal_code = "1234AB"\nhouse_number = 5\n'
+    )
     assert "waste" in names(tmp_path)
+    (tmp_path / home_jobs.SETTINGS).write_text("[sources]\nwaste = false\n")
+    assert "waste" not in names(tmp_path)
     assert home_jobs.EVERY["waste"] >= timedelta(hours=12)
 
 

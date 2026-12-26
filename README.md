@@ -13,8 +13,9 @@ privacy-focused home intelligence.
   configured source fresh on its own rhythm, shows Morning Studio on the home
   network and updates it without a reload. A phone is paired once with a code and QR
   code on the screen in the house, then opens a settings page with the solar and
-  appliance wizards and the state of every source; keys are never entered on the
-  phone. Tested offline and in a cloud container,
+  appliance wizards, home, work and news setup and the state of every source; keys
+  are never entered on the phone. One install script starts it at boot on Linux
+  (Raspberry Pi) or at sign-in on Windows. Tested offline and in a cloud container,
   not yet on a Raspberry Pi or by a live smoke test at home.
   [Run it at home](docs/running-at-home.md)
 - **Solar Intelligence:** Calculate solar position, sunrise, sunset, twilight,
@@ -83,8 +84,9 @@ privacy-focused home intelligence.
   dates. Morning Studio shows them as a card the evening before and the morning
   of a collection ("GFT buiten zetten") and as the next collection days on
   *Thuis*, and says when the calendar ends or is out of date. Standalone
-  connectivity was verified for one household; recurring automated use remains
-  pending provider clarification, so requests are opt-in (`--refresh-waste`).
+  connectivity was verified for one household; the maintainer allowed
+  automatic lookups: the home service asks twice a day, a manual run stays opt-in
+  (`--refresh-waste`).
   [HVC integration](docs/integrations/hvc.md)
 - **Morning Studio prototype:** A calm, TV-style Dutch morning briefing in
   Edge. Its **Vandaag** mode shows your actual forecast, sunrise and sunset and

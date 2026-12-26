@@ -26,6 +26,7 @@ from habiwise import (
     zonneplan,
     zonneplan_cache,
 )
+from habiwise.home import DutchAddress
 from habiwise.runtime import Job, invoke
 from habiwise.startup import ConfigurationError, load_home_profile
 
@@ -46,11 +47,11 @@ DEFAULT_SOURCES = {
     "zonneplan": True,
     "growatt": True,
     "commute": False,
-    "waste": False,
+    "waste": True,
 }
-"""Commute and waste stay off until the household turns them on in
-`runtime.local.toml`: commute makes paid HERE requests, and whether HVC allows an
-automatic recurring lookup is not confirmed."""
+"""Commute stays off until the household turns it on in `runtime.local.toml`: it
+makes paid HERE requests. The maintainer allowed the automatic HVC waste lookup
+(2026-12-26); it runs twice a day and the phone can switch it off."""
 
 EVERY = {
     "zonneplan": timedelta(minutes=5),
@@ -149,7 +150,7 @@ def build_jobs(home: Path) -> list[Job]:
                 when=lambda now: _commute_relevant(home, now),
             )
         )
-    if choose["waste"]:
+    if choose["waste"] and _has_dutch_address(home / HOUSEHOLD):
         jobs.append(Job("waste", EVERY["waste"], studio("--refresh-waste")))
     jobs.append(Job("snapshot", EVERY["snapshot"], studio()))
     return jobs
@@ -297,6 +298,14 @@ def _reason(message: str) -> str:
     return "other"
 
 
+def _has_dutch_address(path: Path) -> bool:
+    try:
+        profile = load_home_profile(path)
+    except ConfigurationError:
+        return False
+    return profile is not None and isinstance(profile.address, DutchAddress)
+
+
 def _missing(home: Path, name: str) -> dict[str, str] | None:
     """The one thing that is missing, for a person to read; never a value."""
     if not (home / HOUSEHOLD).is_file():
@@ -305,6 +314,8 @@ def _missing(home: Path, name: str) -> dict[str, str] | None:
         return {"kind": "file", "name": NEWS}
     if name == "commute" and not (home / COMMUTE).is_file():
         return {"kind": "file", "name": COMMUTE}
+    if name == "waste" and not _has_dutch_address(home / HOUSEHOLD):
+        return {"kind": "address", "name": HOUSEHOLD}
     keys = {
         "radar": knmi_radar.API_KEY_ENV,
         "growatt": growatt.TOKEN_ENV,

@@ -6,8 +6,9 @@ code. It adds no dependency, framework, database or scheduler: it calls the comm
 that already exist, in the same process, and they keep their own cooldowns and
 rate-limit pauses (also across restarts).
 
-Status: first increment. Tested offline and in a cloud container (x86). Not yet run on
-a Raspberry Pi or at home against live providers.
+Status: tested offline and in a cloud container (x86, no systemd). Not yet run on a
+Raspberry Pi, under a real systemd or Windows task, or at home against live providers;
+the sections below say what was and was not verified.
 
 ## The household folder
 
@@ -25,7 +26,7 @@ exists:
 | Zonneplan | a finished `zonneplan login` | every 5 minutes, the command decides what is due |
 | Growatt | `HABIWISE_GROWATT_TOKEN` in `.local.env` | every 15 minutes; the command keeps its own gaps and one hour pause after a refusal |
 | Commute | `commute.local.toml`, `HABIWISE_HERE_API_KEY`, and `commute = true` below | every 10 minutes, only inside the commute window of `routines.local.toml` |
-| Waste calendar | a Dutch address in `household.local.toml`, and `waste = true` below | every 12 hours (the command allows one request set per 12 hours); off by default until HVC's terms for automatic lookups are confirmed |
+| Waste calendar | a Dutch address in `household.local.toml` | every 12 hours (the command allows one request set per 12 hours); on by default, the maintainer allowed the automatic lookup; switch it off on the phone or below |
 | Studio snapshot | always | every 5 minutes, offline |
 
 `planning.local.toml`, `solar.local.toml`, `routines.local.toml` and `radar.local.toml`
@@ -36,22 +37,62 @@ add to `runtime.local.toml`:
 [sources]
 weather = true
 commute = true   # off by default: every refresh makes paid HERE requests
-waste = true     # off by default: HVC's terms for automatic lookups are not confirmed
+waste = false    # on by default; HVC calendar of the household's address
 ```
 
 A source that fails never stops another. It is retried with a growing pause up to one
 hour; a configuration problem (exit status 2) waits an hour. The studio then shows the
-honest "no current data" state, never made-up values. `GET /api/status` (paired devices
-and the host) lists each source's last result without any key or token.
+honest "no current data" state, never made-up values. `GET /api/settings` (paired
+devices and the host) lists each source's state and a kind of failure (rate limited,
+key rejected, unreachable) without any key, token or provider message.
 
-## Start it
+## Install once
+
+Prerequisite: Python 3.12 and [uv](https://docs.astral.sh/uv/) on the computer that
+stays on (Raspberry Pi 4 or newer with a 64-bit OS, or an old laptop). Then:
 
 ```sh
-uv run --locked python -m habiwise.serve
+git clone https://github.com/gigaag/habiwise.git && cd habiwise
+uv sync --locked --extra radar     # drop --extra radar if you do not use the rain radar
+python scripts/install_service.py --print   # shows exactly what will be installed
+python scripts/install_service.py
 ```
 
-The host's own screen opens `http://127.0.0.1:8780/`. Use `--port` to change the port
-and `--local-only` to refuse every other device. Stop with Ctrl+C or SIGTERM.
+- **Linux / Raspberry Pi:** writes `/etc/systemd/system/habiwise.service` (asks for
+  `sudo` once), runs as your own user, starts at boot after the network and the clock
+  are up, and restarts 10 seconds after a crash. Check with
+  `systemctl status habiwise`; stop and remove with
+  `python scripts/install_service.py --uninstall` (your private files stay).
+  Give the Pi the host name `habiwise` (`sudo hostnamectl set-hostname habiwise`) so
+  the phone can use `habiwise.local`.
+- **Windows:** creates a scheduled task that starts when you sign in, restarts every
+  minute if it stops, and keeps running on battery. Run once as administrator the
+  `netsh advfirewall ...` line the script prints, so phones on the private network can
+  connect. Remove with `--uninstall`. A laptop that sleeps does not refresh; set it to
+  stay awake on power.
+- Without installing, run it by hand: `uv run --locked python -m habiwise.serve`.
+
+The host's own screen opens `http://127.0.0.1:8780/` (Morning Studio, full screen with
+F11 or a kiosk browser). Use `--port` to change the port and `--local-only` to refuse
+every other device. Stop with Ctrl+C or SIGTERM; a stop finishes within a few seconds.
+
+Then follow "Pair a phone" and fill in your home address on the phone. Keys go into
+`.local.env` in the household folder on the computer (the phone tells you which
+source needs one).
+
+### What was verified
+
+- The generated unit passes `systemd-analyze verify`; the Windows task XML parses and
+  survives spaces and `&` in paths (tests).
+- A killed process (`kill -9`) comes back with its paired phones intact; SIGTERM stops
+  it in about 0.6 s; no code or key reaches its output.
+- **Not verified:** `systemctl enable` and a reboot (the cloud container has no
+  systemd), the Windows task and firewall rule, a Raspberry Pi, `.local` name
+  resolution, and an iPhone camera scan of the QR code.
+- `python scripts/measure_service.py` measures memory, idle CPU and answer time on the
+  device itself. On the x86 cloud container (no sources, no network): about 40 MB
+  resident, 0.03 % of one core idle, 2 ms for a page. A Pi will be slower; the refresh
+  jobs add work only while they run (every 5 to 30 minutes).
 
 ## Pair a phone
 
@@ -77,19 +118,22 @@ the settings page and each can be removed there.
 
 ## Settings on the phone
 
-`/` on a paired phone is the settings page:
+`/` on a paired phone is the settings page, laid out like iOS Settings:
 
-- **Instellen:** the solar wizard and the appliance wizard, opened under
-  `/setup/solar/` and `/setup/appliances/` without a terminal or token, and a link to
-  Studio. Back leaves the wizard for the settings page.
-- **Bronnen:** each source with a plain-language state. "Werkt" means the stored
-  snapshot holds real data, not merely that the command exited cleanly. A missing
-  file, key, package or login names exactly what is missing and where it goes on the
-  computer; the value is never shown or accepted. Sources that can run have a switch.
-- **Gekoppelde apparaten:** who is paired, and removal.
+- **Mijn huis:** home address (looked up at PDOK, shown for confirmation before it is
+  saved), work address with work days, the commute window and days off, news feeds
+  (NOS, NH Nieuws) and the solar and appliance wizards, opened under `/setup/...`
+  without a terminal. Everything goes into the existing `*.local.toml` files; a line
+  or setting the page does not know stays as it was, and invalid input is refused.
+  Without a home address the service still starts and the page leads to that step.
+- **Gegevens:** one row per source with a short state ("Bijgewerkt 20:45", "Sleutel
+  nodig", "Lukt nu niet", "Uit") and a detail page with the switch, an explanation and
+  what to do on the computer. "Bijgewerkt" means the stored snapshot holds real data,
+  not merely that the command exited cleanly. Only a failing source gets a marker.
+- **Gekoppelde apparaten:** who is paired, with removal behind a confirmation.
 
-Not yet on the phone: the home address itself, news feeds, routines and commute
-settings. Those still use files (see the table above).
+Zonneplan sign-in is deliberately not on the phone (the connection is not encrypted):
+its detail page explains the two steps on the computer.
 
 ## What it protects, and what it does not
 

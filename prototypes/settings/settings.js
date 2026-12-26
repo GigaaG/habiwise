@@ -20,7 +20,7 @@
       "about.zonneplan": "Stroomprijzen en je slimme meter via je Zonneplan-account.", "every.zonneplan": "Zo vaak als Zonneplan toestaat, ongeveer elke 5 minuten.",
       "about.growatt": "Wat je zonnepanelen werkelijk opwekken, uit je Growatt-account. Alleen lezen.", "every.growatt": "Elke 15 minuten.",
       "about.commute": "Reistijd en verkeer onderweg naar je werk. Elke keer worden er betaalde routeverzoeken gedaan, daarom staat dit standaard uit.", "every.commute": "Elke 10 minuten, alleen in het ochtendvenster van je routines.",
-      "about.waste": "De ophaaldagen van HVC voor jouw adres. Staat standaard uit omdat nog niet vaststaat of HVC automatisch ophalen toestaat.", "every.waste": "Twee keer per dag.",
+      "about.waste": "De ophaaldagen van HVC voor jouw adres. Habiwise vraagt dit hooguit twee keer per dag.", "every.waste": "Twee keer per dag.",
       stepFile: "Open de map van Habiwise op de computer waar Habiwise draait en maak dit bestand:", stepKeyOpen: "Open op de computer waar Habiwise draait het bestand .local.env in de map van Habiwise.", stepKeyAdd: "Voeg een regel toe met je eigen sleutel:", stepKeyDone: "Binnen een minuut pakt Habiwise het zelf op. De sleutel gaat nooit via je telefoon.", stepPkg: "Installeer het ontbrekende pakket op de computer:",
       stepLogin1: "Open een terminal op de computer waar Habiwise draait.", stepLogin2: "Voer dit uit en vul de code in die Zonneplan per e-mail stuurt:", stepLoginWhy: "Inloggen gaat bewust niet via je telefoon: de verbinding is niet versleuteld.",
       toHome: "Stel je huis in", toWork: "Stel je werkadres in", toNews: "Kies je nieuwsbronnen",
@@ -49,7 +49,7 @@
       "about.zonneplan": "Electricity prices and your smart meter through your Zonneplan account.", "every.zonneplan": "As often as Zonneplan allows, about every 5 minutes.",
       "about.growatt": "What your solar panels actually produce, from your Growatt account. Read only.", "every.growatt": "Every 15 minutes.",
       "about.commute": "Travel time and traffic on the way to work. Each fetch makes paid route requests, so this is off by default.", "every.commute": "Every 10 minutes, only in the morning window of your routines.",
-      "about.waste": "HVC collection days for your address. Off by default because it is not settled whether HVC allows automatic lookups.", "every.waste": "Twice a day.",
+      "about.waste": "HVC collection days for your address. Habiwise asks at most twice a day.", "every.waste": "Twice a day.",
       stepFile: "Open Habiwise's folder on the computer where Habiwise runs and create this file:", stepKeyOpen: "On the computer where Habiwise runs, open the file .local.env in Habiwise's folder.", stepKeyAdd: "Add a line with your own key:", stepKeyDone: "Habiwise picks it up within a minute. The key never travels through your phone.", stepPkg: "Install the missing package on the computer:",
       stepLogin1: "Open a terminal on the computer where Habiwise runs.", stepLogin2: "Run this and enter the code Zonneplan emails you:", stepLoginWhy: "Logging in deliberately does not happen on your phone: the connection is not encrypted.",
       toHome: "Set up your home", toWork: "Set up your work address", toNews: "Choose your news sources",
@@ -221,6 +221,7 @@
     var needs = src.needs, steps = [];
     if (!s.hasHome) return list(row(T.toHome, "", "#/home"));
     if (src.id === "news") return list(row(T.toNews, "", "#/news"));
+    if (needs.kind === "address") return list(row(T.toHome, "", "#/home"));
     if (src.id === "commute" && needs.kind === "file") return list(row(T.toWork, "", "#/work"));
     if (needs.kind === "key") {
       steps = [h("li", { text: T.stepKeyOpen }), h("li", {}, T.stepKeyAdd, h("br"), code(needs.name + "=…")), h("li", { text: T.stepKeyDone })];

@@ -88,6 +88,8 @@ def _run(command: list[str]) -> None:
 
 
 def install_linux(unit: str) -> None:
+    if not Path("/run/systemd/system").is_dir():
+        raise SystemExit("This system does not run systemd; start Habiwise by hand.")
     target = Path(f"/etc/systemd/system/{NAME}.service")
     staged = Path(f"/tmp/{NAME}.service.{os.getpid()}")
     staged.write_text(unit, encoding="utf-8")

@@ -15,7 +15,14 @@
   page with the solar and appliance wizards under `/setup/`, per-source status in plain
   language (judged on the snapshot, not the exit status), source switches and the list
   of paired devices with removal. Keys cannot be entered from a phone. The wizards use
-  relative URLs now and leave back to the settings page. No new dependency. See
+  relative URLs now and leave back to the settings page. The settings page is laid
+  out like iOS Settings and also sets the home address (confirmed before saving), work
+  address, work days, commute window, days off and news feeds (`setup_config.py`,
+  `config_edit.py`: line-level edits that keep unknown settings, checked by the real
+  loaders, previous file kept). The HVC waste calendar is on by default (twice a day,
+  needs a Dutch address). `scripts/install_service.py` installs a systemd service
+  (Linux, Raspberry Pi) or a scheduled task (Windows); `scripts/measure_service.py`
+  measures the service. No new dependency. See
   [Run it at home](docs/running-at-home.md).
 
 - Waste collection in Morning Studio. `python -m habiwise.morning_studio CONFIG
