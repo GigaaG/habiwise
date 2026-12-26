@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Read-only discovery for the Ziggo SmartWifi modem (#106, not confirmed live):
+  `python -m habiwise.gateway_discovery` (step 1, no password) and `--login` (step 2, one
+  login with `HABIWISE_MODEM_PASSWORD`, fixed list of 13 status pages, always logs out,
+  stops at the first refusal). Only reads can be sent; the output holds no addresses,
+  serial numbers, Wi-Fi or device names and marks itself unconfirmed. Interface facts follow
+  the MIT-licensed community client `liberty-global-gateway`; see
+  `docs/integrations/ziggo-modem.md`.
 - Network health, first step of Network Intelligence (#106, issue stays open). The opt-in
   `python -m habiwise.network_check network.local.toml` checks reachability, connect time,
   connect failures and DNS every 3 or 6 hours with the standard library, keeps 14 days of
