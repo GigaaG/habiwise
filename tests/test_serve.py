@@ -456,8 +456,7 @@ def test_the_live_studio_never_falls_back_to_the_demonstration() -> None:
     # The studio's JavaScript cannot run in pytest, so guard the source: the live
     # briefing may use the scenario only for its shape, never for traffic or news.
     source = (
-        Path(__file__).resolve().parents[1]
-        / "prototypes/morning-studio/js/briefing.js"
+        Path(__file__).resolve().parents[1] / "prototypes/morning-studio/js/briefing.js"
     ).read_text(encoding="utf-8")
     live = source[source.index("function buildLive") :]
     for leak in ("demo.mobility", "demo.news", "demoTraffic"):
