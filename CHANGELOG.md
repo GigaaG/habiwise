@@ -35,12 +35,14 @@
   HVC's calendar is known to reach (`coveredUntil`, `endsSoon`) and is `real` for seven
   days, `stale` until five weeks and not shown after that. The studio shows one card per
   day ("GFT en papier buiten zetten", "Worden morgen opgehaald") in the first scene
-  during those windows and the next collection days on *Thuis*, with honest notes when
-  the calendar is old, unreachable, ends at New Year or belongs to another address. New
+  during those windows and, on *Thuis*, one bin card beside narrower price and solar charts during
+  those windows only (full-width charts and nothing about waste on other days). When the
+  calendar is expired, unreachable, from another address or has ended, a small orange flag
+  appears in the price chart's header so a missed collection cannot go unnoticed. New
   `habiwise.hvc.fetch_schedule` reports the end of the published calendar instead of
   failing or implying completeness; `fetch_collections` and the CLI are unchanged.
-  Recurring automated use still waits for HVC's confirmation (#29); nothing requests
-  the calendar unless asked.
+  The maintainer allowed Habiwise to fetch the calendar automatically; HVC's own
+  conditions remain unconfirmed (#29), and the home service asks twice a day (a manual run stays opt-in).
 - Appliance advice marks a washer, dryer or robot run that quiet hours (before 07:00) kept
   out of a cheaper night with `daytimeOnly`; the studio then says "Goedkoopst overdag"
   instead of "Goedkoopste stroom". The map attribution no longer overlaps the scale bar.

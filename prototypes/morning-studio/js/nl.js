@@ -195,10 +195,10 @@
       case "frost":
         return {
           title: p.slipperyRisk === "high" ? "Kans op gladheid" : p.at ? "Vorst rond " + p.at : "Vorst vannacht",
-          detail: (p.surfaceTemperatureC !== null ? "Wegdek " + deg(p.surfaceTemperatureC) + ". " : "Minimaal " + deg(p.minC) + ". ") +
+          detail: (p.surfaceTemperatureC !== null ? "Wegdek " + deg(p.surfaceTemperatureC) + ". " : "Minimaal " + whole(p.minC) + ". ") +
             (p.scrapeMinutes ? "Reken " + p.scrapeMinutes + " min extra voor ijskrabben." : "Pas op op de fiets."),
           why: a.reason.kind === "air-temperature"
-            ? "De luchttemperatuur zakt tot " + deg(p.minC) + ". Wegdektemperaturen zijn niet beschikbaar, dus gladheid is mogelijk maar niet gemeten."
+            ? "De luchttemperatuur zakt tot " + whole(p.minC) + ". Wegdektemperaturen zijn niet beschikbaar, dus gladheid is mogelijk maar niet gemeten."
             : "Een wegdek onder nul maakt vooral niet-gestrooide wegen en fietspaden glad. De temperatuur komt vandaag nauwelijks boven nul.",
         };
       case "waste-out":
@@ -493,11 +493,18 @@
     var when = p.when === "tonight" ? "morgen" : "vandaag";
     return {
       title: cap(list(p.names)) + " buiten zetten",
-      detail: (many ? "Worden " : "Wordt ") + when + " opgehaald" + staleNote + "." + (p.when === "tonight" ? "" : " Ophaaltijd onbekend."),
+      detail: (many ? "Worden " : "Wordt ") + when + " opgehaald" + staleNote + ".",
       why: "In de afvalkalender van HVC staat " + wasteDate(p.date) + ": " + list(p.names) + ". HVC publiceert de dag, niet het tijdstip van ophalen." +
         (p.staleDays ? " Het schema is " + p.staleDays + " dagen geleden opgehaald; verschuivingen sindsdien zie je hier niet." : ""),
     };
   }
+  // One short phrase for the quiet flag on Thuis when the calendar cannot be relied on.
+  var WASTE_FLAG = {
+    "schedule-ended": "Afvalschema verlopen",
+    expired: "Afvalkalender te oud",
+    "home-changed": "Afvalkalender: ander adres",
+    default: "Afvalkalender niet beschikbaar",
+  };
   var WASTE_REASON = {
     "not-refreshed": "De afvalkalender is nog niet opgehaald.",
     unreachable: "De afvalkalender is niet op te halen. HVC reageert niet.",
@@ -565,6 +572,7 @@
     mobilityReason: MOBILITY_REASON,
     newsReason: NEWS_REASON,
     wasteReason: WASTE_REASON,
+    wasteFlag: function (reason) { return WASTE_FLAG[reason] || WASTE_FLAG.default; },
     wasteDay: wasteDay,
     wasteDate: wasteDate,
     scenes: SCENES,
