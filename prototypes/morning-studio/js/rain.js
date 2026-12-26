@@ -136,7 +136,7 @@
       '"/><text x="' + (bx + bar / 2).toFixed(1) + '" y="' + (by - 12) + '" text-anchor="middle">' + km + " km</text></g>";
     var home = project(0, 0);
     out += '<g class="home"><circle class="halo" cx="' + home[0].toFixed(1) + '" cy="' + home[1].toFixed(1) + '" r="15"/><circle class="dot" cx="' + home[0].toFixed(1) + '" cy="' + home[1].toFixed(1) + '" r="7"/></g>';
-    out += '<g class="north"><path d="M' + (MAP_PX - 26) + ",16 l-7,14 h14z\"/><text x=\"" + (MAP_PX - 26) + '" y="52" text-anchor="middle">N</text></g>';
+    out += '<g class="north"><path d="M' + (MAP_PX - 26) + ",16 l-7,14 h14z\"/><text x=\"" + (MAP_PX - 26) + '" y="58" text-anchor="middle">N</text></g>';
     return '<svg class="rm-overlay" viewBox="0 0 ' + MAP_PX + " " + MAP_PX + '" aria-hidden="true">' + out + "</svg>";
   }
 

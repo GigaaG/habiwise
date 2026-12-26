@@ -313,15 +313,15 @@ button:focus { outline: none; }
 .bm-motorway { stroke: rgba(228, 238, 254, 0.5); stroke-width: 2.4; }
 .bm-place circle { fill: rgba(255, 255, 255, 0.55); }
 .bm-place text, .bm-water-name, .bm-shield text, .scale text, .north text { font-family: var(--font-system); }
-.bm-place text { font-size: 17px; font-weight: 600; fill: rgba(255, 255, 255, 0.72); paint-order: stroke; stroke: rgba(8, 14, 24, 0.9); stroke-width: 4px; stroke-linejoin: round; }
-.bm-water-name { font-size: 15px; font-weight: 500; font-style: italic; letter-spacing: 1px; fill: rgba(140, 180, 235, 0.55); }
+.bm-place text { font-size: 22px; font-weight: 600; fill: rgba(255, 255, 255, 0.85); paint-order: stroke; stroke: rgba(8, 14, 24, 0.9); stroke-width: 5px; stroke-linejoin: round; }
+.bm-water-name { font-size: 20px; font-weight: 500; font-style: italic; letter-spacing: 1px; fill: rgba(150, 190, 245, 0.75); }
 .bm-shield rect { fill: rgba(10, 18, 32, 0.82); stroke: rgba(225, 235, 252, 0.55); stroke-width: 1.2; }
-.bm-shield text { font-size: 14px; font-weight: 700; fill: rgba(240, 245, 255, 0.92); }
+.bm-shield text { font-size: 19px; font-weight: 700; fill: rgba(240, 245, 255, 0.92); }
 .rm-overlay .home .halo { fill: rgba(255, 255, 255, 0.2); stroke: rgba(255, 255, 255, 0.6); stroke-width: 1.5; }
 .rm-overlay .home .dot { fill: #fff; stroke: rgba(8, 14, 24, 0.7); stroke-width: 2; }
 .rm-overlay .scale polyline { fill: none; stroke: rgba(255, 255, 255, 0.85); stroke-width: 1.8; }
-.rm-overlay .scale text { font-size: 15px; font-weight: 600; fill: rgba(255, 255, 255, 0.85); paint-order: stroke; stroke: rgba(8, 14, 24, 0.8); stroke-width: 3px; }
-.rm-overlay .north text { font-size: 15px; font-weight: 700; fill: rgba(255, 255, 255, 0.85); }
+.rm-overlay .scale text { font-size: 21px; font-weight: 600; fill: rgba(255, 255, 255, 0.85); paint-order: stroke; stroke: rgba(8, 14, 24, 0.8); stroke-width: 3px; }
+.rm-overlay .north text { font-size: 21px; font-weight: 700; fill: rgba(255, 255, 255, 0.85); }
 .rm-overlay .north path { fill: rgba(255, 255, 255, 0.85); }
 .rm-badge { position: absolute; left: 14px; top: 14px; padding: 8px 16px; border-radius: 999px; background: rgba(8, 14, 24, 0.7); backdrop-filter: blur(10px); font: 500 22px / 28px var(--font-system); display: flex; gap: 12px; }
 .rm-badge b { font-weight: 700; }

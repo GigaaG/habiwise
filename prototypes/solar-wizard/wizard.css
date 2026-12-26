@@ -49,7 +49,7 @@ p { margin: 0 0 12px; }
 }
 
 .actions .link { display: block; margin: 0 auto; }
-.actions .link.unused { visibility: hidden; }
+.actions .link.unused { display: none; }
 
 .caption { font-size: 0.7647rem; color: var(--label-2); margin: -8px 16px 16px; }
 
@@ -66,9 +66,7 @@ h2 { font-size: 1.176rem; margin: 20px 0 8px; }
 .row small { display: block; font-size: 0.7647rem; color: var(--orange); }
 .row small.hint { color: var(--label-2); }
 .roof + .roof { border-top: 1px solid var(--separator); }
-.roof .row { padding-right: 8px; }
-.roof .name { flex: 1; min-width: 0; min-height: 44px; padding: 0; text-align: left; }
-.roof .name span { color: var(--label-3); }
+.roof .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .caption { margin-top: 0; margin-bottom: 6px; }
 .tick { width: 72px; height: 72px; margin: 18vh auto 20px; border-radius: 36px; background: var(--green); color: #fff; font-size: 2.353rem; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .compass:focus, .compass:focus-visible { outline: none; }
@@ -134,9 +132,6 @@ input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--accent)
 .roofkeys button:focus-visible { position: static; width: auto; height: auto; min-height: 44px; clip-path: none; margin: 0 8px 8px 0; padding: 0 16px; border-radius: 22px; background: var(--fill-2); }
 h1:focus { outline: none; }
 .credit a { display: inline-block; padding: 6px 4px; margin: -6px -4px; }
-.roof .row { flex-wrap: wrap; }
-.roof .name { flex-basis: 8rem; }
-.roof .stepper { margin-left: auto; }
 .frame.waiting { background: linear-gradient(100deg, #161618 30%, #242426 50%, #161618 70%) 0 0 / 300% 100%; animation: shimmer 1.6s linear infinite; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 .layout[data-screen="saved"] .tick { margin-top: 4px; width: 56px; height: 56px; border-radius: 28px; font-size: 2rem; animation: pop .45s cubic-bezier(.2,1.6,.4,1) both; }

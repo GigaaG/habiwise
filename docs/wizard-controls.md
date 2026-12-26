@@ -79,3 +79,12 @@ as the system does. Reduced motion removes the transitions.
 - Text is centred on its cap height (`text-box: trim-both cap alphabetic`) in rows, pills and buttons; browsers without it fall back to flex centring.
 - Switch rows never show a pressed background; only rows that open something do.
 - Not verified: support.apple.com is not reachable from the build environment, so Apple's own screenshots could not be measured; sizes above stay estimates.
+
+## Round 3 notes
+
+- The filled button is flat accent (no gradient, no glow). The top of the scroll area fades under the back button like the bottom does above the action button.
+- The solar wizard collapses its secondary link when a screen has none, so the primary button sits at the same height in both wizards.
+- Separators in rows with an icon start at the text (60 px), not right of it. Roofs are two calm rows (name with chevron, count with stepper).
+- Narrow charts drop the hour label next to an edge label.
+- Morning Studio map labels were raised for TV distance: places 22, water 20, road numbers 19, scale and north 21 (measured in a render with fictional radar data in a temporary copy; the scenario itself is unchanged).
+- Apple references: support.apple.com was allowed; its first request answered 429 (rate limit) and further requests were not made, so no side-by-side measurement exists. All sizes stay estimates, except system colours (HIG Color page) and the 44 pt touch target.

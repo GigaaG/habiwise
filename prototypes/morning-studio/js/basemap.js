@@ -50,8 +50,8 @@
   }
 
   function shield(text, x, y) {
-    var w = 13 + text.length * 9.5;
-    return '<g class="bm-shield"><rect x="' + (x - w / 2).toFixed(1) + '" y="' + (y - 11).toFixed(1) + '" width="' + w.toFixed(1) + '" height="22" rx="6"/><text x="' + x.toFixed(1) + '" y="' + (y + 5.5).toFixed(1) + '" text-anchor="middle">' + esc(text) + "</text></g>";
+    var w = 18 + text.length * 12.5;
+    return '<g class="bm-shield"><rect x="' + (x - w / 2).toFixed(1) + '" y="' + (y - 15).toFixed(1) + '" width="' + w.toFixed(1) + '" height="30" rx="8"/><text x="' + x.toFixed(1) + '" y="' + (y + 7).toFixed(1) + '" text-anchor="middle">' + esc(text) + "</text></g>";
   }
 
   /** Names and road numbers, drawn above the scene's own data. */

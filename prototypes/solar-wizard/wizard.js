@@ -850,10 +850,11 @@
       note.textContent = fits && number(array.panels) > fits.length ? T.tooMany : "";
     };
     check();
+    // Two calm rows per roof: the name opens its details, the count sits beside its stepper.
     return h("div", { className: "roof" },
-      h("div", { className: "row" },
-        h("button", { type: "button", className: "name", on: { click: () => go("detail", array) } }, nameOf(array), h("span", { "aria-hidden": "true" }, "\u00a0›")),
-        stepper(array, () => { check(); drawMap(); })),
+      h("button", { type: "button", className: "row disclose", on: { click: () => go("detail", array) } },
+        h("span", { className: "grow name" }, nameOf(array))),
+      h("div", { className: "row" }, h("span", { className: "grow" }, T.count), stepper(array, () => { check(); drawMap(); })),
       note);
   }
 
