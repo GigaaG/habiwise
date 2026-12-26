@@ -83,8 +83,8 @@ privacy-focused home intelligence.
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Morning Studio shows them as a card the evening before and the morning
   of a collection ("GFT buiten zetten") and, on *Thuis*, one card
-  beside the charts on those two moments (nothing about waste on other days), and flags a calendar
-  that is out of date or has ended. Standalone
+  beside the charts on those two moments (nothing about waste on other days). A calendar that is out of date, from another
+  address or has ended shows the same card as "Ophaaldagen onbekend" with one line on what is wrong. Standalone
   connectivity was verified for one household; automated retrieval is allowed by the
   maintainer, HVC's own conditions remain unconfirmed, the home service asks twice a day and a manual run stays opt-in
   (`--refresh-waste`, at most every 12 hours).

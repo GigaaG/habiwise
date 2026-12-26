@@ -235,7 +235,7 @@ weather and appliance advice come from Habiwise's Python application layer.
 | Opening line and background | The same forecast | A neutral sky and *Er is nu geen actuele weersverwachting.* |
 | Price chart, dishwasher and washing machine | [Zonneplan](integrations/zonneplan.md) cache via the snapshot | *Niet beschikbaar* with the reason |
 | Two-hour precipitation, KNMI radar | [KNMI rain radar](integrations/knmi-radar.md) via the snapshot after `--refresh-radar` (own Open Data API key) | *Radar niet beschikbaar* with the reason; missing data never becomes dry weather |
-| Waste: bin card on the evening before and the morning of a collection | [HVC calendar](integrations/hvc.md) via the snapshot after `--refresh-waste` | Nothing without a stored calendar; otherwise an orange flag in the *Thuis* price chart with the reason (not fetched, unreachable, too old, other address, schedule ended). Never a made-up date |
+| Waste: bin card on the evening before and the morning of a collection | [HVC calendar](integrations/hvc.md) via the snapshot after `--refresh-waste` | Nothing without a stored calendar; otherwise, when the calendar cannot be trusted, an "Ophaaldagen onbekend" card on *Thuis* with the reason (unreachable, too old, other address, schedule ended). Never a made-up date |
 | Departure advice and traffic screen | [Commute](commute.md#morning-studio) via the snapshot (HERE Routing, NDW) after `--refresh-commute` | *Reistijd niet beschikbaar* with the reason. Without any commute configured, the labelled demonstration traffic stays |
 | News | [RSS feeds](integrations/news-rss.md) you configure (`--news`, `--refresh-news`); headlines and links only unless you allow introductions; no images | Per source *Niet beschikbaar*; with no usable source *Geen nieuws beschikbaar* and the reason, never fictional news. Without any news file the labelled fictional examples stay |
 | Audio | Demonstration data | Labelled *Concept*; never on the morning cards |
@@ -479,9 +479,9 @@ appears at the right time without another snapshot:
 - `coveredUntil` is the end of the calendar HVC has published. When it is less than 21 days
   away (typically around New Year, before the next year's schedule exists) the calendar still
   works until then, and once it has passed no collection can be announced. For that case, and
-  for an expired, unreachable or other-address calendar, a small orange flag in the price chart's
-  header ("Afvalschema verlopen", "Afvalkalender te oud", ...) says so, because silence would hide
-  a missed collection. The next
+  for an expired, unreachable or other-address calendar, the bin card on *Thuis* reads
+  "Ophaaldagen onbekend" with one line on the problem, because silence would hide a missed
+  collection. A short outage while the stored calendar is still valid stays silent. The next
   year is requested only from November, so an empty January never reads as "no collections";
 - the bin names are Habiwise's for GFT, restafval and papier, and HVC's own (cut at the first
   comma) for other streams. Bin colours are regional and not shown.

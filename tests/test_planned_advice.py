@@ -504,3 +504,18 @@ def test_a_planned_run_kept_out_of_a_cheaper_night_is_qualified_too() -> None:
     items = advice(block)
     assert datetime.fromisoformat(items["dryer"]["params"]["startAt"]).hour >= 7  # type: ignore[index]
     assert _flag(block, "dryer") is True
+
+
+def test_a_night_run_does_not_keep_the_price_only_deadline_of_the_baseline() -> None:
+    """The baseline says "ready before 18:00"; the household's night habit overrides it."""
+    day = date(2026, 12, 16)
+    block = night_household(
+        day, True, lambda t: 0.10 if 2 <= t.hour < 5 and t.day == 17 else 0.30
+    )
+    item = advice(block)["dishwasher"]
+    params = item["params"]
+    assert isinstance(params, dict)
+
+    assert params["readyBefore"] == "07:00"
+    assert params["readyBeforeDay"] == "tomorrow"
+    assert params["beforeDinner"] is False

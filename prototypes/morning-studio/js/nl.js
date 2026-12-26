@@ -249,6 +249,8 @@
           detail: "Goedkoopste stroom, klaar om " + p.finishAt + "." + (brief ? "" : " Bespaart " + money(p.savingsEur) + "."),
           why: (p.beforeDinner
             ? "Dit is het goedkoopste moment van vandaag waarop hij voor " + p.readyBefore + " klaar is."
+            : p.readyBeforeDay === "tomorrow"
+            ? "Volgens jullie gewoonte moet hij morgen om " + p.readyBefore + " klaar zijn. Dit is het goedkoopste moment daarvoor."
             : "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. Dit is het goedkoopste moment waarop hij vandaag nog klaar is.") +
             " Op basis van de gepubliceerde tarieven van vandaag." + " Gebruik de uitgestelde start.",
         };
@@ -256,7 +258,7 @@
         return {
           title: "Vaatwasser kan nu aan",
           detail: "Prijzen liggen dicht bij elkaar, klaar om " + p.finishAt + ".",
-          why: (p.beforeDinner === false ? "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. " : "") +
+          why: (p.beforeDinner === false && p.readyBeforeDay !== "tomorrow" ? "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. " : "") +
             "De gepubliceerde tarieven van vandaag liggen dicht bij elkaar.",
         };
       case "washer-postpone":
@@ -499,19 +501,20 @@
     };
   }
   // One short phrase for the quiet flag on Thuis when the calendar cannot be relied on.
-  var WASTE_FLAG = {
-    "schedule-ended": "Afvalschema verlopen",
-    expired: "Afvalkalender te oud",
-    "home-changed": "Afvalkalender: ander adres",
-    default: "Afvalkalender niet beschikbaar",
-  };
   var WASTE_REASON = {
-    "not-refreshed": "De afvalkalender is nog niet opgehaald.",
     unreachable: "De afvalkalender is niet op te halen. HVC reageert niet.",
     expired: "De opgeslagen afvalkalender is te oud om te tonen. Een datum kan zijn verschoven.",
     "home-changed": "De opgeslagen afvalkalender hoort bij een ander adres.",
     clock: "De klok staat vóór het tijdstip van de opgeslagen afvalkalender.",
   };
+  // One line on what is wrong with the calendar, for the "Ophaaldagen onbekend" card.
+  function wasteProblem(reason, coveredUntil) {
+    if (reason === "schedule-ended") {
+      var d = dateParts(coveredUntil);
+      return "Het schema liep tot " + d.day + " " + d.month + ". Een nieuw schema is nog niet opgehaald.";
+    }
+    return WASTE_REASON[reason] || "De afvalkalender is niet beschikbaar.";
+  }
 
   var NEWS_REASON = {
     default: "Het nieuws is nu niet beschikbaar. Er worden geen voorbeeldberichten getoond.",
@@ -572,7 +575,7 @@
     mobilityReason: MOBILITY_REASON,
     newsReason: NEWS_REASON,
     wasteReason: WASTE_REASON,
-    wasteFlag: function (reason) { return WASTE_FLAG[reason] || WASTE_FLAG.default; },
+    wasteProblem: wasteProblem,
     wasteDay: wasteDay,
     wasteDate: wasteDate,
     scenes: SCENES,

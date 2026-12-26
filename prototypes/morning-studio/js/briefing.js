@@ -871,7 +871,8 @@
     var source = function (status, reason) {
       return { status: status, source: "HVC · afvalkalender", sourceLabel: "HVC afvalkalender", asOf: (lw.retrievedAt) || null, reason: reason || null };
     };
-    var none = function (reason) { return { provenance: source("unavailable", reason), days: [], cards: [], current: null, attention: reason, endsSoon: false, ageDays: null, coveredUntil: null }; };
+    // Only a calendar that cannot be relied on needs attention; one that is merely not fetched yet stays quiet.
+    var none = function (reason) { return { provenance: source("unavailable", reason), days: [], cards: [], current: null, attention: reason === "not-refreshed" ? null : reason, endsSoon: false, ageDays: null, coveredUntil: null }; };
     if (lw.provenance === "unavailable") return none(lw.reason);
     if (ms >= Date.parse(lw.validUntil)) return none("expired");
     var status = ms < Date.parse(lw.freshUntil) ? "real" : "stale";
