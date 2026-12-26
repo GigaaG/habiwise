@@ -55,6 +55,11 @@ privacy-focused home intelligence.
   pvlib reference calculations and offline tests only: accuracy has not been
   checked against measured production, shading is not modelled, and
   advice that uses it is planned. [Solar forecast guide](docs/solar-forecast.md)
+- **Measured solar production (early, command line):** Store what your Growatt
+  plant produced (daily energy and the five-minute curve) locally and compare it
+  with the forecast, hour by hour. Read-only, careful with the provider's request
+  limits. Offline tests only: not yet tried on a real account, and it says nothing
+  about household consumption. [Growatt guide](docs/integrations/growatt.md)
 - **Home Profile:** Configure your home's location and timezone, or resolve a
   Dutch address through PDOK for offline reuse. Address lookups stay on the
   documented PDOK endpoint. [Address setup](docs/integrations/pdok.md)

@@ -51,6 +51,16 @@
   23 pt except map labels, the sunset line wraps inside its panel, the "Fictieve route"
   label no longer covers the route attribution. Breaking: the wizards load
   `/controls.css` and `/controls.js` (served from `prototypes/shared`).
+- Add measured solar production from Growatt (early, command line, read-only):
+  `python -m habiwise.growatt check | fetch | compare`. The token
+  (`HABIWISE_GROWATT_TOKEN`, optional `HABIWISE_GROWATT_SERVER` from a fixed list) lives
+  in the credential file. `fetch` stores daily energy and five-minute power in
+  `growatt.local.sqlite` with spaced, never-retried requests, a five-minute minimum
+  between runs and a one-hour pause after a rate-limit or API error; `compare` sets
+  measured against forecast hours. Offline tests only; the V1 response shapes are
+  unverified against a live account, and household consumption is not available
+  from this data. See [docs/integrations/growatt.md](docs/integrations/growatt.md).
+
 - Planner tie-break: between equally cheap starts that the sun fully covers, the run now
   sits where the sun has the most spare (not simply the earliest start); without sun the
   earliest start stays.
