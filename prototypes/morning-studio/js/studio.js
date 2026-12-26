@@ -773,7 +773,7 @@
     var n = b.news;
     if (!n.stories.length) {
       var said = svc(b, "news") ? serviceLine(b, "news", "news", "")[0] : nl.newsReason[n.provenance.reason] || nl.newsReason.default;
-      return newsHead(n) + emptyState(said, "");
+      return emptyState(said, "");
     }
     var l = state.lead;
     var lead = l.stories[l.index].item;
