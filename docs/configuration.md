@@ -106,7 +106,9 @@ lists them: the KNMI API keys (`HABIWISE_KNMI_EDR_API_KEY`,
 (`HABIWISE_HERE_API_KEY`) and the Zonneplan session
 (`HABIWISE_ZONNEPLAN_ACCESS_TOKEN`, `HABIWISE_ZONNEPLAN_REFRESH_TOKEN`,
 `HABIWISE_ZONNEPLAN_TOKEN_EXPIRES_AT`). The Zonneplan tokens are written by
-`python -m habiwise.zonneplan login`; do not type them.
+`python -m habiwise.zonneplan login`; do not type them. The Growatt API token
+(`HABIWISE_GROWATT_TOKEN`, optional `HABIWISE_GROWATT_SERVER`) is created by you in
+the ShinePhone app or web portal; see the [Growatt guide](integrations/growatt.md).
 
 | Setting | Meaning |
 | --- | --- |
