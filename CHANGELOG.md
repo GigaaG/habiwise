@@ -24,6 +24,12 @@
   tomorrow ("at night, ready for breakfast") is planned in the evening even when the
   price-only baseline with its 18:00 deadline no longer exists; such cards have the new
   kind `dishwasher-planned` / `washer-planned`.
+  The washing machine, dryer and robot vacuum are not started while people sleep when no
+  start time is named: earliest 07:00 (`QUIET_START`), so "it does not matter" no longer
+  means midnight; a postponed wash starts tomorrow at 07:00 at the earliest. Households
+  that name a start (for example 21:00) keep it. Amounts appear only on Thuis. "Vertrek nu"
+  and the alternatives compute their arrival from the clock, not from when the estimate was
+  retrieved.
   Additive snapshot key, no version change. Not included: school holidays (#28),
   presence detection, other countries' holidays and a calendar.
 

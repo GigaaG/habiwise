@@ -407,3 +407,63 @@ def test_the_night_habit_keeps_the_dishwasher_on_offer_in_the_evening() -> None:
 def test_without_the_night_habit_the_dishwasher_is_not_offered_in_the_evening() -> None:
     # The default dishwasher must be ready by 18:00 today, which at 21:30 is over.
     assert "dishwasher" not in advice(_evening_block(None))
+
+
+def _night_cheap(start: datetime) -> float:
+    return 0.10 if start.hour < 6 else 0.30
+
+
+def _quiet_block(
+    settings: PlanningSettings | None, now: datetime, pv: Record | None = None
+) -> Record:
+    tomorrow = TODAY + timedelta(days=1)
+    cache = market_known(
+        state(
+            *quarters(TODAY, _night_cheap),
+            *quarters(tomorrow, _night_cheap),
+            fetched_at=now - timedelta(minutes=5),
+        )
+    )
+    return household_block(cache, now, AMS, production=pv, settings=settings)
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        None,  # no planning file
+        parse_settings({"appliances": {"washer": {"finish_by": "22:00"}}}),  # "any"
+        parse_settings({"appliances": {"washer": {"start_after": "17:00"}}}),  # evening
+    ],
+    ids=["no-planning-file", "does-not-matter", "evening"],
+)
+def test_the_washing_machine_is_never_planned_for_the_night(
+    settings: PlanningSettings | None,
+) -> None:
+    for now in (local(TODAY, 21, 20), local(TODAY, 4, 50)):
+        for pv in (None, production(sun(11, 15), day=TODAY)):
+            washer = advice(_quiet_block(settings, now, pv)).get("washer")
+            assert washer is not None
+            params = washer["params"]
+            assert isinstance(params, dict)
+            for key in ("startAt", "tomorrowStartAt"):
+                if key in params:
+                    assert datetime.fromisoformat(params[key]).hour >= 7, (now, key)
+
+
+def test_a_household_that_chose_the_night_for_the_washer_gets_it() -> None:
+    night = parse_settings(
+        {
+            "appliances": {
+                "washer": {
+                    "start_after": "21:00",
+                    "finish_by": "07:00",
+                    "finish_next_day": True,
+                }
+            }
+        }
+    )
+    washer = advice(_quiet_block(night, local(TODAY, 21, 20), production(sun(11, 15))))[
+        "washer"
+    ]
+    start, _ = window(washer)
+    assert start >= local(TODAY + timedelta(days=1), 0)

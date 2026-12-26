@@ -160,11 +160,12 @@
   }
 
   // The cards on the first scene use the same wording as Thuis.
+  // Amounts are for Thuis; the first scene says what to do and why.
   function morningAdvice(a) {
-    return advice(a);
+    return advice(a, true);
   }
 
-  function advice(a) {
+  function advice(a, brief) {
     var p = a.params;
     switch (a.kind) {
       case "clothing": {
@@ -241,7 +242,7 @@
       case "dishwasher-delay":
         return {
           title: "Vaatwasser " + at(p, p.startAt),
-          detail: "Goedkoopste stroom, klaar om " + p.finishAt + ". Bespaart " + money(p.savingsEur) + ".",
+          detail: "Goedkoopste stroom, klaar om " + p.finishAt + "." + (brief ? "" : " Bespaart " + money(p.savingsEur) + "."),
           why: (p.beforeDinner
             ? "Dit is het goedkoopste moment van vandaag waarop hij voor " + p.readyBefore + " klaar is."
             : "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. Dit is het goedkoopste moment waarop hij vandaag nog klaar is.") +
@@ -250,7 +251,7 @@
       case "dishwasher-anytime":
         return {
           title: "Vaatwasser kan nu aan",
-          detail: "Prijzen liggen dicht bij elkaar, klaar om " + p.finishAt + ". Wachten scheelt minder dan " + money(0.05) + ".",
+          detail: "Prijzen liggen dicht bij elkaar, klaar om " + p.finishAt + ".",
           why: (p.beforeDinner === false ? "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. " : "") +
             "De gepubliceerde tarieven van vandaag liggen dicht bij elkaar.",
         };
@@ -258,13 +259,13 @@
         if (a.certainty === "known") {
           return {
             title: "Wasmachine " + at(p, p.tomorrowStartAt, "tomorrow"),
-            detail: "Goedkoopste stroom" + (p.benefitEur ? ", scheelt ongeveer " + money(p.benefitEur) : "") + ".",
+            detail: "Goedkoopste stroom" + (!brief && p.benefitEur ? ", scheelt ongeveer " + money(p.benefitEur) : "") + ".",
             why: "De tarieven van morgen zijn al gepubliceerd en duidelijk lager. Dit is geen verwachting maar een vaststaand tarief.",
           };
         }
         return {
           title: "Wasmachine liever morgen",
-          detail: "Naar verwachting ongeveer " + money(p.benefitEur) + " voordeliger.",
+          detail: brief ? "Morgen is stroom naar verwachting goedkoper." : "Naar verwachting ongeveer " + money(p.benefitEur) + " voordeliger.",
           why: "Morgen wordt " + (DRIVER[p.driver] || "ander weer") + " verwacht, wat stroom meestal goedkoper maakt. De tarieven van morgen zijn nog niet bekend: ze verschijnen rond 13:00. Dit is een verwachting, geen vaststaand tarief.",
         };
       case "washer-today": {

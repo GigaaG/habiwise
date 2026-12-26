@@ -13,7 +13,12 @@ from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta, tzinfo
 
 from habiwise.appliance_planner import STEP, Environment, Job, Placement, plan
-from habiwise.planning_settings import ApplianceSpec, PlanningSettings
+from habiwise.planning_settings import (
+    NOISY_APPLIANCES,
+    QUIET_START,
+    ApplianceSpec,
+    PlanningSettings,
+)
 from habiwise.solar_advice import BASIS
 
 type Record = dict[str, object]
@@ -63,10 +68,11 @@ def apply_plan(
         if isinstance(current, dict) and current.get("beforeDinner") is False:
             finish = max(finish, midnight)
         start = earliest
-        if spec.start_after is not None:
-            start = max(
-                start, datetime.combine(local.date(), spec.start_after, timezone)
-            )
+        quiet = spec.start_after
+        if quiet is None and spec.id in NOISY_APPLIANCES:
+            quiet = QUIET_START  # no start named: not while people sleep
+        if quiet is not None:
+            start = max(start, datetime.combine(local.date(), quiet, timezone))
         if spec.finish_next_day and not _covers(buy, production_w, midnight, finish):
             # Tomorrow's prices or sun are not known yet: say nothing about the best
             # moment rather than plan on what is known only until midnight.

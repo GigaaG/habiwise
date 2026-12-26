@@ -401,11 +401,15 @@
     var a = c.advice;
     var lateBy = a.lateBySeconds === null ? null : Math.round(a.lateBySeconds / 60);
     var latestArrival = hhmm(a.latestArrival);
-    var common = { minutes: j.minutes, arriveAt: hhmm(j.arrival), delayMinutes: delay, cause: a.cause, lateByMinutes: lateBy, latestArrival: latestArrival };
+    // "Leaving now" means now, not when the estimate was retrieved: the arrival is the
+    // clock plus the journey. A later departure keeps its own scheduled arrival.
+    var nowMin = toMin(localParts(now).time);
+    var arrivesNow = function (minutes) { return fromMin((nowMin + minutes) % DAY); };
+    var common = { minutes: j.minutes, arriveAt: arrivesNow(j.minutes), delayMinutes: delay, cause: a.cause, lateByMinutes: lateBy, latestArrival: latestArrival };
 
     var alternatives = c.alternatives.map(function (alt, i) {
       return { id: "alt" + i, name: "Alternatief via " + roadsText(alt.roads), minutes: alt.minutes, deltaMinutes: alt.minutes - j.minutes,
-        arriveAt: hhmm(alt.arrival), sooner: alt.sooner, roads: alt.roads, km: alt.km };
+        arriveAt: arrivesNow(alt.minutes), sooner: alt.sooner, roads: alt.roads, km: alt.km };
     });
     var later = c.later.map(function (d) {
       return d.available
@@ -419,7 +423,7 @@
       advice = { kind: "commute-stale", tone: "info", params: { minutes: j.minutes, departAt: hhmm(j.departure), calculatedAt: calculatedAt } };
     } else if (a.action === "take_alternative" && chosen && chosen.kind === "alternative") {
       var alt = alternatives[chosen.index];
-      advice = { kind: "commute-alternative", tone: "caution", params: Object.assign({}, common, { route: roadsText(alt.roads), minutes: alt.minutes, arriveAt: alt.arriveAt, soonerMinutes: alt.sooner, baseArriveAt: hhmm(j.arrival) }) };
+      advice = { kind: "commute-alternative", tone: "caution", params: Object.assign({}, common, { route: roadsText(alt.roads), minutes: alt.minutes, arriveAt: alt.arriveAt, soonerMinutes: alt.sooner, baseArriveAt: arrivesNow(j.minutes) }) };
     } else if (a.action === "leave_later" && chosen && chosen.kind === "later") {
       var d = later.filter(function (x) { return x.minutesAhead === chosen.minutesAhead; })[0];
       advice = { kind: "commute-later", tone: "caution", params: Object.assign({}, common, { departAt: d.departAt, minutes: d.minutes, arriveAt: d.arriveAt, soonerMinutes: d.sooner, savedMinutes: j.minutes - d.minutes, sameRoads: d.sameRoads }) };
@@ -444,7 +448,7 @@
       provenance: { status: stale ? "stale" : "real", source: "HERE Routing, NDW", sourceLabel: "Berekend om " + calculatedAt, asOf: c.retrievedAt },
       live: true,
       yourRoute: c.preferred,
-      journey: { minutes: j.minutes, normalMinutes: reference, typicalKnown: j.typicalMinutes !== null, delayMinutes: delay, arriveIfLeavingNow: hhmm(j.arrival), departAt: hhmm(j.departure), roads: j.roads, km: j.km },
+      journey: { minutes: j.minutes, normalMinutes: reference, typicalKnown: j.typicalMinutes !== null, delayMinutes: delay, arriveIfLeavingNow: arrivesNow(j.minutes), departAt: hhmm(j.departure), roads: j.roads, km: j.km },
       alternatives: alternatives,
       later: later,
       advice: advice,

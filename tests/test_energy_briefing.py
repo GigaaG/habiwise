@@ -79,7 +79,9 @@ def test_published_cheaper_prices_tomorrow_can_postpone_the_washing() -> None:
     washer = advice(block)["washer"]
     assert washer["kind"] == "washer-postpone"
     assert washer["certainty"] == "known"
-    assert washer["params"]["tomorrowStartAt"] == "2026-12-17T00:00:00+01:00"  # type: ignore[index]
+    # Tomorrow's cheap quarters begin at midnight, but a wash is not started while
+    # people sleep: the earliest start is 07:00.
+    assert washer["params"]["tomorrowStartAt"] == "2026-12-17T07:00:00+01:00"  # type: ignore[index]
     assert washer["params"]["benefitEur"] >= 0.2  # type: ignore[index]
 
 
