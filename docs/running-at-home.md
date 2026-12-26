@@ -1,5 +1,51 @@
 # Run Habiwise at home
 
+## Quick route on Windows
+
+Untested on Windows so far (written from the commands, not run there). In PowerShell:
+
+1. **Fetch.** Install the tools once, then get this branch:
+   ```powershell
+   winget install Python.Python.3.12 astral-sh.uv Git.Git
+   git clone https://github.com/gigaag/habiwise.git
+   cd habiwise
+   git checkout claude/project-thread-gvmsz0
+   uv sync --locked --extra radar
+   ```
+2. **Start.** `uv run --locked python -m habiwise.serve`. Windows asks whether
+   `python.exe` may accept connections: allow **Private networks only** and clear the
+   Public box. (Missed the question? Run once as administrator:
+   `netsh advfirewall firewall add rule name="Habiwise" dir=in action=allow protocol=TCP localport=8780 profile=private`.)
+3. **Pair the iPhone.** On this PC open `http://127.0.0.1:8780/pair`. A large screen
+   shows a code and a QR code. Scan the QR code with the iPhone (on the same wifi),
+   type the code, and the settings page opens.
+4. **Set the address.** On the iPhone: Mijn huis, Thuisadres, enter postcode and house
+   number, check the address it finds, save. Weather, news and the waste calendar then
+   start by themselves; work, routines and news feeds are on the same page.
+5. **Keys.** Put them on the PC, never on the phone, in
+   `%USERPROFILE%\.habiwise\.local.env` (one `NAME=value` per line, for example
+   `HABIWISE_GROWATT_TOKEN=...`). The phone names the source that still needs one.
+   Zonneplan (run it inside the household folder, so its login file lands where the
+   service looks):
+   ```powershell
+   cd $env:USERPROFILE\.habiwise
+   uv run --project C:\path\to\habiwise python -m habiwise.zonneplan login --installation-name "Habiwise thuis"
+   ```
+6. **Start by itself.** Stop step 2 with Ctrl+C, then
+   `uv run --locked python scripts/install_service.py` (the task starts at sign-in
+   and restarts after a crash; `--uninstall` removes it). Keep the PC awake on power.
+   Open Morning Studio full screen on the PC (F11) at `http://127.0.0.1:8780/`.
+
+**The iPhone cannot open the page?** Check in this order: (1) iPhone and PC are on the
+same wifi, not a guest network and not with "client isolation"; (2) the PC's network is
+set to **Private** (Settings, Network and internet, your wifi, Properties); (3) the
+firewall rule above exists; (4) type the IP address shown on the pairing screen
+instead of a name such as `habiwise.local`; (5) switch off a VPN on either device;
+(6) `--local-only` is not set. No code on screen? `python -m habiwise.serve --pair`
+prints one in the terminal.
+
+The rest of this page is the full reference.
+
 `python -m habiwise.serve` is one long-running process. It keeps the sources you set
 up fresh, serves Morning Studio on your home network and lets you pair a phone with a
 code. It adds no dependency, framework, database or scheduler: it calls the commands
