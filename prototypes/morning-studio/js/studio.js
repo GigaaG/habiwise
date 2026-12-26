@@ -531,6 +531,7 @@
     var context = {
       "dishwasher-delay": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
       "dishwasher-anytime": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
+      "dishwasher-planned": p.startDay === "tomorrow" ? "Vaatwasser · morgen" : "Vaatwasser · vandaag",
       "dishwasher-solar": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
       "dryer-today": "Droger · vandaag",
       "robot-vacuum-today": "Robotstofzuiger",
