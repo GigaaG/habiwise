@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Morning Studio: the bin card (first scene and *Thuis*) shows a pictogram and colour per kind (GFT apple green,
-  paper box blue, PMD bottle and carton orange, residual a knotted bag, other the grey bin); two kinds show both icons.
+- Morning Studio: the bin card (first scene and *Thuis*) shows a pictogram and colour per kind (GFT apple core green,
+  paper box blue, PMD bottle and can orange, residual a knotted bag, other the grey bin); two kinds show both icons.
   "Ophaaldagen onbekend" is a pale-yellow triangle with a white title (calm, not PMD orange).
   Two kinds in the first scene overlap at near full size. The greeting now follows the same day part as the
   first tab ("Goedenavond" under "Avond"; the day part comes from the routines, not the clock).

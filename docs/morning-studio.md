@@ -485,8 +485,8 @@ appears at the right time without another snapshot:
   year is requested only from November, so an empty January never reads as "no collections";
 - the bin names are Habiwise's for GFT, restafval and papier, and HVC's own (cut at the first
   comma) for other streams. The card shows each kind by
-  shape and colour: apple and green for GFT, cardboard box and blue for paper, bottle and drink carton
-  in orange for plastic and cans (PMD), a knotted bag and grey for residual, the plain bin and grey for
+  shape and colour: apple core and green for GFT, cardboard box and blue for paper, bottle and can
+  in orange for plastic and cans (PMD; bottle and can), a knotted bag and grey for residual, the plain bin and grey for
   any other stream. Two kinds on one day
   show both icons. The colours follow what people commonly know; HVC's own bin colours could not be
   confirmed (the host is not reachable from the development environment) and vary by municipality, so the
