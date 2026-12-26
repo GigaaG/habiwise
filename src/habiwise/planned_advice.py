@@ -13,7 +13,12 @@ from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta, tzinfo
 
 from habiwise.appliance_planner import STEP, Environment, Job, Placement, plan
-from habiwise.planning_settings import ApplianceSpec, PlanningSettings
+from habiwise.planning_settings import (
+    NOISY_APPLIANCES,
+    QUIET_START,
+    ApplianceSpec,
+    PlanningSettings,
+)
 from habiwise.solar_advice import BASIS
 
 type Record = dict[str, object]
@@ -41,12 +46,17 @@ def apply_plan(
         local.date() + timedelta(days=1), datetime.min.time(), timezone
     )
     jobs: list[Job] = []
+    open_windows: dict[str, tuple[datetime, datetime]] = {}
     awaiting: list[str] = []
     specs: dict[str, ApplianceSpec] = {}
     for spec in settings.enabled():
         record = records.get(spec.id)
         if spec.id in ("dishwasher", "washer") and (
-            record is None or record["kind"] == "washer-postpone"
+            # A postponed wash stays postponed. Without a price-only baseline (its
+            # fixed deadline has passed) only a habit that reaches into tomorrow, such
+            # as "at night, ready for breakfast", still has something to plan.
+            (record is not None and record["kind"] == "washer-postpone")
+            or (record is None and not spec.finish_next_day)
         ):
             continue
         if record is not None and not _known(record, production_w, spec):
@@ -59,16 +69,19 @@ def apply_plan(
         if isinstance(current, dict) and current.get("beforeDinner") is False:
             finish = max(finish, midnight)
         start = earliest
-        if spec.start_after is not None:
-            start = max(
-                start, datetime.combine(local.date(), spec.start_after, timezone)
-            )
+        quiet = spec.start_after
+        if quiet is None and spec.id in NOISY_APPLIANCES:
+            quiet = QUIET_START  # no start named: not while people sleep
+        if quiet is not None:
+            start = max(start, datetime.combine(local.date(), quiet, timezone))
         if spec.finish_next_day and not _covers(buy, production_w, midnight, finish):
             # Tomorrow's prices or sun are not known yet: say nothing about the best
             # moment rather than plan on what is known only until midnight.
             awaiting.append(spec.id)
             continue
         specs[spec.id] = spec
+        if spec.start_after is None and spec.id in NOISY_APPLIANCES:
+            open_windows[spec.id] = (earliest, finish)
         jobs.append(Job(spec.id, spec.profile_w, finish, start))
 
     feed_in = (
@@ -88,7 +101,7 @@ def apply_plan(
     )
     for job_id, placement in result.placements.items():
         spec = specs[job_id]
-        if job_id in ("dishwasher", "washer"):
+        if job_id in ("dishwasher", "washer") and job_id in records:
             records[job_id] = _baseline(
                 records[job_id],
                 placement,
@@ -110,6 +123,17 @@ def apply_plan(
                 buy,
                 local.date(),
             )
+    for job_id, (begin, end) in open_windows.items():
+        quiet_run = result.placements.get(job_id)
+        if quiet_run is None:
+            continue
+        # Quiet hours kept this run out of the night: say so when the night was cheaper.
+        chosen = _grid_cost(specs[job_id], buy, quiet_run.start)
+        free = _cheapest_grid_cost(specs[job_id], buy, begin, end)
+        if chosen is not None and free is not None and free < chosen - 0.005:
+            params = records[job_id]["params"]
+            assert isinstance(params, dict)
+            params["daytimeOnly"] = True
     order = [*(str(item["id"]) for item in base)]
     order += [job for job in specs if job not in order and job in records]
     summary: Record = {
@@ -205,7 +229,9 @@ def _fresh(
     cost = _grid_cost(spec, buy, placement.start)
     return {
         "id": spec.id,
-        "kind": f"{spec.id}-today",
+        # A dishwasher or washer planned without a price-only baseline is `-planned`;
+        # `washer-today` keeps its meaning of a baseline with a tomorrow comparison.
+        "kind": f"{spec.id}-{'planned' if spec.id in ('dishwasher', 'washer') else 'today'}",
         "tone": "good",
         "certainty": "known",
         "params": {
@@ -243,6 +269,20 @@ def _grid_cost(
             return None
         total += watts * price * STEP.total_seconds() / 3600 / 1000
     return total
+
+
+def _cheapest_grid_cost(
+    spec: ApplianceSpec, buy: Mapping[datetime, float], begin: datetime, end: datetime
+) -> float | None:
+    """The lowest purchase-price cost of a run that starts at or after `begin` and ends by `end`."""
+    best: float | None = None
+    start = begin.astimezone(UTC)
+    while start + len(spec.profile_w) * STEP <= end.astimezone(UTC):
+        cost = _grid_cost(spec, buy, start)
+        if cost is not None and (best is None or cost < best):
+            best = cost
+        start += STEP
+    return best
 
 
 def _day(value: datetime, timezone: tzinfo, today: date) -> str:

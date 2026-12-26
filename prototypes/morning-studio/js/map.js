@@ -88,7 +88,7 @@
     function projectKm(x, y) { return px([x * 1000, y * 1000]); }
     var out;
     if (base) {
-      out = H.basemap.layers(base, projectKm, [0, 0, W, HEIGHT]) + H.basemap.labels(base, projectKm);
+      out = H.basemap.layers(base, projectKm, [0, 0, W, HEIGHT]) + H.basemap.labels(base, projectKm, { bounds: [W, HEIGHT] });
     } else {
       out = '<rect width="' + W + '" height="' + HEIGHT + '" fill="#1a2230"/>';
       // Grid in whole kilometres relative to the middle of the drawing.
@@ -108,12 +108,14 @@
     map.markers.forEach(function (e) { out += marker(px(e.at), e.kind); });
     out += endpoint(px(mine.path[0]), "Thuis", false) + endpoint(px(mine.path[mine.path.length - 1]), "Werk", true);
 
-    // Scale bar and north arrow.
+    // Scale bar and north arrow. The scale sits above the attribution line, which keeps the
+    // bottom edge to itself so that it stays readable whatever its length.
+    var SCALE_Y = HEIGHT - 58;
     var bar = step * k;
-    out += '<g class="scale"><polyline points="30,' + (HEIGHT - 34) + " 30," + (HEIGHT - 24) + " " + (30 + bar).toFixed(1) + "," + (HEIGHT - 24) + " " + (30 + bar).toFixed(1) + "," + (HEIGHT - 34) +
-      '" fill="none" stroke="#fff" stroke-width="3"/><text x="' + (30 + bar / 2).toFixed(1) + '" y="' + (HEIGHT - 44) + '" text-anchor="middle" font-size="22" fill="#fff">' + kilometres(step) + "</text></g>";
+    out += '<g class="scale"><polyline points="30,' + (SCALE_Y - 10) + " 30," + SCALE_Y + " " + (30 + bar).toFixed(1) + "," + SCALE_Y + " " + (30 + bar).toFixed(1) + "," + (SCALE_Y - 10) +
+      '" fill="none" stroke="#fff" stroke-width="3"/><text x="' + (30 + bar / 2).toFixed(1) + '" y="' + (SCALE_Y - 20) + '" text-anchor="middle" font-size="22" fill="#fff">' + kilometres(step) + "</text></g>";
     out += '<g class="north"><polygon points="' + (W - 40) + ",32 " + (W - 52) + ",62 " + (W - 28) + ',62" fill="#fff"/><text x="' + (W - 40) + '" y="92" text-anchor="middle" font-size="22" fill="#fff">N</text></g>';
-    out += '<text class="bm-attr" x="' + (W - 14) + '" y="' + (HEIGHT - 12) + '" text-anchor="end">Route: © HERE' + (base ? " · " + esc(H.basemap.attribution(base)) : "") + "</text>";
+    out += '<text class="bm-attr" x="' + (W - 14) + '" y="' + (HEIGHT - 14) + '" text-anchor="end">Route: © HERE' + (base ? " · " + esc(H.basemap.attribution(base)) : "") + "</text>";
     return '<svg class="route-map" viewBox="0 0 ' + W + " " + HEIGHT + '" role="img" aria-label="' + esc(label) + '">' + out + "</svg>";
   }
 

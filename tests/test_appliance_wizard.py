@@ -47,6 +47,26 @@ def test_the_page_is_served_and_the_api_needs_the_token(
     assert call(app, "GET", "/api/context", token="wrong")[0] == 403
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/wizard.js",
+        "/wizard.css",
+        "/strings.js",
+        "/tokens.css",
+        "/controls.css",
+        "/controls.js",
+    ],
+)
+def test_the_page_and_the_shared_controls_are_served(
+    app: appliance_wizard.WizardApp, path: str
+) -> None:
+    status, _, body = app.handle("GET", path, {}, b"")
+    page = app.handle("GET", "/", {}, b"")[2].decode()
+    assert status == 200 and body
+    assert path.lstrip("/") in page or path == "/tokens.css"
+
+
 def test_context_offers_the_defaults_when_there_is_no_file(
     app: appliance_wizard.WizardApp,
 ) -> None:

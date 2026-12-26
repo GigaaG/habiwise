@@ -44,6 +44,11 @@ _DEFAULT_APPLIANCES: dict[str, tuple[int, float, time, bool]] = {
     "dryer": (75, 2500.0, time(22, 0), False),
     "robot-vacuum": (60, 50.0, time(17, 0), False),
 }
+QUIET_START = time(7, 0)
+"""The earliest start of a noisy appliance when the household names no start time. A
+wet wash left in the drum overnight and a machine running while people sleep are
+not what "it does not matter" means; a household that wants nights says so."""
+NOISY_APPLIANCES = ("washer", "dryer", "robot-vacuum")
 PLAN_ORDER = ("dishwasher", "washer", "dryer", "robot-vacuum")
 """The order in which known appliances are tried first; the planner also tries others."""
 

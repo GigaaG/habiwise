@@ -145,7 +145,7 @@ their wording does (*verwacht*, *mogelijk*).
 
 | Scene | Shows | Appears |
 | --- | --- | --- |
-| Ochtend | Clock, date, greeting, a one-line summary and three advice cards. Urgent advice stays at the top; the other cards move like a notification stack: the oldest leaves at the top, the rest move up and the next advice enters at the bottom. Appliance cards give the start time; savings are on Thuis and in the explanation. | Always |
+| Ochtend / Middag / Avond / Nacht | Clock, date, greeting, a one-line summary and three advice cards. Urgent advice stays at the top; the other cards move like a notification stack: the oldest leaves at the top, the rest move up and the next advice enters at the bottom. Appliance cards give the start time; savings are on Thuis and in the explanation. In **Vandaag** the scene follows the day, see [Day context](#day-context): its name and one-line summary change with the part of the day, and from 20:00 the summary looks at tomorrow. | Always |
 | Weer | Current conditions, feels-like temperature, two advice cards, a 12-hour strip, a rolling two-hour precipitation chart with a practical statement, the day's developments with sunrise and sunset, and the regional KNMI radar map with calm animation (observed and forecast frames labelled; one still frame with reduced motion). Without radar data the demonstration shows a labelled simulated forecast and the radar says why it is unavailable. | Always |
 | Onderweg | The route drawn at true shape and scale (north up) on the shared PDOK basemap with road shields, place names and an attribution line with dotted alternatives. The left column is kept short: journey time, arrival time and the difference with typical, then your route and up to two alternatives as compact rows with road shields, minutes and the difference. Later departures are compared **by arrival time** in the departure advice's explanation sheet. Reported events and road surface conditions appear only when relevant; older than 15 minutes the column is dimmed and reads *Verouderd · berekend om HH:MM*, never as current advice. In **Vandaag** it comes from your [commute](commute.md#morning-studio); the demonstration scenarios use fictional routes and say so. | Office days only (demonstrations); when a commute is configured (Vandaag) |
 | Thuis | Waste, washing machine and dishwasher as equal action cards in time order, a rolling 24-hour tariff chart (plain bars; the appliance windows live on the cards, which may overlap). The window starts at the current quarter hour and moves with the studio clock without any provider request; it includes tomorrow's published prices, a dashed divider labelled *morgen* marks midnight, and the *nu* marker is always at the left edge. Bars are placed by absolute time, so midnight and daylight-saving changes need no special case. Minimum and maximum cover the visible published intervals; unknown intervals stay empty with a short note (*Vanaf HH:MM nog niet bekend*). Only complete published days are used, and a snapshot stays usable after midnight until its `validUntil`. | Always |
@@ -373,6 +373,7 @@ forecast into the weather block and its advice without any I/O, and
 | `… --news FILE` | None. Uses your [news sources](integrations/news-rss.md) for the stored news. |
 | `… --radar FILE` | None. Uses your [radar configuration](integrations/knmi-radar.md) for the stored radar. |
 | `… --radar FILE --refresh-radar` | At most three KNMI requests (listing, download URL, file); one when the newest file is unchanged; none when the previous attempt was less than 5 minutes ago. |
+| `… --routines FILE` | None. Reads your [daily routines](#day-context) for the context block. |
 | `… --news FILE --refresh-news` | At most one request per enabled feed, none for a feed requested less than 30 minutes ago (failed attempts count). |
 
 The command writes two Git-ignored files with the same content:
@@ -395,6 +396,62 @@ meant to be run by hand, or at most every 15 minutes by a task you schedule
 yourself; Habiwise adds no scheduler. Open-Meteo's terms, attribution and
 privacy notes in the [integration guide](integrations/open-meteo.md#privacy-usage-and-attribution)
 apply, and the snapshot carries the attribution and licence with the data.
+
+### Day context
+
+The `context` block describes the household's day without any provider request, so
+the studio can follow the clock between snapshots (#85). It lists the local date, the weekday, `dayType`
+(`workday` or `free`), the parts of the day as contiguous intervals with their local
+start and end (`night`, `morning`, `midday`, `dinner`, `evening`), the part of the day
+at the moment of the snapshot (`phase`), and `validUntil` (local midnight).
+`commute.window` is the time in which commute advice is still relevant on this day
+(`null` on a day that is not a workday) and `commute.relevant` says whether `now`
+is inside it. Boundaries are absolute instants with the local offset, so daylight-saving
+days need no special case. In **Vandaag** the studio uses it, and re-checks every minute, to:
+
+- name the first scene after the part of the day (*Ochtend*, *Middag*, *Avond*, *Nacht*;
+  the dinner and evening parts both read *Avond*);
+- hide commute advice, the stale-travel card and the *Onderweg* scene outside the commute
+  window, on free days and on public holidays (the demonstration traffic follows the same
+  rule), instead of letting it age on screen;
+- show at most three cards in the first scene, chosen for the part of the day by the policy in
+  `context.cards` (`day_context.CARDS_BY_PHASE`): the morning leaves and dresses (commute,
+  frost, rain, clothing, machines), the afternoon plans machines and watches the weather turn,
+  the evening only keeps tonight's frost and what can run tonight or tomorrow. Clothing and
+  commute advice never appear after the morning, and no card is made up when none is offered.
+  When nothing remains, the clock and greeting stand alone, centred;
+- let the sky follow the sun: dark before dawn and after dusk, warm around both (from sunrise
+  and sunset in the snapshot, or fixed clock times when the solar block is unavailable);
+- greet a free day (*Fijn weekend*, *Fijne Koningsdag*, *Fijne vrije dag*) once the weather
+  has nothing more urgent to say;
+- from 20:00 summarise tomorrow from the stored hourly forecast (*Morgen regen vanaf
+  14:00, −2° tot 5°. Dan is het Koningsdag.*; an ordinary weekend is not mentioned). Without a forecast that covers tomorrow's
+  daytime it says there is none, and it never guesses.
+
+Advice whose own deadline has passed is dropped as before. A snapshot from another
+day (past `validUntil`) or without a context block keeps the earlier behaviour: nothing is
+hidden and the part of the day follows the default boundaries on the clock. Habiwise never infers that somebody is at home or at work:
+commute advice is relevant by routine, not by presumed location. Public and school
+holidays are not consulted yet (#27, #28), so a holiday on a workday is still a workday.
+
+Defaults are assumptions, labelled `standard` in `origins` only for a file you supply:
+workdays Monday to Friday; morning from 05:00, midday from 12:00, dinner from 17:00,
+evening from 20:00; commute advice between 05:00 and 10:00. A private TOML file
+changes any of them:
+
+```toml
+[routines]
+workdays = ["mon", "tue", "wed", "thu", "fri"]  # mon … sun
+morning_from = "05:00"
+midday_from = "12:00"
+dinner_from = "17:00"
+evening_from = "20:00"
+commute_from = "05:00"
+commute_until = "10:00"
+```
+
+Times are `HH:MM` on the household's clock and must rise in the order above. An
+invalid file is refused with exit status 2 before anything is written.
 
 ### Weather block
 
@@ -520,6 +577,9 @@ snapshot's `solarProduction` block and the optional `--planning planning.local.t
   clock changes.
 - **Postponing** the wash to tomorrow stays a price-only decision. A postponed wash is
   not planned today.
+- **Quiet hours.** Washer, dryer and robot vacuum never start before 07:00. When that kept
+  the run out of a cheaper night, the record carries `daytimeOnly` and the card says
+  "Goedkoopst overdag"; "Goedkoopste stroom" is only used when it is true.
 - **Settings and origin.** Base load, cooking (your times, assumed average), fuse,
   feed-in rules and appliance profiles come from the planning file; each carries
   `standard` (an assumption) or `filled`; `learned` is reserved for measured profiles

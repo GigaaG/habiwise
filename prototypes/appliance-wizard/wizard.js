@@ -16,7 +16,7 @@
       else if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
       else if (value !== null && value !== undefined && value !== false) el.setAttribute(key, value);
     }
-    el.append(...kids.filter((kid) => kid !== null && kid !== undefined));
+    el.append(...kids.flat().filter((kid) => kid !== null && kid !== undefined));
     return el;
   }
   const SVG = "http://www.w3.org/2000/svg";
@@ -57,27 +57,10 @@
   const clock = (minutes) => `${pad(Math.floor(minutes / 60) % 24)}:${pad(minutes % 60)}`;
   const parse = (value) => (value ? Number(value.slice(0, 2)) * 60 + Number(value.slice(3)) : null);
   const label = (minutes) => (minutes >= 1440 ? `${T.tomorrow} ${clock(minutes)}` : clock(minutes));
-  const finishOf = (item) => parse(item.finish_by) + (item.finish_next_day ? 1440 : 0);
-  const setFinish = (item, minutes) => { item.finish_next_day = minutes >= 1440; item.finish_by = clock(minutes); };
 
-  function stepper({ name, value, min, max, step, empty, start, onchange }) {
-    const text = h("output", { class: "value", "aria-live": "polite" });
-    const less = h("button", { class: "step", type: "button", "aria-label": `${name}: ${T.lessLabel}` }, "−");
-    const more = h("button", { class: "step", type: "button", "aria-label": `${name}: ${T.moreLabel}` }, "+");
-    const paint = () => {
-      text.textContent = value === null ? empty : label(value);
-      text.classList.toggle("none", value === null);
-      less.disabled = value === null || (!empty && value <= min);
-      more.disabled = value !== null && value >= max;
-    };
-    less.addEventListener("click", () => { value = value - step < min ? (empty ? null : min) : value - step; paint(); onchange(value); });
-    more.addEventListener("click", () => { value = value === null ? start : Math.min(value + step, max); paint(); onchange(value); });
-    paint();
-    return h("span", { class: "stepper", role: "group", "aria-label": name }, less, text, more);
-  }
   const decimal = (v) => v.toLocaleString(NL ? "nl-NL" : "en-GB", { maximumFractionDigits: 2 });
   function number(value, placeholder, onchange) {
-    const input = h("input", { type: "text", inputmode: "decimal", autocomplete: "off", placeholder, value: value == null ? "" : decimal(value) });
+    const input = h("input", { class: "number", type: "text", inputmode: "decimal", autocomplete: "off", placeholder, value: value == null ? "" : decimal(value) });
     input.addEventListener("input", () => {
       const parsed = Number(input.value.trim().replace(",", "."));
       onchange(input.value.trim() === "" || !Number.isFinite(parsed) ? null : parsed);
@@ -122,55 +105,63 @@
   const SCREENS = {
     apps() {
       return [h("h1", {}, T.apps), h("p", { class: "secondary" }, T.appsText),
-        h("div", { class: "list" }, ...context.order.map((id) => {
-          const item = draft.appliances[id];
-          const row = h("button", { class: "row", type: "button", "aria-pressed": String(item.enabled) },
-            icon(id), h("span", { class: "grow" }, T.names[id]), h("span", { class: "check", "aria-hidden": "true" }));
-          row.addEventListener("click", () => {
-            item.enabled = !item.enabled; row.setAttribute("aria-pressed", String(item.enabled)); buildScreens();
+        h("div", { class: "list" }, ...context.order.map((id) => Controls.switchRow({
+          label: T.names[id], icon: icon(id), checked: draft.appliances[id].enabled,
+          onChange: (on) => {
+            draft.appliances[id].enabled = on; buildScreens();
             next.disabled = !chosen().length; message.textContent = chosen().length ? "" : T.needOne; save();
-          });
-          return row;
-        })), h("p", { class: "hint" }, T.skipText)];
+          },
+        }))), h("p", { class: "hint" }, T.skipText)];
     },
     appliance(screen) {
       const id = screen.id, item = draft.appliances[id], habits = context.draft_habits[id];
       const name = T.names[id].toLowerCase();
-      const options = h("div", { class: "list", role: "radiogroup" });
-      const paint = () => options.replaceChildren(...[...Object.keys(habits), ...(item.habit === "custom" ? ["custom"] : [])].map((habit) => {
-        const row = h("button", { class: "row choice", type: "button", role: "radio", "aria-checked": String(item.habit === habit) },
-          h("span", { class: "grow" }, habitName(id, habit), h("small", {}, habit === "custom" ? habitHint(habit, [item.start_after, item.finish_by, item.finish_next_day]) : habitHint(habit, habits[habit]))),
-          h("span", { class: "check radio", "aria-hidden": "true" }));
-        row.addEventListener("click", () => { if (habit !== "custom") { item.habit = habit; applyHabit(item, habits[habit]); paint(); preciseRows(); save(); } });
-        return row;
+      const options = () => [...Object.keys(habits), ...(item.habit === "custom" ? ["custom"] : [])].map((habit) => ({
+        value: habit, label: habitName(id, habit),
+        hint: habit === "custom" ? habitHint(habit, [item.start_after, item.finish_by, item.finish_next_day]) : habitHint(habit, habits[habit]),
       }));
+      let group = null;
+      const paint = (keepFocus) => {
+        const fresh = Controls.choiceList({ name: fill(T.when, { a: name }), options: options(), value: item.habit, onChange: (habit) => {
+          item.habit = habit; applyHabit(item, habits[habit]); paint(true); preciseRows(); save();
+        } });
+        if (group) group.replaceWith(fresh);
+        group = fresh;
+        if (keepFocus) fresh.querySelector('[aria-checked="true"]').focus();
+      };
+      const timeRow = (text, value, onChange) => Controls.timeRow({ label: text, value, onChange });
+      const edited = () => { item.habit = "custom"; paint(false); save(); };
       const precise = h("details", { class: "precise" }, h("summary", {}, T.precise));
       const preciseRows = () => precise.replaceChildren(h("summary", {}, T.precise), h("div", { class: "list" },
-        h("div", { class: "row" }, h("span", { class: "grow" }, T.notBefore), stepper({ name: T.notBefore, value: parse(item.start_after), min: 0, max: 1380, step: 30, empty: T.anytime, start: 480,
-          onchange: (v) => { item.start_after = v === null ? null : clock(v); item.habit = "custom"; paint(); save(); } })),
-        h("div", { class: "row" }, h("span", { class: "grow" }, T.by), stepper({ name: T.by, value: finishOf(item), min: 360, max: 2160, step: 30, empty: null, start: 1320,
-          onchange: (v) => { setFinish(item, v); item.habit = "custom"; paint(); save(); } }))));
+        Controls.switchRow({ label: T.limitStart, checked: !!item.start_after, onChange: (on) => {
+          item.start_after = on ? (item.start_after || "08:00") : null; edited(); preciseRows();
+        } }),
+        item.start_after ? timeRow(T.notBefore, item.start_after, (v) => { item.start_after = v; edited(); }) : null,
+        timeRow(T.by, item.finish_by, (v) => { item.finish_by = v; edited(); }),
+        h("div", { class: "row" }, h("span", { class: "grow" }, T.on), Controls.segmented({ name: T.on,
+          options: [{ value: "today", label: T.today }, { value: "tomorrow", label: T.tomorrowDay }],
+          value: item.finish_next_day ? "tomorrow" : "today", onChange: (day) => { item.finish_next_day = day === "tomorrow"; edited(); } }))));
       preciseRows();
-      const size = h("details", { class: "precise" }, h("summary", {}, T.sizeTitle), h("p", { class: "secondary" }, T.sizeText),
+      const size = h("details", { class: "precise" }, h("summary", {}, T.sizeTitle), h("p", { class: "hint" }, T.sizeText),
         h("div", { class: "list" },
           h("label", { class: "row" }, h("span", { class: "grow" }, T.energy), number(item.energy_kwh, fill(T.standard, { v: decimal(item.default_energy_kwh) }), (v) => { item.energy_kwh = v; save(); })),
           h("label", { class: "row" }, h("span", { class: "grow" }, T.minutes), number(item.duration_minutes, fill(T.standard, { v: item.default_duration_minutes }), (v) => { item.duration_minutes = v; save(); }))));
       size.open = item.energy_kwh != null || item.duration_minutes != null;
       precise.open = item.habit === "custom";
-      paint();
-      return [h("h1", {}, fill(T.when, { a: name })), options, precise, size];
+      paint(false);
+      return [h("h1", {}, fill(T.when, { a: name })), group, precise, size];
     },
     cooking() {
       const cook = () => draft.cooking || (draft.cooking = { start: "17:30", end: "19:30" });
-      const toggle = h("button", { class: "row", type: "button", "aria-pressed": String(!!draft.cooking) }, h("span", { class: "grow" }, T.cooks), h("span", { class: "check", "aria-hidden": "true" }));
+      const timeRow = (text, value, onChange) => Controls.timeRow({ label: text, value, onChange });
       const times = h("div", { class: "list" },
-        h("div", { class: "row" }, h("span", { class: "grow" }, T.cookFrom), stepper({ name: T.cookFrom, value: parse(cook().start), min: 360, max: 1380, step: 30, empty: null, start: 1050, onchange: (v) => { cook().start = clock(v); save(); } })),
-        h("div", { class: "row" }, h("span", { class: "grow" }, T.cookTo), stepper({ name: T.cookTo, value: parse(cook().end), min: 360, max: 1425, step: 30, empty: null, start: 1170, onchange: (v) => { cook().end = clock(v); save(); } })));
+        timeRow(T.cookFrom, cook().start, (v) => { cook().start = v; save(); }),
+        timeRow(T.cookTo, cook().end, (v) => { cook().end = v; save(); }));
       times.hidden = !draft.cooking;
-      toggle.addEventListener("click", () => {
-        if (draft.cooking) draft.cooking = null; else cook();
-        toggle.setAttribute("aria-pressed", String(!!draft.cooking)); times.hidden = !draft.cooking; save();
-      });
+      const toggle = Controls.switchRow({ label: T.cooks, checked: !!draft.cooking, onChange: (on) => {
+        if (on) cook(); else draft.cooking = null;
+        times.hidden = !on; save();
+      } });
       const more = h("details", { class: "precise" }, h("summary", {}, T.more2), h("div", { class: "list" },
         h("label", { class: "row" }, h("span", { class: "grow" }, T.fuse),
           number(draft.fuse_amps, fill(T.standard, { v: draft.default_fuse_amps }), (v) => { draft.fuse_amps = v; save(); }))),
@@ -189,10 +180,10 @@
       return [h("h1", {}, T.day), box];
     },
     done() {
-      return [h("div", { class: "success", "aria-hidden": "true" }, "✓"), h("h1", { class: "center" }, T.saved),
+      return [h("div", { class: "success", "aria-hidden": "true" }), h("h1", { class: "center" }, T.saved),
         h("div", { class: "list" }, ...chosen().map((id) => {
           const item = draft.appliances[id];
-          return h("div", { class: "row" }, icon(id), h("span", { class: "grow" }, h("b", {}, T.names[id]), h("small", {}, item.habit === "custom" || item.habit === "any" ? habitHint("custom", [item.start_after, item.finish_by, item.finish_next_day]) : habitName(id, item.habit))));
+          return h("div", { class: "row with-icon" }, icon(id), h("span", { class: "grow" }, h("b", {}, T.names[id]), h("small", {}, item.habit === "custom" || item.habit === "any" ? habitHint("custom", [item.start_after, item.finish_by, item.finish_next_day]) : habitName(id, item.habit))));
         })),
         h("p", { class: "secondary" }, T.savedText),
         h("details", { class: "precise" }, h("summary", {}, T.savedWhere),
@@ -203,28 +194,10 @@
   function showRetry(action) { retry = action; $("retry").hidden = false; }
   $("retry").addEventListener("click", () => { if (retry) retry(); });
 
-  // Fritsch-Carlson monotone cubic through the points: it passes through every point.
-  function monotone(pts) {
-    const n = pts.length, dx = [], m = [], t = new Array(n);
-    for (let i = 0; i < n - 1; i++) { dx.push(pts[i + 1][0] - pts[i][0]); m.push((pts[i + 1][1] - pts[i][1]) / dx[i]); }
-    t[0] = m[0]; t[n - 1] = m[n - 2];
-    for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
-    for (let i = 0; i < n - 1; i++) {
-      if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
-      const a = t[i] / m[i], b = t[i + 1] / m[i], r = a * a + b * b;
-      if (r > 9) { const k = 3 / Math.sqrt(r); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
-    }
-    let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
-    for (let i = 0; i < n - 1; i++) {
-      const h3 = dx[i] / 3;
-      d += `C${(pts[i][0] + h3).toFixed(1)},${(pts[i][1] + t[i] * h3).toFixed(1)} ${(pts[i + 1][0] - h3).toFixed(1)},${(pts[i + 1][1] - t[i + 1] * h3).toFixed(1)} ${pts[i + 1][0].toFixed(1)},${pts[i + 1][1].toFixed(1)}`;
-    }
-    return d;
-  }
-
   function dayView(preview) {
     const compact = matchMedia("(orientation: landscape) and (max-height: 500px)").matches;
-    const W = 360, left = 6, right = 354, skyTop = 8, skyH = compact ? 44 : 84, gap = 8, laneH = compact ? 30 : 34;
+    // One viewBox unit is one pixel, so the small text stays at its real size on any phone.
+    const W = Math.round(Math.min(Math.max((compact ? panel.clientWidth / 2 : panel.clientWidth) - 40, 270), 520)), left = 6, right = W - 6, skyTop = 8, skyH = compact ? 44 : 84, gap = 8, laneH = compact ? 30 : 34;
     const lanes = Math.max(preview.runs.length, 1), laneTop = skyTop + skyH + gap, axisY = laneTop + lanes * laneH + 6, H = axisY + 22;
     const span = Math.max(preview.to_h - preview.from_h, 1), x = (hour) => left + ((hour - preview.from_h) / span) * (right - left);
     const color = (id) => COLORS[context.order.indexOf(id) % COLORS.length];
@@ -232,21 +205,24 @@
     const runText = (run) => (run.start_h >= 24 ? `${T.tomorrowMark} ${run.start}–${run.end}` : run.end_h >= 24 ? `${run.start}–${run.end}${mark}` : fill(T.runs, { s: run.start, e: run.end }));
     const summary = preview.runs.map((run) => `${T.names[run.id]} ${runText(run)}`).join(", ");
     const el = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": `${T.day}. ${summary}` });
-    el.append(svg("rect", { x: 0, y: 0, width: W, height: H, rx: 12, fill: "#1c1c1e" }),
-      svg("rect", { x: left, y: laneTop, width: right - left, height: lanes * laneH, rx: 6, fill: "rgba(255,255,255,0.05)" }));
+    el.append(svg("rect", { class: "back", x: 0, y: 0, width: W, height: H, rx: 12 }),
+      svg("rect", { class: "lanes", x: left, y: laneTop, width: right - left, height: lanes * laneH, rx: 6 }));
     // Expensive hours: the dearest quarter of the known prices, drawn in the sky strip only.
     const prices = preview.curve.map((q) => q.buy).sort((p, q) => p - q), cutoff = prices[Math.floor(prices.length * 0.75)];
     let band = null;
-    const closeBand = (to) => { if (band !== null) el.append(svg("rect", { x: x(band), y: skyTop, width: Math.max(x(to) - x(band), 1), height: skyH, fill: "rgba(255,69,58,0.22)" })); band = null; };
+    const closeBand = (to) => { if (band !== null) el.append(svg("rect", { x: x(band), y: skyTop, width: Math.max(x(to) - x(band), 1), height: skyH, class: "expensive" })); band = null; };
     for (const q of preview.curve) { if (q.buy >= cutoff && q.buy > preview.median_buy * 1.05) { if (band === null) band = q.h; } else closeBand(q.h); }
     closeBand(preview.curve[preview.curve.length - 1].h + 0.25);
     // One time axis for both strips: a line every three hours, labelled with the clock.
     for (let hour = Math.ceil(preview.from_h / 3) * 3; hour <= preview.to_h; hour += 3) {
-      el.append(svg("line", { x1: x(hour), y1: skyTop, x2: x(hour), y2: axisY - 6, stroke: "rgba(255,255,255,0.12)" }));
-      const t = svg("text", { x: x(hour), y: axisY + 10, "text-anchor": x(hour) > W - 16 ? "end" : x(hour) < 16 ? "start" : "middle", class: "tick" }); t.textContent = pad(((hour % 24) + 24) % 24); el.append(t);
+      el.append(svg("line", { x1: x(hour), y1: skyTop, x2: x(hour), y2: axisY - 6, class: "grid" }));
+      const t = svg("text", { x: x(hour), y: axisY + 10, "text-anchor": x(hour) > W - 16 ? "end" : x(hour) < 16 ? "start" : "middle", class: "tick" }); t.textContent = pad(((hour % 24) + 24) % 24);
+      // Lines every three hours, labels every six: the same steps on every width.
+      if (((hour % 6) + 6) % 6 === 0) el.append(t);
+
     }
     if (preview.from_h < 24 && preview.to_h > 24) {
-      el.append(svg("line", { x1: x(24), y1: skyTop, x2: x(24), y2: axisY - 6, stroke: "rgba(255,255,255,0.45)", "stroke-dasharray": "3 3" }));
+      el.append(svg("line", { x1: x(24), y1: skyTop, x2: x(24), y2: axisY - 6, class: "midnight", "stroke-dasharray": "3 3" }));
       const m = svg("text", { x: x(24) + 4, y: skyTop + 11, class: "tick" }); m.textContent = T.tomorrowMark; el.append(m);
     }
     // The sun, drawn only where it is known: one value per hour (the mean of its
@@ -258,18 +234,18 @@
     const runs = [];
     for (const k of keys) { const pt = { h: k + 0.5, w: hourly.get(k).reduce((p, q) => p + q, 0) / hourly.get(k).length }; if (runs.length && k - runs[runs.length - 1].k === 1) runs[runs.length - 1].pts.push(pt); else runs.push({ k, pts: [pt] }); runs[runs.length - 1].k = k; }
     const yOf = (w) => skyTop + skyH - 4 - (w / peak) * (skyH - 22);
-    for (const run of runs) if (run.pts.length > 1) el.append(svg("path", { d: monotone(run.pts.map((pt) => [x(pt.h), yOf(pt.w)])), fill: "none", stroke: "#ffb340", "stroke-width": 2, "stroke-linejoin": "round" }));
+    for (const run of runs) if (run.pts.length > 1) el.append(svg("path", { d: Controls.smoothPath(run.pts.map((pt) => [x(pt.h), yOf(pt.w)])), fill: "none", class: "sunline", "stroke-width": 2, "stroke-linejoin": "round" }));
     // Appliances: one lane each on the same axis, named above the bar.
     preview.runs.forEach((run, row) => {
       const y = laneTop + row * laneH, from = x(run.start_h), width = Math.max(x(run.end_h) - from, 3);
       const name = svg("text", { class: "lane", x: Math.min(from, right - 2 - T.names[run.id].length * 7.2), y: y + 13 }); name.textContent = T.names[run.id];
-      el.append(name, svg("rect", { x: from, y: y + 18, width, height: 10, rx: 3, fill: color(run.id) }));
+      el.append(name, svg("rect", { x: from, y: y + 18, width, height: 10, rx: 3, style: `fill:${color(run.id)}` }));
     });
     const key = (swatch, text) => h("span", { class: "key" }, h("i", { style: `background:${swatch}` }), text);
     const s = preview.sources;
     const forDay = T.forDay[preview.day] + " ";
     const source = forDay + (s.prices === "stored" ? (s.sun === "stored" ? T.srcStoredBoth : T.srcStoredPrices) : (s.sun === "stored" ? T.srcStoredSun : T.srcExample));
-    return [h("p", { class: "secondary" }, source), h("div", { class: "daygrid" }, h("div", {}, el, h("p", { class: "legend" }, key("#ffb340", T.sun), key("rgba(255,69,58,0.55)", T.price))),
+    return [h("p", { class: "secondary" }, source), h("div", { class: "daygrid" }, h("div", {}, el, h("p", { class: "legend" }, key("var(--orange)", T.sun), key("color-mix(in srgb, var(--red) 55%, transparent)", T.price))),
       h("ul", { class: "runs" },
         ...preview.runs.map((run) => h("li", {}, h("i", { class: "dot", style: `background:${color(run.id)}` }),
           h("b", {}, T.names[run.id]), " ", runText(run), h("br"),
@@ -277,7 +253,7 @@
         ...preview.awaiting.map((id) => h("li", {}, h("i", { class: "dot", style: `background:${color(id)}` }), h("b", {}, T.names[id]), h("br"), h("span", { class: "secondary" }, T.awaiting))),
         ...preview.unplaced.map((id) => h("li", {}, h("i", { class: "dot", style: `background:${color(id)}` }), h("b", {}, T.names[id]), h("br"), h("span", { class: "secondary" }, T.nothing)))))];
   }
-  const COLORS = ["#0a84ff", "#30d158", "#bf5af2", "#40c8e0"];
+  const COLORS = ["var(--accent)", "var(--green)", "var(--purple)", "var(--teal)"];
 
   next.addEventListener("click", async () => {
     if (busy) return;

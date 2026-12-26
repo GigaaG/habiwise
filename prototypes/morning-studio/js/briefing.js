@@ -401,11 +401,15 @@
     var a = c.advice;
     var lateBy = a.lateBySeconds === null ? null : Math.round(a.lateBySeconds / 60);
     var latestArrival = hhmm(a.latestArrival);
-    var common = { minutes: j.minutes, arriveAt: hhmm(j.arrival), delayMinutes: delay, cause: a.cause, lateByMinutes: lateBy, latestArrival: latestArrival };
+    // "Leaving now" means now, not when the estimate was retrieved: the arrival is the
+    // clock plus the journey. A later departure keeps its own scheduled arrival.
+    var nowMin = toMin(localParts(now).time);
+    var arrivesNow = function (minutes) { return fromMin((nowMin + minutes) % DAY); };
+    var common = { minutes: j.minutes, arriveAt: arrivesNow(j.minutes), delayMinutes: delay, cause: a.cause, lateByMinutes: lateBy, latestArrival: latestArrival };
 
     var alternatives = c.alternatives.map(function (alt, i) {
       return { id: "alt" + i, name: "Alternatief via " + roadsText(alt.roads), minutes: alt.minutes, deltaMinutes: alt.minutes - j.minutes,
-        arriveAt: hhmm(alt.arrival), sooner: alt.sooner, roads: alt.roads, km: alt.km };
+        arriveAt: arrivesNow(alt.minutes), sooner: alt.sooner, roads: alt.roads, km: alt.km };
     });
     var later = c.later.map(function (d) {
       return d.available
@@ -419,7 +423,7 @@
       advice = { kind: "commute-stale", tone: "info", params: { minutes: j.minutes, departAt: hhmm(j.departure), calculatedAt: calculatedAt } };
     } else if (a.action === "take_alternative" && chosen && chosen.kind === "alternative") {
       var alt = alternatives[chosen.index];
-      advice = { kind: "commute-alternative", tone: "caution", params: Object.assign({}, common, { route: roadsText(alt.roads), minutes: alt.minutes, arriveAt: alt.arriveAt, soonerMinutes: alt.sooner, baseArriveAt: hhmm(j.arrival) }) };
+      advice = { kind: "commute-alternative", tone: "caution", params: Object.assign({}, common, { route: roadsText(alt.roads), minutes: alt.minutes, arriveAt: alt.arriveAt, soonerMinutes: alt.sooner, baseArriveAt: arrivesNow(j.minutes) }) };
     } else if (a.action === "leave_later" && chosen && chosen.kind === "later") {
       var d = later.filter(function (x) { return x.minutesAhead === chosen.minutesAhead; })[0];
       advice = { kind: "commute-later", tone: "caution", params: Object.assign({}, common, { departAt: d.departAt, minutes: d.minutes, arriveAt: d.arriveAt, soonerMinutes: d.sooner, savedMinutes: j.minutes - d.minutes, sameRoads: d.sameRoads }) };
@@ -444,7 +448,7 @@
       provenance: { status: stale ? "stale" : "real", source: "HERE Routing, NDW", sourceLabel: "Berekend om " + calculatedAt, asOf: c.retrievedAt },
       live: true,
       yourRoute: c.preferred,
-      journey: { minutes: j.minutes, normalMinutes: reference, typicalKnown: j.typicalMinutes !== null, delayMinutes: delay, arriveIfLeavingNow: hhmm(j.arrival), departAt: hhmm(j.departure), roads: j.roads, km: j.km },
+      journey: { minutes: j.minutes, normalMinutes: reference, typicalKnown: j.typicalMinutes !== null, delayMinutes: delay, arriveIfLeavingNow: arrivesNow(j.minutes), departAt: hhmm(j.departure), roads: j.roads, km: j.km },
       alternatives: alternatives,
       later: later,
       advice: advice,
@@ -662,6 +666,7 @@
     clothing: "jacket", umbrella: "umbrella", raincoat: "raincoat", frost: "frost",
     "dishwasher-delay": "dishwasher", "dishwasher-anytime": "dishwasher", "dishwasher-solar": "dishwasher",
     "washer-today": "washer", "washer-postpone": "washer", "washer-solar": "washer",
+    "dishwasher-planned": "dishwasher", "washer-planned": "washer",
     "dryer-today": "dryer", "robot-vacuum-today": "robot-vacuum",
   };
   var TIMES = ["from", "until", "at", "startAt", "finishAt", "tomorrowStartAt", "tomorrowFinishAt"];
@@ -908,6 +913,71 @@
     return solarBlock(null, live, today);
   }
 
+  // ---- day context ------------------------------------------------------------
+  // Python lists the parts of the day and the commute window for the local day
+  // (`context` in the snapshot); this only selects the part that contains `now`.
+  // Without a usable context (an older snapshot, one from yesterday, a
+  // demonstration) the same default boundaries are applied to the clock, and
+  // nothing about the commute is hidden.
+  var DEFAULT_PARTS = [["night", 0], ["morning", 300], ["midday", 720], ["dinner", 1020], ["evening", 1200]];
+
+  function dayContext(ctx, now, nowMin) {
+    var ms = now.getTime();
+    if (ctx && ctx.validUntil && ms < Date.parse(ctx.validUntil) && ctx.phases && ctx.phases.length) {
+      var part = ctx.phases.filter(function (p) { return Date.parse(p.from) <= ms && ms < Date.parse(p.until); })[0];
+      if (part) {
+        return {
+          known: true,
+          part: part.id,
+          date: ctx.date,
+          dayType: ctx.dayType,
+          freeBecause: ctx.freeBecause || null,
+          weekday: ctx.weekday || null,
+          commuteRelevant: !!(ctx.commute && ctx.commute.window && Date.parse(ctx.commute.window.relevantFrom) <= ms && ms < Date.parse(ctx.commute.window.relevantUntil)),
+          tomorrow: ctx.tomorrow || null,
+        };
+      }
+    }
+    var id = DEFAULT_PARTS.filter(function (p) { return nowMin >= p[1]; }).pop()[0];
+    return { known: false, part: id, date: null, dayType: null, freeBecause: null, weekday: null, commuteRelevant: true, tomorrow: null };
+  }
+
+  /** Tomorrow's outlook from the stored hourly forecast, or null when it is not covered. */
+  function tomorrowOutlook(hourly, tomorrow) {
+    if (!tomorrow || !hourly) return null;
+    var hours = hourly.filter(function (h) { return h.validAt.slice(0, 10) === tomorrow.date; });
+    // Daytime has to be covered; a forecast that ends at breakfast says nothing about tomorrow.
+    var daytime = hours.filter(function (h) { var hr = Number(h.validAt.slice(11, 13)); return hr >= 7 && hr <= 22; });
+    if (daytime.length < 12) return null;
+    var temps = daytime.map(function (h) { return h.temperatureC; }).filter(function (t) { return t !== null; });
+    if (!temps.length) return null;
+    var wet = daytime.filter(function (h) { return h.precipitationMm >= 0.2; });
+    var mid = daytime.filter(function (h) { return h.validAt.slice(11, 13) === "13"; })[0] || daytime[0];
+    return {
+      minC: Math.min.apply(null, temps), maxC: Math.max.apply(null, temps),
+      rain: wet.length >= 2, rainFrom: wet.length >= 2 ? wet[0].validAt.slice(11, 16) : null,
+      condition: mid.condition || null,
+    };
+  }
+
+  // ---- what matters now ---------------------------------------------------------
+  // The first scene shows at most three cards, chosen for the part of the day by
+  // the policy Python publishes in `context.cards` (day_context.py). Without a
+  // policy (an older snapshot) nothing is filtered.
+  function cardGroup(a, policy) {
+    var groups = policy.groups;
+    for (var g in groups) {
+      if (groups[g].some(function (prefix) { return a.kind.indexOf(prefix) === 0; })) return g;
+    }
+    return a.tone === "alert" ? "weather-alert" : "weather";
+  }
+
+  function selectCards(part, advice, policy) {
+    if (!policy) return advice;
+    var allowed = policy.phases[part] || policy.phases.morning;
+    return advice.filter(function (a) { return allowed.indexOf(cardGroup(a, policy)) >= 0; }).slice(0, policy.max);
+  }
+
   /**
    * buildLive(base, live, options) -> briefing for the actual household.
    * base: a scenario used only for the parts without a real source (mobility,
@@ -939,10 +1009,40 @@
     else if (frost) headlineValue = { kind: "frost", params: { minC: frost.params.minC } };
     else if (rain || c.condition === "rain" || c.condition === "heavy-rain") headlineValue = { kind: "rain", params: { dryFrom: null } };
     else headlineValue = { kind: "calm", params: { condition: c.condition, maxC: c.maxC } };
+    var day = dayContext(live.context, now, nowMin);
+    // From dinner on the day's high lies behind us; the current temperature says more.
+    // "Later tot X" is only true while it still gets noticeably warmer.
+    if (c && headlineValue.kind === "calm") {
+      headlineValue.params.nowC = c.temperatureC;
+      headlineValue.params.later = (day.part === "morning" || day.part === "midday") && c.maxC - c.temperatureC >= 2;
+    }
+    // A free day is said once the weather has nothing urgent to add; in the
+    // evening the next day takes over the headline.
+    if (c && headlineValue.kind === "calm" && day.known && day.dayType === "free" && (day.part === "morning" || day.part === "midday")) {
+      headlineValue = { kind: "free-day", params: { nowC: c.temperatureC, later: c.maxC - c.temperatureC >= 2, reason: day.freeBecause || (day.weekday === "sat" || day.weekday === "sun" ? null : "day-off"), condition: c.condition, maxC: c.maxC } };
+    }
+    // "Neem de tijd" belongs to the morning rush; later in the day frost is a plain warning.
+    if (headlineValue.kind === "frost" && day.part !== "morning") headlineValue.params.later = true;
+    if (c && headlineValue.kind !== "weather-stale" && day.known && day.part === "evening" && day.tomorrow) {
+      var outlook = tomorrowOutlook(live.weather && live.weather.hourly, day.tomorrow);
+      headlineValue = { kind: "tomorrow", params: Object.assign({
+        known: !!outlook,
+        // An ordinary weekend says nothing new; a holiday, a day off or a free weekday does.
+        free: day.tomorrow.dayType === "free" && (!!day.tomorrow.freeBecause || ["sat", "sun"].indexOf(day.tomorrow.weekday) < 0), reason: day.tomorrow.freeBecause, weekday: day.tomorrow.weekday,
+      }, outlook || {}) };
+    }
 
-    var rise = solar.provenance.status === "unavailable" ? null : toMin(solar.sunrise);
-    var phase = rise === null ? (nowMin < 7 * 60 ? "night" : nowMin < 9 * 60 ? "dawn" : "day")
-      : nowMin < rise - 40 ? "night" : nowMin < rise + 50 ? "dawn" : "day";
+    // The sky follows the sun: dark before dawn and after dusk, warm around both.
+    var sunUp = solar.provenance.status === "unavailable";
+    var rise = sunUp ? null : toMin(solar.sunrise);
+    var set = sunUp ? null : toMin(solar.sunset);
+    var phase, skyPhase;
+    if (rise === null) {
+      phase = nowMin < 7 * 60 ? "night" : nowMin < 9 * 60 ? "dawn" : nowMin < 17 * 60 ? "day" : nowMin < 18 * 60 + 30 ? "dusk" : "night";
+    } else {
+      phase = nowMin < rise - 40 ? "night" : nowMin < rise + 50 ? "dawn" : nowMin < set - 40 ? "day" : nowMin < set + 40 ? "dusk" : "night";
+    }
+    skyPhase = phase === "dusk" ? "dawn" : phase; // dusk shares the warm horizon of dawn
     var cond = c ? c.condition : null;
     var sky = cond === "rain" || cond === "heavy-rain" ? "rain"
       : cond === "clear" && c.temperatureC <= 0 ? "frost" : cond === "clear" ? "clear" : "cloudy";
@@ -954,7 +1054,9 @@
     // the labelled demonstration traffic stays, as before.
     var commute = live.commute || null;
     var demoTraffic = !commute || (commute.provenance === "unavailable" && commute.reason === "not-configured");
-    var mobilityValue = demoTraffic ? demo.mobility : liveMobility(commute, now);
+    // Commute advice only belongs to the routine's commute window: outside it
+    // (afternoon, evening, free days) it disappears instead of ageing on screen.
+    var mobilityValue = !day.commuteRelevant ? null : demoTraffic ? demo.mobility : liveMobility(commute, now);
     // Stale travel time is not a recommendation: it joins the other cards in
     // normal order instead of leading the morning screen.
     var commuteLive = mobilityValue && mobilityValue.live ? mobilityValue : null;
@@ -970,6 +1072,8 @@
       return Object.assign({}, a, { pinned: a.tone === "alert" || a.tone === "caution" });
     }).concat(morningAdvice);
 
+    morningAdvice = selectCards(day.part, morningAdvice, day.known ? live.context.cards : null);
+
     var briefing = Object.assign({}, demo, {
       generatedAt: asOf,
       context: Object.assign({}, demo.context, {
@@ -978,10 +1082,12 @@
         date: local.date,
         localTime: local.time,
         now: asOf,
-        dayType: [0, 6].indexOf(new Date(local.date + "T12:00:00Z").getUTCDay()) >= 0 ? "weekend" : "workday",
+        dayType: day.known ? day.dayType : [0, 6].indexOf(new Date(local.date + "T12:00:00Z").getUTCDay()) >= 0 ? "weekend" : "workday",
         workLocation: null,
+        dayPart: day.part,
+        freeDay: day.known ? day.dayType === "free" : null,
       }),
-      morning: { headline: headlineValue, atmosphere: { phase: phase, sky: sky, key: phase + "-" + sky }, advice: morningAdvice },
+      morning: { headline: headlineValue, atmosphere: { phase: phase, sky: sky, key: skyPhase + "-" + sky }, advice: morningAdvice },
       weather: weather,
       mobility: mobilityValue,
       household: household,

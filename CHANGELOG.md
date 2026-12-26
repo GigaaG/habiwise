@@ -2,6 +2,55 @@
 
 ## Unreleased
 
+- Appliance advice marks a washer, dryer or robot run that quiet hours (before 07:00) kept
+  out of a cheaper night with `daytimeOnly`; the studio then says "Goedkoopst overdag"
+  instead of "Goedkoopste stroom". The map attribution no longer overlaps the scale bar.
+- Morning Studio follows the day (Task 032, #85). A new `context` block in the snapshot
+  lists the local date, the day type, the parts of the day (night, morning, midday,
+  dinner, evening) with their start and end, tomorrow's day type and the window in which
+  commute advice is relevant, so the studio follows the clock without another provider
+  request. Dutch public holidays (Easter-based ones calculated; Bevrijdingsdag every five
+  years) count as free days; `--routines routines.local.toml` changes workdays, the parts
+  of the day and the commute window, switches holidays off and lists single days off.
+  Screens (Vandaag): the first scene is named *Ochtend*, *Middag*, *Avond* or *Nacht*;
+  commute advice, the stale-travel card and *Onderweg* disappear outside the commute
+  window, on weekends, days off and holidays; a free day is greeted; from 20:00 the
+  summary describes tomorrow's weather and free day, or says there is no forecast.
+  The first scene shows at most three cards chosen for the part of the day (policy in
+  `context.cards`, `day_context.select_cards`; no clothing or commute after the morning),
+  stands alone centred when there is nothing to show, headlines use whole degrees and say
+  "later tot" only when it still gets warmer, and the sky follows sunrise and sunset.
+  Appliance cards now read the same everywhere (first scene and Thuis): the machine is
+  always in the title ("Vaatwasser om 12:15", "Wasmachine morgen om 12:00", "Vaatwasser kan
+  nu aan") and the line gives the planner's reason ("Goedkoopste stroom, klaar om 14:00",
+  "Vooral eigen zon, klaar om 15:00"). Fix: a dishwasher or washer whose habit reaches into
+  tomorrow ("at night, ready for breakfast") is planned in the evening even when the
+  price-only baseline with its 18:00 deadline no longer exists; such cards have the new
+  kind `dishwasher-planned` / `washer-planned`.
+  The washing machine, dryer and robot vacuum are not started while people sleep when no
+  start time is named: earliest 07:00 (`QUIET_START`), so "it does not matter" no longer
+  means midnight; a postponed wash starts tomorrow at 07:00 at the earliest. Households
+  that name a start (for example 21:00) keep it. Amounts appear only on Thuis. "Vertrek nu"
+  and the alternatives compute their arrival from the clock, not from when the estimate was
+  retrieved.
+  Additive snapshot key, no version change. Not included: school holidays (#28),
+  presence detection, other countries' holidays and a calendar.
+
+- Wizard text contrast: darker secondary, warning and destructive text in light mode (4.5:1 and up, computed), and rows with a stepper or a field no longer turn grey while focused.
+- Morning Studio map labels no longer overlap each other, the edge, the home marker or the map's own badge and scale. Appliance chart hour labels every six hours; icon-row separators start at the text on small phones.
+- Wizard polish: flat accent button, soft fade under the back button, equal button height in both wizards, separators aligned with text, roofs as two calm rows, fewer hour labels on narrow charts. Morning Studio map labels enlarged for TV distance.
+- Restyle the wizard controls after the iOS 26 shape language: capsule buttons and segments, 24 px list corners, 63 by 28 switches, a glass back button, a soft fade above the action button, a 24-hour wheel time picker that ignores the browser language, one progress track and one chart style in both wizards, lighter chart grid lines. No pressed highlight on switch rows. Morning Studio: no tab underline, one-line rain chart labels.
+- Give both setup wizards one set of iOS-style controls (`prototypes/shared/`,
+  [Wizard controls](docs/wizard-controls.md)): switches for on/off questions
+  (appliances, cooking, an earliest start), a checkmark list for the daily habit,
+  the system time picker instead of a stepper (minutes snap to a quarter hour),
+  Today/Tomorrow and day choices as segmented controls, menu rows for mounting and
+  shade (shade no longer cycles on tap), a stepper pill for the panel count, light and dark
+  appearance, correct accessibility roles with arrow keys, and chart text that
+  stays at its real size on a small phone. Morning Studio: text below 23 pt raised to
+  23 pt except map labels, the sunset line wraps inside its panel, the "Fictieve route"
+  label no longer covers the route attribution. Breaking: the wizards load
+  `/controls.css` and `/controls.js` (served from `prototypes/shared`).
 - Planner tie-break: between equally cheap starts that the sun fully covers, the run now
   sits where the sun has the most spare (not simply the earliest start); without sun the
   earliest start stays.

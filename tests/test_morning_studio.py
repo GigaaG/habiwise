@@ -3,6 +3,7 @@ import socket
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 import pytest
 from _energy_support import SELECTION, TODAY, quarters, state
@@ -100,6 +101,47 @@ def test_rejects_invalid_configuration_without_writing(
     output = tmp_path / "live.local.js"
     assert main([str(config), "--output-dir", str(tmp_path)], now=NOW) == 2
     assert not output.exists()
+    assert "Configuration error" in capsys.readouterr().err
+
+
+def test_snapshot_carries_the_day_context_in_the_household_timezone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _offline(monkeypatch)
+    config = _config(tmp_path, "")
+    routines = tmp_path / "routines.local.toml"
+    routines.write_text('[routines]\ncommute_until = "07:00"\n', encoding="utf-8")
+    argv = [str(config), "--output-dir", str(tmp_path)]
+    assert main([*argv, "--routines", str(routines)], now=NOW) == 0
+
+    context = _snapshot(tmp_path / "live.local.js")["context"]
+    assert isinstance(context, dict)
+    # 06:30 UTC is 07:30 in Amsterdam: Tuesday morning, but the window closed at 07:00.
+    assert (context["date"], context["phase"]) == ("2026-12-15", "morning")
+    assert context["commute"]["relevant"] is False
+    assert context["commute"]["window"]["relevantUntil"] == "2026-12-15T07:00:00+01:00"
+    assert context["origins"]["commute_until"] == "filled"
+
+
+def test_default_routines_need_no_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _offline(monkeypatch)
+    config = _config(tmp_path, "")
+    assert main([str(config), "--output-dir", str(tmp_path)], now=NOW) == 0
+    context: Any = _snapshot(tmp_path / "live.local.js")["context"]
+    assert context["commute"]["relevant"] is True and context["origins"] == {}
+
+
+def test_invalid_routines_are_rejected_without_writing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _config(tmp_path, "")
+    routines = tmp_path / "routines.local.toml"
+    routines.write_text('[routines]\nworkdays = ["someday"]\n', encoding="utf-8")
+    argv = [str(config), "--output-dir", str(tmp_path), "--routines", str(routines)]
+    assert main(argv, now=NOW) == 2
+    assert not (tmp_path / "live.local.js").exists()
     assert "Configuration error" in capsys.readouterr().err
 
 

@@ -14,7 +14,7 @@ from decimal import Decimal
 
 from habiwise.energy import Commodity, TariffInterval, Unit
 from habiwise.planned_advice import apply_plan
-from habiwise.planning_settings import PlanningSettings, default_settings
+from habiwise.planning_settings import QUIET_START, PlanningSettings, default_settings
 from habiwise.solar_advice import production_w_from_block
 from habiwise.zonneplan_cache import TOMORROW_FROM_HOUR, ClockError, State, is_due
 
@@ -114,7 +114,19 @@ def household_block(
             },
         },
     }
-    advice = appliance_advice(prices, now, timezone, tomorrow_status=tomorrow_status)
+    washer = next(
+        (a for a in (settings or default_settings()).appliances if a.id == "washer"),
+        None,
+    )
+    advice = appliance_advice(
+        prices,
+        now,
+        timezone,
+        tomorrow_status=tomorrow_status,
+        washer_from=(
+            washer.start_after if washer and washer.start_after else QUIET_START
+        ),
+    )
     production_w = production_w_from_block(production)
     if production_w is not None:
         # A fresh production forecast: plan the appliances together (see planned_advice).
@@ -139,8 +151,13 @@ def appliance_advice(
     timezone: tzinfo,
     *,
     tomorrow_status: str,
+    washer_from: time = QUIET_START,
 ) -> list[Record]:
-    """Dishwasher and washing machine starts from published prices only."""
+    """Dishwasher and washing machine starts from published prices only.
+
+    The washing machine never starts before `washer_from` (7:00 unless the
+    household names a start), neither today nor tomorrow.
+    """
     slots = _slots(prices)
     local = now.astimezone(timezone)
     earliest = _ceil(now)
@@ -176,19 +193,33 @@ def appliance_advice(
         )
 
     finish = datetime.combine(local.date(), WASHER.finish_by, timezone)
-    today = _cheapest(slots, WASHER, earliest, finish, avoid=dish_window) or (
-        _cheapest(slots, WASHER, earliest, finish)
+    washer_earliest = max(
+        earliest, datetime.combine(local.date(), washer_from, timezone)
+    )
+    today = _cheapest(slots, WASHER, washer_earliest, finish, avoid=dish_window) or (
+        _cheapest(slots, WASHER, washer_earliest, finish)
     )
     later = None
+    any_later = None
     if tomorrow_status == "published":
-        start = datetime.combine(local.date() + timedelta(days=1), time(), timezone)
-        tomorrow_finish = datetime.combine(
-            local.date() + timedelta(days=1), WASHER.finish_by, timezone
-        )
+        tomorrow = local.date() + timedelta(days=1)
+        start = datetime.combine(tomorrow, washer_from, timezone)
+        tomorrow_finish = datetime.combine(tomorrow, WASHER.finish_by, timezone)
         later = _cheapest(slots, WASHER, start, tomorrow_finish)
+        any_later = _cheapest(slots, WASHER, midnight, tomorrow_finish)
     if today is None and later is None:
         return advice
     params: Record = {"tomorrowStatus": tomorrow_status}
+    # Quiet hours keep the wash out of the night. Say so when the night was cheaper, so
+    # that the card never calls the chosen start "the cheapest" when it is not.
+    any_today = _cheapest(slots, WASHER, earliest, finish, avoid=dish_window) or (
+        _cheapest(slots, WASHER, earliest, finish)
+    )
+    if washer_from == QUIET_START and any(
+        run is not None and free is not None and free.cost < run.cost - 0.005
+        for run, free in ((today, any_today), (later, any_later))
+    ):
+        params["daytimeOnly"] = True
     if today is not None:
         params |= {
             "startAt": _instant(today.start, timezone),

@@ -89,6 +89,32 @@ def test_the_block_has_no_coordinates_and_separates_reported_from_possible(
     assert block["later"][0]["minutesAhead"] == 30
 
 
+def test_every_arrival_belongs_to_its_own_departure(tmp_path: Path) -> None:
+    """The stored arrivals are for leaving at the retrieval time, not for leaving later.
+
+    A client that shows "leave now" a few minutes after the retrieval must add the
+    journey to its own clock (the studio does); it must never show the stored arrival
+    as the arrival of a later departure.
+    """
+    block = refresh(tmp_path).block
+    journey = block["journey"]
+    departure = datetime.fromisoformat(journey["departure"])
+    assert departure.astimezone(UTC) == datetime.fromisoformat(
+        block["retrievedAt"]
+    ).astimezone(UTC)
+    # `minutes` is the duration rounded to whole minutes.
+    drive = datetime.fromisoformat(journey["arrival"]) - departure
+    assert abs(drive - timedelta(minutes=journey["minutes"])) < timedelta(seconds=30)
+    for option in block["later"]:
+        if option["available"]:
+            gap = datetime.fromisoformat(option["arrival"]) - datetime.fromisoformat(
+                option["departure"]
+            )
+            assert abs(gap - timedelta(minutes=option["minutes"])) < timedelta(
+                seconds=30
+            )
+
+
 def test_the_drawing_is_local_metres_with_the_true_shape(tmp_path: Path) -> None:
     drawing = refresh(tmp_path).block["map"]
     path = drawing["routes"][0]["path"]

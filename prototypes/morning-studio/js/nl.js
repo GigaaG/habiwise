@@ -14,6 +14,12 @@
     if (x === null || x === undefined) return "–";
     return (x < 0 ? "−" : "") + one.format(Math.abs(x)) + "°";
   }
+  // Headlines speak in whole degrees; the weather scene keeps its decimal.
+  function whole(x) {
+    if (x === null || x === undefined) return "–";
+    var r = Math.round(x);
+    return (r < 0 ? "−" : "") + Math.abs(r) + "°";
+  }
   function decimal(x) { return String(x).replace(".", ",").replace("-", "−"); }
   function list(items) {
     if (items.length <= 1) return items.join("");
@@ -58,18 +64,50 @@
     return "Goedenavond";
   }
 
+  var FREE_DAY = {
+    weekend: "Fijn weekend.",
+    "day-off": "Fijne vrije dag.",
+    "new-year": "Gelukkig nieuwjaar.",
+    easter: "Fijne paasdagen.",
+    "easter-monday": "Fijne paasdagen.",
+    "kings-day": "Fijne Koningsdag.",
+    "liberation-day": "Fijne Bevrijdingsdag.",
+    ascension: "Fijne Hemelvaartsdag.",
+    "whit-sunday": "Fijne pinksterdagen.",
+    "whit-monday": "Fijne pinksterdagen.",
+    christmas: "Fijne kerstdagen.",
+    "boxing-day": "Fijne kerstdagen.",
+  };
+
+  var HOLIDAY = {
+    "new-year": "nieuwjaarsdag", easter: "eerste paasdag", "easter-monday": "tweede paasdag", "kings-day": "Koningsdag",
+    ascension: "Hemelvaartsdag", "whit-sunday": "eerste pinksterdag", "whit-monday": "tweede pinksterdag",
+    christmas: "eerste kerstdag", "boxing-day": "tweede kerstdag", "liberation-day": "Bevrijdingsdag",
+  };
+  var WEEKDAY = { mon: "maandag", tue: "dinsdag", wed: "woensdag", thu: "donderdag", fri: "vrijdag", sat: "zaterdag", sun: "zondag" };
+
+  // The evening headline looks at tomorrow; only a covered forecast is described.
+  function tomorrow(p) {
+    var free = !p.free ? "" : HOLIDAY[p.reason] ? " Dan is het " + HOLIDAY[p.reason] + "." : p.reason === "day-off" ? " Morgen ben je vrij." : " Dan is het " + (WEEKDAY[p.weekday] || "een vrije dag") + ".";
+    if (!p.known) return "Voor morgen is nog geen weersverwachting." + free;
+    var sky = p.rain ? "regen" + (p.rainFrom ? " vanaf " + p.rainFrom : "") : (CONDITION[p.condition] || "Rustig").toLowerCase();
+    return "Morgen " + sky + ", " + (whole(p.minC) === whole(p.maxC) ? whole(p.maxC) : whole(p.minC) + " tot " + whole(p.maxC)) + "." + free;
+  }
+
   function headline(h) {
     var p = h.params;
     switch (h.kind) {
       case "traffic": return "Ongeval op de " + (p.road || "route") + ". Werk eerst even thuis.";
-      case "frost": return "Vriezend koud, kans op gladheid. Neem de tijd.";
+      case "frost": return p.later ? "Vorst tot " + whole(p.minC) + ". Kans op gladheid." : "Vriezend koud, kans op gladheid. Neem de tijd.";
       case "weather-unavailable": return "Er is nu geen actuele weersverwachting.";
       case "weather-stale": return "De weersverwachting is verouderd. Ververs de momentopname.";
       case "rain": return p.dryFrom ? "Natte start, vanaf " + p.dryFrom + " wordt het droog." : "Een natte dag. Houd een jas bij de hand.";
       case "waste": return "Vandaag wordt de " + p.label + " opgehaald.";
       case "weekend": return "Fijn weekend. Helder weer en geen haast.";
+      case "free-day": return (FREE_DAY[p.reason] || FREE_DAY.weekend) + " " + (CONDITION[p.condition] || "Rustig") + " en droog, " + (p.later || p.nowC === undefined || p.nowC === null ? "later tot " + whole(p.maxC) : "nu " + whole(p.nowC)) + ".";
+      case "tomorrow": return tomorrow(p);
       case "home": return "Thuiswerkdag. Rond de middag is stroom goedkoop.";
-      default: return (CONDITION[p.condition] || "Rustig") + " en droog, later tot " + deg(p.maxC) + ".";
+      default: return (CONDITION[p.condition] || "Rustig") + " en droog, " + (p.later || p.nowC === undefined || p.nowC === null ? "later tot " + whole(p.maxC) : "nu " + whole(p.nowC)) + ".";
     }
   }
 
@@ -85,19 +123,30 @@
   // Returns { title, detail, why } for one advice object.
   // The morning cards give the practical moment to act; savings stay on the
   // household scene and in the "Waarom" explanation.
-  var MORNING_DETAIL = {
-    "dishwasher-delay": function (p) { return "Dan klaar om " + p.finishAt + (p.beforeDinner ? ", ruim voor het eten." : "."); },
-    "dishwasher-anytime": function (p) {
-      return p.beforeDinner === false ? "Start je om " + p.startAt + ", dan is hij om " + p.finishAt + " klaar." : "Klaar vóór " + p.readyBefore + ".";
-    },
-    "dishwasher-solar": function (p) { return "Dan klaar om " + p.finishAt + planTail(p) + "."; },
-    "washer-solar": function (p) { return "Dan klaar om " + p.finishAt + planTail(p) + "."; },
-    "dryer-today": function (p) { return "Dan klaar om " + p.finishAt + planTail(p) + "."; },
-    "robot-vacuum-today": function (p) { return "Klaar om " + p.finishAt + planTail(p) + "."; },
-    "washer-postpone": function (p, a) {
-      return a.certainty === "known" && p.tomorrowStartAt ? "Morgen om " + p.tomorrowStartAt + " starten." : "Morgen starten is naar verwachting voordeliger.";
-    },
-  };
+  // ---- appliance cards ---------------------------------------------------------
+  // One shape for every machine: "<Apparaat> om <tijd>" and a line that gives the
+  // reason the planner knows, then when it is done: "Goedkoopste stroom, klaar om
+  // 14:00" or "Vooral eigen zon, klaar om 15:00". Savings stay on Thuis.
+  var APPLIANCE = { dishwasher: "Vaatwasser", washer: "Wasmachine", dryer: "Droger", "robot-vacuum": "Robotstofzuiger" };
+  function machine(kind) { return APPLIANCE[kind.replace(/-(delay|anytime|solar|today|planned|postpone)$/, "")]; }
+  function at(p, time, day) {
+    // "om 12:00"; after midnight "morgen om 12:00", or "vannacht om 01:00" in the small hours.
+    var clock = String(time).replace(" (morgen)", "");
+    if ((day || p.startDay) !== "tomorrow") return "om " + clock;
+    return (Number(clock.slice(0, 2)) < 6 ? "vannacht om " : "morgen om ") + clock;
+  }
+  // "Goedkoopste stroom" only when nothing cheaper was left out (quiet hours exclude the night).
+  function cheapest(p) { return p.daytimeOnly ? "Goedkoopst overdag" : "Goedkoopste stroom"; }
+  function planned(a) {
+    var p = a.params;
+    var reason = p.solar && p.solar.covers ? "Vooral eigen zon" : cheapest(p);
+    return {
+      title: machine(a.kind) + " " + at(p, p.startAt),
+      detail: reason + ", klaar om " + String(p.finishAt).replace(" (morgen)", "") + (p.finishDay === "tomorrow" && p.startDay !== "tomorrow" ? " (morgen)" : "") + ".",
+      why: planWhy(a),
+    };
+  }
+  var PLANNED_KINDS = ["dishwasher-solar", "washer-solar", "dryer-today", "robot-vacuum-today", "dishwasher-planned", "washer-planned"];
 
   // The plan weighs the cost of the whole programme (purchase price, and the feed-in
   // value of solar power it replaces). The card never states a saving.
@@ -112,13 +161,13 @@
       "De opbrengst is berekend, niet gemeten.";
   }
 
+  // The cards on the first scene use the same wording as Thuis.
+  // Amounts are for Thuis; the first scene says what to do and why.
   function morningAdvice(a) {
-    var copy = advice(a);
-    var detail = MORNING_DETAIL[a.kind];
-    return detail ? Object.assign({}, copy, { detail: detail(a.params, a) }) : copy;
+    return advice(a, true);
   }
 
-  function advice(a) {
+  function advice(a, brief) {
     var p = a.params;
     switch (a.kind) {
       case "clothing": {
@@ -194,56 +243,31 @@
         };
       case "dishwasher-delay":
         return {
-          title: "Vaatwasser om " + p.startAt + " starten",
-          detail: "Dan klaar om " + p.finishAt + (p.beforeDinner ? ", ruim voor het eten" : "") + ". Bespaart " + money(p.savingsEur) + ".",
+          title: "Vaatwasser " + at(p, p.startAt),
+          detail: "Goedkoopste stroom, klaar om " + p.finishAt + "." + (brief ? "" : " Bespaart " + money(p.savingsEur) + "."),
           why: (p.beforeDinner
             ? "Dit is het goedkoopste moment van vandaag waarop hij voor " + p.readyBefore + " klaar is."
             : "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. Dit is het goedkoopste moment waarop hij vandaag nog klaar is.") +
             " Op basis van de gepubliceerde tarieven van vandaag." + " Gebruik de uitgestelde start.",
         };
-      case "dishwasher-solar":
-        return {
-          title: "Start om " + p.startAt,
-          detail: "Dan klaar om " + p.finishAt + planTail(p) + ".",
-          why: planWhy(a),
-        };
-      case "washer-solar":
-        return {
-          title: "Start om " + p.startAt,
-          detail: "Dan klaar om " + p.finishAt + planTail(p) + ".",
-          why: planWhy(a),
-        };
-      case "dryer-today":
-        return {
-          title: "Start om " + p.startAt,
-          detail: "Dan klaar om " + p.finishAt + planTail(p) + ".",
-          why: planWhy(a),
-        };
-      case "robot-vacuum-today":
-        return {
-          title: "Start om " + p.startAt,
-          detail: "Klaar om " + p.finishAt + planTail(p) + ".",
-          why: planWhy(a),
-        };
       case "dishwasher-anytime":
         return {
-          title: "Vaatwasser: start wanneer het uitkomt",
-          detail: (p.beforeDinner === false ? "Start je om " + p.startAt + ", dan is hij om " + p.finishAt + " klaar." : "Klaar vóór " + p.readyBefore + ".") +
-            " Wachten scheelt minder dan " + money(0.05) + ".",
+          title: "Vaatwasser kan nu aan",
+          detail: "Prijzen liggen dicht bij elkaar, klaar om " + p.finishAt + ".",
           why: (p.beforeDinner === false ? "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. " : "") +
             "De gepubliceerde tarieven van vandaag liggen dicht bij elkaar.",
         };
       case "washer-postpone":
         if (a.certainty === "known") {
           return {
-            title: "Was kan tot morgen wachten",
-            detail: "Morgen om " + p.tomorrowStartAt + " starten" + (p.benefitEur ? " scheelt ongeveer " + money(p.benefitEur) + "." : "."),
+            title: "Wasmachine " + at(p, p.tomorrowStartAt, "tomorrow"),
+            detail: cheapest(p) + (!brief && p.benefitEur ? ", scheelt ongeveer " + money(p.benefitEur) : "") + ".",
             why: "De tarieven van morgen zijn al gepubliceerd en duidelijk lager. Dit is geen verwachting maar een vaststaand tarief.",
           };
         }
         return {
-          title: "Was kan tot morgen wachten",
-          detail: "Naar verwachting ongeveer " + money(p.benefitEur) + " voordeliger.",
+          title: "Wasmachine liever morgen",
+          detail: brief ? "Morgen is stroom naar verwachting goedkoper." : "Naar verwachting ongeveer " + money(p.benefitEur) + " voordeliger.",
           why: "Morgen wordt " + (DRIVER[p.driver] || "ander weer") + " verwacht, wat stroom meestal goedkoper maakt. De tarieven van morgen zijn nog niet bekend: ze verschijnen rond 13:00. Dit is een verwachting, geen vaststaand tarief.",
         };
       case "washer-today": {
@@ -253,8 +277,8 @@
           unknown: "Dit is het goedkoopste moment van vandaag. Of de tarieven van morgen al bekend zijn, is onzeker: de prijsgegevens zijn verouderd.",
         }[p.tomorrowStatus];
         return {
-          title: "Wasmachine vandaag om " + p.startAt,
-          detail: "Dan klaar om " + p.finishAt + "." + (whyTomorrow ? "" : " Wachten op morgen loont nauwelijks."),
+          title: "Wasmachine " + at(p, p.startAt),
+          detail: cheapest(p) + ", klaar om " + p.finishAt + ".",
           why: (whyTomorrow || "Uitstellen tot morgen levert naar verwachting hooguit " + money(p.benefitEur || 0) + " op. Dat is te weinig om de was te laten liggen. De tarieven van morgen zijn nog niet gepubliceerd."),
         };
       }
@@ -271,6 +295,7 @@
           why: "Het langste droge moment met daglicht, rond het warmste deel van de dag.",
         };
       default:
+        if (PLANNED_KINDS.indexOf(a.kind) >= 0) return planned(a);
         if (a.kind.indexOf("commute-") === 0) return commuteAdvice(a);
         return { title: a.kind, detail: "", why: "" };
     }
@@ -456,6 +481,9 @@
     clock: "De klok staat vóór het tijdstip van de opgeslagen reistijd.",
   };
 
+  // The first scene is the briefing of the moment; its name follows the part of the day.
+  var DAY_PART = { night: "Nacht", morning: "Ochtend", midday: "Middag", dinner: "Avond", evening: "Avond" };
+
   var SCENES = {
     morning: "Ochtend",
     weather: "Weer",
@@ -498,6 +526,7 @@
     mobilityReason: MOBILITY_REASON,
     newsReason: NEWS_REASON,
     scenes: SCENES,
+    sceneName: function (id, dayPart) { return id === "morning" && dayPart ? DAY_PART[dayPart] || SCENES.morning : SCENES[id]; },
     driver: DRIVER,
   };
 })((window.Habiwise = window.Habiwise || {}));

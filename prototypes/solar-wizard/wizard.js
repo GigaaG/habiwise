@@ -771,12 +771,12 @@
     const dial = s("svg", { viewBox: "-100 -100 200 200", class: "compass", role: "slider", tabindex: "0",
       "aria-label": T.direction, "aria-valuemin": 0, "aria-valuemax": 359,
       "aria-valuenow": Math.round(array.azimuth?.value ?? 180) });
-    dial.append(s("circle", { r: 98, fill: "#1c1c1e" }));
+    dial.append(s("circle", { r: 98, style: "fill: var(--surface)" }));
     const needle = s("g", {});
     T.points.forEach((name, index) => {
       const a = index * Math.PI / 4;
       dial.append(s("text", { x: 78 * Math.sin(a), y: -78 * Math.cos(a) + 6, "text-anchor": "middle",
-        fill: index % 2 ? "rgba(235,235,245,.4)" : "#fff", "font-size": index % 2 ? 13 : 18 }, name));
+        style: index % 2 ? "fill: var(--label-3)" : "fill: var(--label)", "font-size": index % 2 ? 13 : 18 }, name));
     });
     needle.append(s("path", { d: "M0 -60 L18 -26 L5 -31 L5 42 L-5 42 L-5 -31 L-18 -26 Z", fill: "#ffb340" }));
     dial.append(needle);
@@ -820,9 +820,10 @@
       if (hour % 6 === 0) svg.append(s("text", { x: x(i), y: 94, "text-anchor": "middle" }, `${hour}:00`));
     });
     // Each value is the mean over its hour, so it sits in the middle of it.
-    const points = preview.total_w.map((w, i) => `${x(i + 0.5)},${y(w)}`).join(" ");
-    svg.append(s("polygon", { points: `${x(0.5)},${y(0)} ${points} ${x(preview.hours.length - 0.5)},${y(0)}`, fill: "rgba(255,179,64,.25)" }));
-    svg.append(s("polyline", { points, fill: "none", stroke: "#ffb340", "stroke-width": 3, "stroke-linejoin": "round" }));
+    const pts = preview.total_w.map((w, i) => [x(i + 0.5), y(w)]);
+    const curve = Controls.smoothPath(pts);
+    svg.append(s("path", { d: `${curve}L${x(preview.hours.length - 0.5)},${y(0)}L${x(0.5)},${y(0)}Z`, class: "sunfill" }));
+    svg.append(s("path", { d: curve, fill: "none", class: "sunline", "stroke-width": 2, "stroke-linejoin": "round" }));
     return svg;
   }
 
@@ -849,10 +850,11 @@
       note.textContent = fits && number(array.panels) > fits.length ? T.tooMany : "";
     };
     check();
+    // Two calm rows per roof: the name opens its details, the count sits beside its stepper.
     return h("div", { className: "roof" },
-      h("div", { className: "row" },
-        h("button", { type: "button", className: "name", on: { click: () => go("detail", array) } }, nameOf(array), h("span", { "aria-hidden": "true" }, "\u00a0›")),
-        stepper(array, () => { check(); drawMap(); })),
+      h("button", { type: "button", className: "row disclose", on: { click: () => go("detail", array) } },
+        h("span", { className: "grow name" }, nameOf(array))),
+      h("div", { className: "row" }, h("span", { className: "grow" }, T.count), stepper(array, () => { check(); drawMap(); })),
       note);
   }
 
@@ -967,9 +969,8 @@
     },
     review() {
       const preview = state.preview;
-      const days = h("div", { className: "segmented", role: "group" }, ...["today", "summer", "winter"].map((day) =>
-        h("button", { type: "button", "aria-pressed": String(state.day === day),
-          on: { click: () => { state.day = day; review(); } } }, T[day])));
+      const days = Controls.segmented({ name: T.day, options: ["today", "summer", "winter"].map((day) => ({ value: day, label: T[day] })),
+        value: state.day, onChange: (day) => { state.day = day; review(); } });
       const wp = [...new Set(state.arrays.filter((a) => a.total === "").map((a) => wpOf(a) || PANEL_WP))];
       const given = state.arrays.every((a) => wpOf(a));
       const power = wp.length ? fill(T.watt, { v: wp.map((v) => fixed(v)).join(" / ") }) : null;
@@ -1038,7 +1039,6 @@
     },
     detail() {
       const array = state.current;
-      const cycle = (key, values) => () => { array[key] = values[(values.indexOf(array[key]) + 1) % values.length]; render(); };
       const typeName = { pitched: T.onRoof, integrated: T.integrated, flat: T.onRack, vertical: T.onWall };
       const together = h("span", { className: "value" });
       const sum = () => { const c = capacityOf(array); together.textContent = c ? tag(fill(T.watt, { v: fixed(c.value) }), c) : "–"; };
@@ -1051,9 +1051,9 @@
           h("div", { className: "row" }, h("span", {}, T.total), together)),
           list(row(T.direction, T.names[sector(array.azimuth.value)], () => go("direction")),
             row(T.tilt, `${fixed(array.tilt.value)}°`, () => go("tilt")),
-            row(T.mounting, typeName[array.type], cycle("type", ["pitched", "integrated", "flat", "vertical"])),
-            row(h("span", {}, T.shade, h("small", { className: "hint" }, T.shadeNotYet)),
-              T[`shade${array.shade}`], cycle("shade", ["unknown", "none", "some"])),
+            Controls.menuRow({ label: T.mounting, value: array.type, options: Object.entries(typeName).map(([value, label]) => ({ value, label })), onChange: (value) => { array.type = value; } }),
+            Controls.menuRow({ label: T.shade, hint: T.shadeNotYet, value: array.shade,
+              options: ["unknown", "none", "some"].map((value) => ({ value, label: T[`shade${value}`] })), onChange: (value) => { array.shade = value; } }),
             textRow(T.name, nameOf(array), (v) => { array.name = v; array.named = true; }, { type: "text", maxLength: 120 })),
           h("button", { type: "button", className: "link danger", on: { click: (event) => {
             if (event.target.textContent !== T.removeSure) return (event.target.textContent = T.removeSure);
@@ -1089,7 +1089,7 @@
   function render() {
     document.documentElement.classList.toggle("large", parseFloat(getComputedStyle(document.documentElement).fontSize) >= 22);
     document.documentElement.lang = lang;
-    $("back").textContent = `‹ ${T.back}`;
+    $("back").textContent = T.back;
     $("back").setAttribute("aria-label", T.back);
     $("back").style.visibility = state.trail.length ? "visible" : "hidden";
     const step = STEP[state.screen] || [...state.trail].reverse().map((e) => STEP[e.screen]).find(Boolean) || 3;
