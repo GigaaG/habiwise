@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
 from pathlib import Path
@@ -77,6 +77,45 @@ def dutch_holidays(year: int) -> dict[date, str]:
     if year % 5 == 0:
         days[date(year, 5, 5)] = "liberation-day"
     return days
+
+
+# -- which cards belong to which part of the day ------------------------------
+
+MAX_CARDS = 3
+"""The first scene shows at most this many cards."""
+CARD_GROUPS: dict[str, tuple[str, ...]] = {
+    "commute": ("commute",),
+    "appliance": ("dishwasher", "washer", "dryer", "robot-vacuum"),
+    "clothing": ("clothing",),
+    "weather-alert": ("frost",),
+}
+"""Advice kinds (prefixes) per group. Any other advice with the tone `alert` is a
+weather alert, and what remains (umbrella, raincoat, ...) is plain `weather`."""
+CARDS_BY_PHASE: dict[str, tuple[str, ...]] = {
+    "night": ("weather-alert",),
+    "morning": ("commute", "weather-alert", "weather", "clothing", "appliance"),
+    "midday": ("weather-alert", "weather", "appliance"),
+    "dinner": ("weather-alert", "weather", "appliance"),
+    "evening": ("weather-alert", "appliance"),
+}
+"""The morning leaves and dresses; the afternoon plans the machines and watches the
+weather turn; the evening looks at tonight. Clothing is advice for leaving the
+house, so it is never shown after noon, and nothing is made up when no card of an
+allowed group exists."""
+
+
+def card_group(kind: str, tone: str | None = None) -> str:
+    for group, prefixes in CARD_GROUPS.items():
+        if kind.startswith(prefixes):
+            return group
+    return "weather-alert" if tone == "alert" else "weather"
+
+
+def select_cards[T: Mapping[str, Any]](phase: str, cards: Sequence[T]) -> list[T]:
+    """The cards that matter in `phase`, in the order given, at most `MAX_CARDS`."""
+    allowed = CARDS_BY_PHASE.get(phase, CARDS_BY_PHASE["morning"])
+    chosen = [c for c in cards if card_group(str(c["kind"]), c.get("tone")) in allowed]
+    return chosen[:MAX_CARDS]
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +218,13 @@ def build(
         "commute": {
             "relevant": commute_relevant(now, timezone, routines),
             "window": commute if workday else None,
+        },
+        "cards": {
+            "max": MAX_CARDS,
+            "groups": {
+                group: list(prefixes) for group, prefixes in CARD_GROUPS.items()
+            },
+            "phases": {phase: list(groups) for phase, groups in CARDS_BY_PHASE.items()},
         },
         "validUntil": midnight.isoformat(),
         "origins": dict(routines.origins or {}),

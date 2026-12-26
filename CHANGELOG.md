@@ -13,6 +13,10 @@
   commute advice, the stale-travel card and *Onderweg* disappear outside the commute
   window, on weekends, days off and holidays; a free day is greeted; from 20:00 the
   summary describes tomorrow's weather and free day, or says there is no forecast.
+  The first scene shows at most three cards chosen for the part of the day (policy in
+  `context.cards`, `day_context.select_cards`; no clothing or commute after the morning),
+  stands alone centred when there is nothing to show, headlines use whole degrees and say
+  "later tot" only when it still gets warmer, and the sky follows sunrise and sunset.
   Additive snapshot key, no version change. Not included: school holidays (#28),
   presence detection, other countries' holidays and a calendar.
 

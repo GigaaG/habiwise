@@ -955,6 +955,24 @@
     };
   }
 
+  // ---- what matters now ---------------------------------------------------------
+  // The first scene shows at most three cards, chosen for the part of the day by
+  // the policy Python publishes in `context.cards` (day_context.py). Without a
+  // policy (an older snapshot) nothing is filtered.
+  function cardGroup(a, policy) {
+    var groups = policy.groups;
+    for (var g in groups) {
+      if (groups[g].some(function (prefix) { return a.kind.indexOf(prefix) === 0; })) return g;
+    }
+    return a.tone === "alert" ? "weather-alert" : "weather";
+  }
+
+  function selectCards(part, advice, policy) {
+    if (!policy) return advice;
+    var allowed = policy.phases[part] || policy.phases.morning;
+    return advice.filter(function (a) { return allowed.indexOf(cardGroup(a, policy)) >= 0; }).slice(0, policy.max);
+  }
+
   /**
    * buildLive(base, live, options) -> briefing for the actual household.
    * base: a scenario used only for the parts without a real source (mobility,
@@ -988,24 +1006,38 @@
     else headlineValue = { kind: "calm", params: { condition: c.condition, maxC: c.maxC } };
     var day = dayContext(live.context, now, nowMin);
     // From dinner on the day's high lies behind us; the current temperature says more.
-    if (c && headlineValue.kind === "calm" && (day.part === "dinner" || day.part === "evening" || day.part === "night")) headlineValue.params.nowC = c.temperatureC;
+    // "Later tot X" is only true while it still gets noticeably warmer.
+    if (c && headlineValue.kind === "calm") {
+      headlineValue.params.nowC = c.temperatureC;
+      headlineValue.params.later = (day.part === "morning" || day.part === "midday") && c.maxC - c.temperatureC >= 2;
+    }
     // A free day is said once the weather has nothing urgent to add; in the
     // evening the next day takes over the headline.
     if (c && headlineValue.kind === "calm" && day.known && day.dayType === "free" && (day.part === "morning" || day.part === "midday")) {
-      headlineValue = { kind: "free-day", params: { reason: day.freeBecause || (day.weekday === "sat" || day.weekday === "sun" ? null : "day-off"), condition: c.condition, maxC: c.maxC } };
+      headlineValue = { kind: "free-day", params: { nowC: c.temperatureC, later: c.maxC - c.temperatureC >= 2, reason: day.freeBecause || (day.weekday === "sat" || day.weekday === "sun" ? null : "day-off"), condition: c.condition, maxC: c.maxC } };
     }
     // "Neem de tijd" belongs to the morning rush; later in the day frost is a plain warning.
     if (headlineValue.kind === "frost" && day.part !== "morning") headlineValue.params.later = true;
     if (c && headlineValue.kind !== "weather-stale" && day.known && day.part === "evening" && day.tomorrow) {
       var outlook = tomorrowOutlook(live.weather && live.weather.hourly, day.tomorrow);
       headlineValue = { kind: "tomorrow", params: Object.assign({
-        known: !!outlook, free: day.tomorrow.dayType === "free", reason: day.tomorrow.freeBecause, weekday: day.tomorrow.weekday,
+        known: !!outlook,
+        // An ordinary weekend says nothing new; a holiday, a day off or a free weekday does.
+        free: day.tomorrow.dayType === "free" && (!!day.tomorrow.freeBecause || ["sat", "sun"].indexOf(day.tomorrow.weekday) < 0), reason: day.tomorrow.freeBecause, weekday: day.tomorrow.weekday,
       }, outlook || {}) };
     }
 
-    var rise = solar.provenance.status === "unavailable" ? null : toMin(solar.sunrise);
-    var phase = rise === null ? (nowMin < 7 * 60 ? "night" : nowMin < 9 * 60 ? "dawn" : "day")
-      : nowMin < rise - 40 ? "night" : nowMin < rise + 50 ? "dawn" : "day";
+    // The sky follows the sun: dark before dawn and after dusk, warm around both.
+    var sunUp = solar.provenance.status === "unavailable";
+    var rise = sunUp ? null : toMin(solar.sunrise);
+    var set = sunUp ? null : toMin(solar.sunset);
+    var phase, skyPhase;
+    if (rise === null) {
+      phase = nowMin < 7 * 60 ? "night" : nowMin < 9 * 60 ? "dawn" : nowMin < 17 * 60 ? "day" : nowMin < 18 * 60 + 30 ? "dusk" : "night";
+    } else {
+      phase = nowMin < rise - 40 ? "night" : nowMin < rise + 50 ? "dawn" : nowMin < set - 40 ? "day" : nowMin < set + 40 ? "dusk" : "night";
+    }
+    skyPhase = phase === "dusk" ? "dawn" : phase; // dusk shares the warm horizon of dawn
     var cond = c ? c.condition : null;
     var sky = cond === "rain" || cond === "heavy-rain" ? "rain"
       : cond === "clear" && c.temperatureC <= 0 ? "frost" : cond === "clear" ? "clear" : "cloudy";
@@ -1035,6 +1067,8 @@
       return Object.assign({}, a, { pinned: a.tone === "alert" || a.tone === "caution" });
     }).concat(morningAdvice);
 
+    morningAdvice = selectCards(day.part, morningAdvice, day.known ? live.context.cards : null);
+
     var briefing = Object.assign({}, demo, {
       generatedAt: asOf,
       context: Object.assign({}, demo.context, {
@@ -1048,7 +1082,7 @@
         dayPart: day.part,
         freeDay: day.known ? day.dayType === "free" : null,
       }),
-      morning: { headline: headlineValue, atmosphere: { phase: phase, sky: sky, key: phase + "-" + sky }, advice: morningAdvice },
+      morning: { headline: headlineValue, atmosphere: { phase: phase, sky: sky, key: skyPhase + "-" + sky }, advice: morningAdvice },
       weather: weather,
       mobility: mobilityValue,
       household: household,

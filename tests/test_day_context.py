@@ -241,3 +241,74 @@ def test_invalid_holiday_settings_are_rejected(tmp_path: Path, body: str) -> Non
     path.write_text(f"[routines]\n{body}\n")
     with pytest.raises(ConfigurationError):
         load_routines(path)
+
+
+def _card(kind: str, tone: str = "info") -> dict[str, str]:
+    return {"id": kind, "kind": kind, "tone": tone}
+
+
+EVERYTHING = [
+    _card("commute-leave-now", "good"),
+    _card("frost", "caution"),
+    _card("umbrella", "caution"),
+    _card("clothing"),
+    _card("dishwasher-solar", "good"),
+    _card("washer-postpone"),
+    _card("dryer-today"),
+]
+
+
+@pytest.mark.parametrize(
+    ("phase", "kinds"),
+    [
+        # leaving the house: the commute first, then dress for it
+        ("morning", ["commute-leave-now", "frost", "umbrella"]),
+        # the afternoon plans machines and watches the weather; no commute, no clothing
+        ("midday", ["frost", "umbrella", "dishwasher-solar"]),
+        ("dinner", ["frost", "umbrella", "dishwasher-solar"]),
+        # evening and night: only what matters tonight, no clothing for the moment
+        ("evening", ["frost", "dishwasher-solar", "washer-postpone"]),
+        ("night", ["frost"]),
+    ],
+)
+def test_each_part_of_the_day_shows_at_most_three_fitting_cards(
+    phase: str, kinds: list[str]
+) -> None:
+    chosen = day_context.select_cards(phase, EVERYTHING)
+    assert [c["kind"] for c in chosen] == kinds
+    assert len(chosen) <= day_context.MAX_CARDS
+
+
+@pytest.mark.parametrize("phase", ["midday", "dinner", "evening", "night"])
+def test_clothing_and_commute_never_appear_after_the_morning(phase: str) -> None:
+    kinds = {c["kind"] for c in day_context.select_cards(phase, EVERYTHING)}
+    assert not kinds & {"clothing", "commute-leave-now"}
+
+
+def test_cards_that_are_not_offered_are_not_invented() -> None:
+    assert day_context.select_cards("evening", [_card("clothing")]) == []
+    assert day_context.select_cards("morning", []) == []
+
+
+@pytest.mark.parametrize(
+    ("kind", "tone", "group"),
+    [
+        ("commute-delays", "alert", "commute"),
+        ("washer-today", "good", "appliance"),
+        ("robot-vacuum-today", "info", "appliance"),
+        ("frost", "caution", "weather-alert"),
+        ("storm", "alert", "weather-alert"),
+        ("raincoat", "caution", "weather"),
+        ("clothing", "info", "clothing"),
+    ],
+)
+def test_advice_kinds_fall_into_groups(kind: str, tone: str, group: str) -> None:
+    assert day_context.card_group(kind, tone) == group
+
+
+def test_snapshot_publishes_the_card_policy_it_applies() -> None:
+    policy = build(at(14, 14), AMSTERDAM)["cards"]
+    assert policy["max"] == 3
+    assert policy["phases"]["evening"] == ["weather-alert", "appliance"]
+    assert set(policy["phases"]) == set(day_context.PHASES)
+    assert set(policy["groups"]) == set(day_context.CARD_GROUPS)

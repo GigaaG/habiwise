@@ -414,10 +414,18 @@ days need no special case. In **Vandaag** the studio uses it, and re-checks ever
 - hide commute advice, the stale-travel card and the *Onderweg* scene outside the commute
   window, on free days and on public holidays (the demonstration traffic follows the same
   rule), instead of letting it age on screen;
+- show at most three cards in the first scene, chosen for the part of the day by the policy in
+  `context.cards` (`day_context.CARDS_BY_PHASE`): the morning leaves and dresses (commute,
+  frost, rain, clothing, machines), the afternoon plans machines and watches the weather turn,
+  the evening only keeps tonight's frost and what can run tonight or tomorrow. Clothing and
+  commute advice never appear after the morning, and no card is made up when none is offered.
+  When nothing remains, the clock and greeting stand alone, centred;
+- let the sky follow the sun: dark before dawn and after dusk, warm around both (from sunrise
+  and sunset in the snapshot, or fixed clock times when the solar block is unavailable);
 - greet a free day (*Fijn weekend*, *Fijne Koningsdag*, *Fijne vrije dag*) once the weather
   has nothing more urgent to say;
 - from 20:00 summarise tomorrow from the stored hourly forecast (*Morgen regen vanaf
-  14:00, −2° tot 5°. Morgen is het Koningsdag.*). Without a forecast that covers tomorrow's
+  14:00, −2° tot 5°. Morgen is het Koningsdag.*; an ordinary weekend is not mentioned). Without a forecast that covers tomorrow's
   daytime it says there is none, and it never guesses.
 
 Advice whose own deadline has passed is dropped as before. A snapshot from another

@@ -253,12 +253,15 @@
     var c = state.cards;
     var cards = c.pinned.map(function (a) { return adviceCard(a, "is-pinned", "", true); }).join("") +
       '<div class="m-queue">' + c.shown.map(function (a) { return adviceCard(a, "", "", true); }).join("") + "</div>";
-    return '<div class="m-left">' +
+    // Nothing to do or know: the clock and greeting stand alone, centred, instead of
+    // leaving half the screen empty.
+    var calm = !c.pinned.length && !c.shown.length;
+    return '<div class="m-left' + (calm ? " is-calm" : "") + '">' +
       '<div class="m-date" data-clock="date"></div>' +
       '<div class="m-clock" data-clock="time"></div>' +
       '<h1 class="m-greeting" data-clock="greeting"></h1>' +
       '<p class="m-headline">' + esc(nl.headline(b.morning.headline)) + "</p></div>" +
-      '<div class="m-right"><div class="m-cards">' + cards + '</div><div id="advice-pager" class="pager"></div></div>';
+      (calm ? "" : '<div class="m-right"><div class="m-cards">' + cards + '</div><div id="advice-pager" class="pager"></div></div>');
   }
 
   // Sun times and expected developments as one chronological line.

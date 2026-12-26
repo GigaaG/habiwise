@@ -14,6 +14,12 @@
     if (x === null || x === undefined) return "–";
     return (x < 0 ? "−" : "") + one.format(Math.abs(x)) + "°";
   }
+  // Headlines speak in whole degrees; the weather scene keeps its decimal.
+  function whole(x) {
+    if (x === null || x === undefined) return "–";
+    var r = Math.round(x);
+    return (r < 0 ? "−" : "") + Math.abs(r) + "°";
+  }
   function decimal(x) { return String(x).replace(".", ",").replace("-", "−"); }
   function list(items) {
     if (items.length <= 1) return items.join("");
@@ -85,23 +91,23 @@
     var free = !p.free ? "" : HOLIDAY[p.reason] ? " Morgen is het " + HOLIDAY[p.reason] + "." : p.reason === "day-off" ? " Morgen ben je vrij." : " Morgen is het " + (WEEKDAY[p.weekday] || "een vrije dag") + ".";
     if (!p.known) return "Voor morgen is nog geen weersverwachting." + free;
     var sky = p.rain ? "regen" + (p.rainFrom ? " vanaf " + p.rainFrom : "") : (CONDITION[p.condition] || "Rustig").toLowerCase();
-    return "Morgen " + sky + ", " + deg(p.minC) + " tot " + deg(p.maxC) + "." + free;
+    return "Morgen " + sky + ", " + (whole(p.minC) === whole(p.maxC) ? whole(p.maxC) : whole(p.minC) + " tot " + whole(p.maxC)) + "." + free;
   }
 
   function headline(h) {
     var p = h.params;
     switch (h.kind) {
       case "traffic": return "Ongeval op de " + (p.road || "route") + ". Werk eerst even thuis.";
-      case "frost": return p.later ? "Vorst tot " + deg(p.minC) + ". Kans op gladheid." : "Vriezend koud, kans op gladheid. Neem de tijd.";
+      case "frost": return p.later ? "Vorst tot " + whole(p.minC) + ". Kans op gladheid." : "Vriezend koud, kans op gladheid. Neem de tijd.";
       case "weather-unavailable": return "Er is nu geen actuele weersverwachting.";
       case "weather-stale": return "De weersverwachting is verouderd. Ververs de momentopname.";
       case "rain": return p.dryFrom ? "Natte start, vanaf " + p.dryFrom + " wordt het droog." : "Een natte dag. Houd een jas bij de hand.";
       case "waste": return "Vandaag wordt de " + p.label + " opgehaald.";
       case "weekend": return "Fijn weekend. Helder weer en geen haast.";
-      case "free-day": return (FREE_DAY[p.reason] || FREE_DAY.weekend) + " " + (CONDITION[p.condition] || "Rustig") + " en droog, later tot " + deg(p.maxC) + ".";
+      case "free-day": return (FREE_DAY[p.reason] || FREE_DAY.weekend) + " " + (CONDITION[p.condition] || "Rustig") + " en droog, " + (p.later || p.nowC === undefined || p.nowC === null ? "later tot " + whole(p.maxC) : "nu " + whole(p.nowC)) + ".";
       case "tomorrow": return tomorrow(p);
       case "home": return "Thuiswerkdag. Rond de middag is stroom goedkoop.";
-      default: return (CONDITION[p.condition] || "Rustig") + " en droog, " + (p.nowC !== undefined && p.nowC !== null ? "nu " + deg(p.nowC) : "later tot " + deg(p.maxC)) + ".";
+      default: return (CONDITION[p.condition] || "Rustig") + " en droog, " + (p.later || p.nowC === undefined || p.nowC === null ? "later tot " + whole(p.maxC) : "nu " + whole(p.nowC)) + ".";
     }
   }
 
