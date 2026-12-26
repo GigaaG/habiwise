@@ -421,13 +421,25 @@
         icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.deg(h.temperatureC) + '</span>' + (anyPp ? '<span class="pp">' + esc(pp) + "</span>" : "") + (cells ? cells[i] || "" : "") + "</div>";
     }).join("");
     var wind = c.windBft === null ? "" : "<span>" + icon("wind") + esc(c.windDirection || "") + " " + c.windBft + " Bft</span>";
+    // Without a radar the freed height holds a larger hour strip and, from the same forecast, the hours after it.
+    var big = radarOff(b);
+    var later = "";
+    if (big) {
+      var zone = solarZone().timeZone, prevDay = new Date(w.hourly[0].validAt).toLocaleDateString("nl-NL", { weekday: "short", timeZone: zone });
+      later = '<div class="card w-hourly is-big is-later">' + w.hourly.slice(8).filter(function (_, i) { return i % 2 === 0; }).slice(0, 8).map(function (h) {
+        var day = new Date(h.validAt).toLocaleDateString("nl-NL", { weekday: "short", timeZone: zone });
+        var label = (day !== prevDay ? day + " " : "") + String(h.hour).padStart(2, "0") + ":00";
+        prevDay = day;
+        return '<div class="hour"><span class="t">' + esc(label) + "</span>" + icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.deg(h.temperatureC) + "</span></div>";
+      }).join("") + "</div>";
+    }
     return '<div class="w-left' + (say ? " has-solar" : "") + (cells ? " has-cells" : "") + '"><div class="w-top"><div class="w-now"><span class="w-icon">' + icon(weatherSymbol(c.condition, Math.floor(nowHour), w.solar)) + "</span>" +
       '<div class="w-temp">' + nl.deg(c.temperatureC) + "</div>" +
       '<div class="w-text"><div class="w-cond">' + esc(nl.condition(c.condition)) + "</div>" +
       '<div class="w-meta"><span>Voelt als ' + nl.deg(c.feelsLikeC) + "</span>" + wind +
       "<span>" + nl.deg(c.minC) + " / " + nl.deg(c.maxC) + "</span>" + (b.context.mode === "live" ? provChip(Object.assign({}, w.provenance, { sourceLabel: null })) : "") + "</div></div></div>" +
       '<div class="w-side">' + w.advice.slice(0, 2).map(function (a) { return adviceCard(a); }).join("") + "</div></div>" +
-      '<div class="card w-hourly' + (anyPp ? " has-pp" : "") + (cells ? " has-sol" : "") + '">' + hours + "</div>" +
+      '<div class="card w-hourly' + (big ? " is-big" : "") + (anyPp ? " has-pp" : "") + (cells ? " has-sol" : "") + '">' + hours + "</div>" + later +
       rainCard + dayStrip(w, say, w.production && w.production.status === "stale" ? solarChip(w.production) : "") + "</div>" + radar;
   }
 

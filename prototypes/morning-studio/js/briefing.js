@@ -799,7 +799,7 @@
         validAt: c.validAt,
       },
       developments: [],
-      hourly: future.slice(0, 12).map(function (h) {
+      hourly: future.slice(0, 24).map(function (h) {
         return {
           hour: Number(h.validAt.slice(11, 13)),
           validAt: h.validAt,

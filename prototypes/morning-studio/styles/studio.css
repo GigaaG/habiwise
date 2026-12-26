@@ -228,7 +228,15 @@ button:focus { outline: none; }
 .scene-empty h3 { margin: 0; font: var(--title-3); color: var(--label-primary); max-width: 1300px; }
 .scene-empty p { margin: 0; font: var(--subtitle); }
 .scene-weather.no-radar { grid-template-columns: minmax(0, 1fr); }
-.scene-weather.no-radar .w-left, .scene-weather.no-radar .w-left.has-solar { grid-template-rows: 140px auto auto; align-content: start; }
+.scene-weather.no-radar .w-left, .scene-weather.no-radar .w-left.has-solar { grid-template-rows: 140px minmax(0, 1fr) minmax(0, 1fr) 62px; gap: 24px; }
+.w-hourly.is-big { align-items: center; padding: 16px 20px; }
+.w-hourly.is-big .hour { grid-template-rows: 34px 64px 44px; row-gap: 6px; }
+.w-hourly.is-big .hour .t { font: 500 26px / 34px var(--font-system); }
+.w-hourly.is-big .hour .sym { font-size: 60px; }
+.w-hourly.is-big .hour .temp { font: 600 36px / 44px var(--font-system); }
+.w-hourly.is-big.has-pp .hour { grid-template-rows: 34px 64px 44px 28px; }
+.w-hourly.is-later .hour .t { color: var(--label-tertiary); }
+.scene-weather.no-radar .w-day { display: flex; align-items: center; min-height: 62px; }
 .scene-weather { display: grid; grid-template-columns: minmax(0, 1fr) 640px; gap: 40px; }
 .w-left.has-solar { grid-template-rows: 140px auto minmax(0, 1fr) auto; gap: 16px; }
 .w-left { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 140px auto minmax(0, 1fr) 62px; gap: 24px; min-height: 0; min-width: 0; }
