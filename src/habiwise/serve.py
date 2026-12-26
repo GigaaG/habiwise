@@ -67,6 +67,15 @@ _TYPES = {
     ".webp": "image/webp",
 }
 _DATA_FILES = (morning_studio.SCRIPT_NAME, morning_studio.SNAPSHOT_NAME)
+_STUDIO_STATE = {
+    "ok": "ok",
+    "outside-window": "ok",
+    "starting": "starting",
+    "setup": "setup",
+    "off": "off",
+    "problem": "problem",
+    "nodata": "problem",
+}
 _DATA_FOLDERS = (morning_studio.BASEMAP_DIR, "news")
 # Pages and styles that carry no household data. The pairing page must open for
 # a device that is not paired yet.
@@ -325,9 +334,36 @@ class ServiceApp:
 
     def _data(self, relative: str) -> Reply:
         top = relative.split("/", 1)[0]
+        if relative == morning_studio.SCRIPT_NAME:
+            return self._snapshot_script()
         if relative in _DATA_FILES or ("/" in relative and top in _DATA_FOLDERS):
             return _file(self.home / home_jobs.DATA, relative)
         return _error(404, "not-found", "Not found.")
+
+    def _snapshot_script(self) -> Reply:
+        """The snapshot script plus what the service knows about each source.
+
+        The studio tells "still fetching", "not set up", "not working now" and "off"
+        apart from this; the snapshot alone cannot. Without a snapshot yet the studio
+        gets an empty one, so it shows honest empty states, never its demonstration."""
+        reply = _file(self.home / home_jobs.DATA, morning_studio.SCRIPT_NAME)
+        script = (
+            reply.body.decode("utf-8", "replace")
+            if reply.status == 200
+            else "window.HABIWISE_LIVE = {};"
+        )
+        states = {
+            str(item["id"]): _STUDIO_STATE.get(str(item["state"]), "problem")
+            for item in home_jobs.describe(self.home, self.report(), self.clock())
+        }
+        script += (
+            "\nif (window.HABIWISE_LIVE) window.HABIWISE_LIVE.service = "
+            + json.dumps(states)
+            + ";\n"
+        )
+        return Reply(
+            200, reply.kind if reply.status == 200 else _TYPES[".js"], script.encode()
+        )
 
     def _wizard_app(self, name: str) -> Any:
         """The wizard for this household, rebuilt when the household file changes."""

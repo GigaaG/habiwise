@@ -223,6 +223,12 @@ button:focus { outline: none; }
 
 /* ---- Scene: Weather ------------------------------------------------------ */
 /* Left: now, 8-hour strip, two-hour precipitation and the day. Right: the radar. */
+.scene-empty { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; min-height: 0; height: 100%; color: var(--label-secondary); }
+.scene-empty svg { width: 56px; height: 56px; opacity: .6; }
+.scene-empty h3 { margin: 0; font: var(--title-3); color: var(--label-primary); max-width: 1300px; }
+.scene-empty p { margin: 0; font: var(--subtitle); }
+.scene-weather.no-radar { grid-template-columns: minmax(0, 1fr); }
+.scene-weather.no-radar .w-left, .scene-weather.no-radar .w-left.has-solar { grid-template-rows: 140px auto auto; align-content: start; }
 .scene-weather { display: grid; grid-template-columns: minmax(0, 1fr) 640px; gap: 40px; }
 .w-left.has-solar { grid-template-rows: 140px auto minmax(0, 1fr) auto; gap: 16px; }
 .w-left { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 140px auto minmax(0, 1fr) 62px; gap: 24px; min-height: 0; min-width: 0; }

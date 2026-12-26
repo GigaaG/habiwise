@@ -58,6 +58,21 @@
   }
   // Normal, fresh data carries no status label: provenance and freshness stay
   // in the snapshot. Only stale, unavailable and simulated data are flagged.
+  // What the home service says about a source (see serve.py); null when the studio runs alone.
+  function svc(b, id) { return (b.service && b.service[id]) || null; }
+  function serviceLine(b, id, key, fallback) {
+    var t = nl.serviceText[key][svc(b, id)];
+    return t || [fallback, ""];
+  }
+  function emptyState(title, detail) {
+    return '<div class="scene-empty">' + icon("info") + "<h3>" + esc(title) + "</h3>" + (detail ? "<p>" + esc(detail) + "</p>" : "") + "</div>";
+  }
+  // The radar card goes away when it is not set up, and with the whole weather scene when there is no weather.
+  function radarOff(b) {
+    var r = svc(b, "radar");
+    return !b.weather.current || r === "setup" || r === "off";
+  }
+
   function provChip(p) {
     if (!p || p.status === "real") return "";
     return provDetail(p);
@@ -387,14 +402,12 @@
     var c = w.current;
     var nowHour = H.briefing.toMin(b.context.localTime) / 60;
     var nowMs = now().getTime();
-    var rainCard = '<div class="card w-panel rain-card">' + H.rain.chartPanel(w.nowcast, nowMs, provChip(w.nowcast.provenance)) + "</div>";
-    var radar = '<div class="w-right">' + H.rain.radarPanel(w, provChip(w.radar.provenance)) + "</div>";
+    // Without a radar there is no rain card to fill: it is left out and the rest gets the room.
+    var rainCard = radarOff(b) && w.nowcast.provenance.status === "unavailable" ? "" : '<div class="card w-panel rain-card">' + H.rain.chartPanel(w.nowcast, nowMs, provChip(w.nowcast.provenance)) + "</div>";
+    var radar = radarOff(b) ? "" : '<div class="w-right">' + H.rain.radarPanel(w, provChip(w.radar.provenance)) + "</div>";
     if (!c) {
-      return '<div class="w-left"><div class="w-top"><div class="w-now"><span class="w-icon">' + icon("info") + "</span>" +
-        '<div class="w-text"><div class="w-cond">Geen actuele weersverwachting</div>' +
-        '<div class="w-meta">' + provChip(w.provenance) + "</div></div></div></div>" +
-        '<div class="card w-hourly"><p class="w-empty">' + esc(nl.unavailableReason[w.provenance.reason] || "Weergegevens zijn niet beschikbaar.") + "</p></div>" +
-        rainCard + dayStrip(w) + "</div>" + radar;
+      var line = serviceLine(b, "weather", "weather", nl.unavailableReason[w.provenance.reason] || "Er is nu geen weersverwachting.");
+      return emptyState(line[0], line[1]);
     }
     var cells = solarCells(w);
     var say = solarSay(w);
@@ -645,9 +658,11 @@
       var at = now().getTime();
       var from = Math.floor(at / 900000) * 900000;
       c = { startMs: from, endMs: from + 24 * 3600000, nowMs: at, zone: solarZone() };
-      add("auto", '<div class="card chart is-unavailable"><header><h3>Stroomprijs komende 24 uur</h3><div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
-        '<div class="tariff-status"><span class="estimated">' + icon("info") +
-        esc(nl.unavailableReason[h.provenance.reason] || "Er zijn geen actuele stroomprijzen.") + "</span></div></div>");
+      var priceLine = serviceLine(b, "zonneplan", "prices", nl.unavailableReason[h.provenance.reason] || "Er zijn geen actuele stroomprijzen.");
+      // Alone on the screen, the missing prices are the screen: said once, in the middle.
+      if (!prod && !h.advice.length && !wasteSide) return emptyState(priceLine[0], priceLine[1]);
+      add("auto", '<div class="card chart is-unavailable"><header><h3>Stroomprijs komende 24 uur</h3></header>' +
+        '<div class="tariff-status"><span class="estimated">' + icon("info") + esc(priceLine[0]) + "</span></div></div>");
     } else {
       var lo = c.minPrice;
       var hi = c.maxPrice;
@@ -731,7 +746,7 @@
     var note = n.missing && n.missing.length ? '<span class="news-note">' + icon("info") + esc(nl.list(n.missing)) + " niet beschikbaar</span>" : "";
     var updated = newsUpdated(n);
     return '<div class="news-head"><div class="eyebrow">' + icon("newspaper") + "Laatste nieuws</div>" +
-      '<div class="news-status">' + note + (updated ? '<span class="news-updated">Bijgewerkt ' + esc(updated) + "</span>" : "") + provChip(n.provenance) + "</div></div>";
+      '<div class="news-status">' + note + (updated ? '<span class="news-updated">Bijgewerkt ' + esc(updated) + "</span>" : "") + (n.stories.length ? provChip(n.provenance) : "") + "</div></div>";
   }
 
   function liveStoryMeta(story) {
@@ -743,8 +758,8 @@
   function renderLiveNews(b, arriving) {
     var n = b.news;
     if (!n.stories.length) {
-      return newsHead(n) + '<div class="card news-empty"><h3>Geen nieuws beschikbaar</h3><p>' +
-        esc(nl.newsReason[n.provenance.reason] || nl.newsReason.default) + "</p>" + provChip(n.provenance) + "</div>";
+      var said = svc(b, "news") ? serviceLine(b, "news", "news", "")[0] : nl.newsReason[n.provenance.reason] || nl.newsReason.default;
+      return newsHead(n) + emptyState(said, "");
     }
     var l = state.lead;
     var lead = l.stories[l.index].item;
@@ -892,7 +907,7 @@
     var b = state.briefing;
     stage.classList.toggle("reduced-motion", reducedMotion());
     document.getElementById("scenes").innerHTML = b.scenes.map(function (id, i) {
-      return '<section class="scene scene-' + id + (i === state.scene ? " is-active" : "") + '" data-scene="' + id + '" aria-label="' + esc(sceneName(id)) + '">' + RENDER[id](b) + "</section>";
+      return '<section class="scene scene-' + id + (id === "weather" && radarOff(b) ? " no-radar" : "") + (i === state.scene ? " is-active" : "") + '" data-scene="' + id + '" aria-label="' + esc(sceneName(id)) + '">' + RENDER[id](b) + "</section>";
     }).join("");
     renderChrome();
     renderFooter();

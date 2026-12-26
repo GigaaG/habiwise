@@ -41,7 +41,10 @@
   (Linux, Raspberry Pi) or a scheduled task (Windows); `scripts/measure_service.py`
   measures the service. The live studio no longer falls back to fictional news or
   simulated traffic: without a configuration the News tab says what to switch on and the
-  commute tab is left out (`/studio/` also finds its files now). `serve --import-from FOLDER` copies an existing checkout's settings
+  commute tab is left out (`/studio/` also finds its files now). The service adds what it
+  knows to the snapshot script, so the studio tells "still fetching", "not set up" ("Koppel
+  Zonneplan voor stroomprijzen"), "not working now" and "off" apart, shows one calm empty
+  state per tab and drops the rain card when no radar is set up. `serve --import-from FOLDER` copies an existing checkout's settings
   files (names only, nothing overwritten). No new dependency. See
   [Run it at home](docs/running-at-home.md).
 

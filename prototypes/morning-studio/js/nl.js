@@ -98,13 +98,36 @@
     return "Morgen " + sky + ", " + (whole(p.minC) === whole(p.maxC) ? whole(p.maxC) : whole(p.minC) + " tot " + whole(p.maxC)) + "." + free;
   }
 
+  // What the service knows beats what the snapshot can say: still fetching, not set up,
+  // not working now and switched off are four different things. [title, detail]
+  var SERVICE_TEXT = {
+    weather: {
+      starting: ["Habiwise haalt het weer op.", ""],
+      setup: ["Stel je huis in op je iPhone.", ""],
+      problem: ["Het weer lukt nu niet. Habiwise probeert het zo opnieuw.", ""],
+      off: ["Het weer staat uit. Zet het aan op je iPhone.", ""],
+    },
+    prices: {
+      starting: ["De stroomprijzen worden opgehaald.", ""],
+      setup: ["Koppel Zonneplan voor stroomprijzen", "Open Habiwise op je iPhone en kies Zonneplan."],
+      problem: ["De stroomprijzen lukken nu niet. Habiwise probeert het zo opnieuw.", ""],
+      off: ["Stroomprijzen staan uit", "Zet Zonneplan aan op je iPhone."],
+    },
+    news: {
+      starting: ["Het nieuws wordt opgehaald.", ""],
+      setup: ["Zet nieuws aan op je iPhone.", ""],
+      problem: ["Het nieuws lukt nu niet. Habiwise probeert het zo opnieuw.", ""],
+      off: ["Zet nieuws aan op je iPhone.", ""],
+    },
+  };
+
   function headline(h) {
     var p = h.params;
     switch (h.kind) {
       case "traffic": return "Ongeval op de " + (p.road || "route") + ". Werk eerst even thuis.";
       case "frost": return p.later ? "Vorst tot " + whole(p.minC) + ". Kans op gladheid." : "Vriezend koud, kans op gladheid. Neem de tijd.";
-      case "weather-unavailable": return "Er is nu geen actuele weersverwachting.";
-      case "weather-stale": return p.offline ? "De weersverwachting is verouderd: er is geen internet." : "De weersverwachting is verouderd. Ververs de momentopname.";
+      case "weather-unavailable": return p.state && SERVICE_TEXT.weather[p.state] ? SERVICE_TEXT.weather[p.state][0] : "Er is nu geen actuele weersverwachting.";
+      case "weather-stale": return p.offline ? "De weersverwachting is verouderd: er is geen internet." : p.served ? "De weersverwachting is verouderd. Habiwise probeert het opnieuw." : "De weersverwachting is verouderd. Ververs de momentopname.";
       case "rain": return p.dryFrom ? "Natte start, vanaf " + p.dryFrom + " wordt het droog." : "Een natte dag. Houd een jas bij de hand.";
       case "waste": return "Vandaag wordt de " + p.label + " opgehaald.";
       case "weekend": return "Fijn weekend. Helder weer en geen haast.";
@@ -608,6 +631,7 @@
     SITUATION: SITUATION,
     provenance: PROVENANCE,
     unavailableReason: UNAVAILABLE_REASON,
+    serviceText: SERVICE_TEXT,
     radarReason: RADAR_REASON,
     rain: rain,
     mobilityReason: MOBILITY_REASON,

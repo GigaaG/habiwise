@@ -461,3 +461,18 @@ def test_the_live_studio_never_falls_back_to_the_demonstration() -> None:
     live = source[source.index("function buildLive") :]
     for leak in ("demo.mobility", "demo.news", "demoTraffic"):
         assert leak not in live
+
+
+def test_the_snapshot_script_tells_the_studio_what_each_source_is_doing(
+    app: serve.ServiceApp, tmp_path: Path
+) -> None:
+    cookie = pair(app)
+    reply = call(app, "GET", "/data/live.local.js", cookie=cookie)
+    text = reply.body.decode()
+    assert reply.status == 200 and "HABIWISE_LIVE.service" in text
+    assert '"zonneplan": "setup"' in text  # not set up is not "failing"
+    # Without a snapshot the studio still gets an (empty) one, never its demonstration.
+    (tmp_path / "data" / "live.local.js").unlink()
+    empty = call(app, "GET", "/data/live.local.js", cookie=cookie).body.decode()
+    assert empty.startswith("window.HABIWISE_LIVE = {};")
+    assert call(app, "GET", "/data/live.local.js").status == 403
