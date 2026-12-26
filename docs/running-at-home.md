@@ -26,6 +26,20 @@ uv run --locked python -m habiwise.serve
   by itself). Already-known settings appear on the phone; the address shows as
   "Ingesteld" until you look it up once on the phone.
 
+## Checking the Ziggo modem (optional, read-only)
+
+Not part of the service yet; run it by hand once on the home network. In PowerShell, in the
+Habiwise folder:
+
+```powershell
+uv run --locked python -m habiwise.gateway_discovery            # step 1, no password
+uv run --locked python -m habiwise.gateway_discovery --login    # step 2, one login
+```
+
+Step 2 needs `HABIWISE_MODEM_PASSWORD` (the Wi-Fi password on the modem's sticker) in
+`.local.env`, and can sign you out of the modem's admin page for a moment. Details and
+safety rules: [Ziggo modem](integrations/ziggo-modem.md).
+
 ## Quick route on Windows, clean install
 
 In PowerShell:

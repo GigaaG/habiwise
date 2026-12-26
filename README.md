@@ -93,7 +93,9 @@ privacy-focused home intelligence.
   checks that the internet is reachable, how fast connections start, how many attempts fail
   and whether name lookups work. The home service has a *Netwerk* switch (off by default) on
   the phone; Morning Studio *Thuis* shows a card only for a problem that lasts or was just
-  solved. Verified with simulated measurements only; no modem or router data yet. [Network health guide](docs/integrations/network-health.md)
+  solved. A read-only discovery command for the Ziggo SmartWifi modem exists for a first
+  real check; modem data is not part of the checks yet. Verified with simulated
+  measurements and imitated modem answers only. [Network health guide](docs/integrations/network-health.md), [Ziggo modem](docs/integrations/ziggo-modem.md)
 - **Morning Studio prototype:** A calm, TV-style Dutch morning briefing in
   Edge. Its **Vandaag** mode shows your actual forecast, sunrise and sunset and
   Zonneplan electricity prices with clothing, umbrella, frost, dishwasher and
