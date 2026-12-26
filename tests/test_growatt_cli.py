@@ -49,7 +49,7 @@ def test_check_shows_the_inverter_without_the_token_or_full_serial(
     opener = _opener()
     assert _run("check", opener=opener) == 0
     out = capsys.readouterr()
-    assert opener.endpoints() == ["plant/list", "device/list"]
+    assert opener.endpoints()[:2] == ["plant/list", "device/list"]
     assert "MIN/TLX" in out.out and f"…{SERIAL[-4:]}" in out.out
     assert TOKEN not in out.out + out.err and SERIAL not in out.out
 
@@ -131,3 +131,37 @@ def test_compare_without_stored_production_says_so(
     )
     assert status == 2
     assert "fetch" in capsys.readouterr().err
+
+
+def test_check_probes_the_data_fetch_needs_and_names_the_next_step(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    opener = _opener()
+    assert _run("check", opener=opener) == 0
+    out = capsys.readouterr().out
+    assert opener.endpoints() == [
+        "plant/list",
+        "device/list",
+        "plant/energy",
+        "plant/power",
+    ]
+    assert "Daily energy: works" in out and "fetch` can store" in out
+
+
+def test_check_with_a_refused_plant_endpoint_stops_and_explains_for_classic(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import json
+
+    classic = devices().replace(b'"type": 7', b'"type": 1')
+    opener = Opener(
+        plant__list=plants(),
+        device__list=classic,
+        plant__energy=json.dumps({"error_code": 10012, "error_msg": "x"}).encode(),
+        plant__power=power("2026-06-21", {8: 1.0}),
+    )
+    assert _run("check", opener=opener) == 1
+    out = capsys.readouterr().out
+    assert "classic" in out and "without a password" in out and "not advised" in out
+    assert "plant/power" not in opener.endpoints()
+    assert "Five-minute power: not tried" in out

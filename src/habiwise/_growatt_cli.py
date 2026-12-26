@@ -4,7 +4,7 @@
     python -m habiwise.growatt fetch HOME.toml
     python -m habiwise.growatt compare HOME.toml --solar solar.local.toml
 
-`check` makes two requests (plant list, device list) and shows what was found.
+`check` makes four requests (plant list, device list, today's energy and power) and says whether `fetch` can work.
 `fetch` stores the last days (default 3) and makes about five requests on the
 first run and one to three afterwards; it refuses to ask again within five
 minutes, or after an error until the provider's wait has passed. `compare` makes no
@@ -87,7 +87,7 @@ def main(
             sleep=sleep or time.sleep,
         )
         if args.command == "check":
-            return _check(client, args.plant_id)
+            return _check(client, args.plant_id, now)
         return _fetch(args, client, now)
     except local_credentials.CredentialFileError as error:
         print(f"Credential file problem: {error}", file=sys.stderr)
@@ -110,18 +110,19 @@ def main(
         return 2
 
 
-def _check(client: GrowattClient, plant_id: str | None) -> int:
+def _check(client: GrowattClient, plant_id: str | None, now: datetime) -> int:
     plants = client.plants()
     print(f"Connection works. Plants on this account: {len(plants)}.")
     if not plants:
         return 1
-    for plant in plants[:3]:
-        if plant_id and plant.plant_id != plant_id:
-            continue
+    shown = [p for p in plants[:3] if not plant_id or p.plant_id == plant_id]
+    classic = False
+    for plant in shown:
         devices = client.devices(plant.plant_id)
         print(f"Plant '{plant.name}' · {len(devices)} device(s)")
         for device in devices:
             kind = growatt.DEVICE_TYPES.get(device.type_id or 0, "unknown type")
+            classic = classic or device.type_id == 1
             state = {True: "offline", False: "online", None: "state unknown"}[
                 device.lost
             ]
@@ -130,13 +131,37 @@ def _check(client: GrowattClient, plant_id: str | None) -> int:
                 f"serial …{device.serial_tail} · {state} · "
                 f"last update {device.last_update or 'unknown'}"
             )
-    if len(plants) > 1:
+    if len(plants) > 1 and not plant_id:
         print("Several plants: pass --plant-id to fetch.")
-    print(
-        "Home Assistant documents the V1 token for MIN/TLX inverters only; the "
-        "plant-level data used here may work for others. `fetch` shows whether it does."
-    )
-    return 0
+    if not shown:
+        return 1
+    # The data `fetch` needs: ask for today only, and stop at the first refusal.
+    target = shown[0].plant_id
+    today = now.date()
+    outcome = {"energy": "not tried", "power": "not tried"}
+    try:
+        rows = client.energy(target, today, today)
+        outcome["energy"] = f"works ({len(rows)} day)"
+        points = client.power(target, today)
+        outcome["power"] = f"works ({len(points)} readings so far today)"
+    except GrowattUnavailable as error:
+        step = "energy" if outcome["energy"] == "not tried" else "power"
+        outcome[step] = f"refused: {growatt.describe(error)}"
+    print(f"Daily energy: {outcome['energy']}")
+    print(f"Five-minute power: {outcome['power']}")
+    if outcome["power"].startswith("works"):
+        print("Next step: `fetch` can store production for this account.")
+        return 0
+    if classic:
+        print(
+            "Next step: this is a classic (type 1) inverter. The V1 token also offers "
+            "per-inverter endpoints for it (one call per 5 minutes per device); "
+            "support for them can be added without a password. A password login is "
+            "not needed and not advised."
+        )
+    else:
+        print("Next step: report this outcome; no password route is needed yet.")
+    return 1
 
 
 def _fetch(args: Any, client: GrowattClient, now: datetime) -> int:
