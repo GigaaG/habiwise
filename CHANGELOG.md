@@ -7,7 +7,7 @@
   "before dinner" claim; the habit's own deadline replaces it (`readyBefore`,
   `readyBeforeDay: "tomorrow"`). A dishwasher run that the habit or planner moved to later
   is now `dishwasher-planned` ("Vaatwasser om 21:00") instead of "kan nu aan"; `-anytime` is
-  only used for a run that starts now.
+  only used for a run that starts now. "Goedkoopste stroom" is only said when nothing cheaper exists in the shown prices; a run held inside a habit window reads "Goedkoopste moment vanavond" (`windowLimited`).
 - Waste collection in Morning Studio. `python -m habiwise.morning_studio CONFIG
   --refresh-waste` asks HVC for the household's calendar (address lookup, one calendar
   year, the next one only from November, and the stream names), at most every 12 hours

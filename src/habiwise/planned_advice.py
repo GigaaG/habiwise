@@ -134,6 +134,18 @@ def apply_plan(
             params = records[job_id]["params"]
             assert isinstance(params, dict)
             params["daytimeOnly"] = True
+    # "Cheapest" may only be said for the whole shown period when nothing cheaper exists in
+    # it; a run held inside the household's habit window is the cheapest moment of that window.
+    horizon = max(buy, default=None)
+    for job_id, placement in result.placements.items():
+        if job_id not in records or horizon is None:
+            continue
+        chosen = _grid_cost(specs[job_id], buy, placement.start)
+        free = _cheapest_grid_cost(specs[job_id], buy, earliest, horizon + STEP)
+        if chosen is not None and free is not None and free < chosen - 0.005:
+            params = records[job_id]["params"]
+            assert isinstance(params, dict)
+            params["windowLimited"] = True
     order = [*(str(item["id"]) for item in base)]
     order += [job for job in specs if job not in order and job in records]
     summary: Record = {

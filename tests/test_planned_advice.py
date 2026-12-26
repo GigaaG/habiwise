@@ -578,3 +578,39 @@ def test_every_planned_state_describes_the_same_run(
             )
             if params.get("beforeDinner") is not False:
                 assert end <= datetime.combine(day, ready, AMS), (habit, kind, end)
+
+
+def _window_limited(prices: Callable[[datetime], float], habit: str) -> object:
+    now = local(TODAY, 14)
+    settings = parse_settings({"appliances": {"dishwasher": HABITS[habit]}})
+    cache = market_known(
+        state(
+            *quarters(TODAY, prices),
+            *quarters(TODAY + timedelta(days=1), prices),
+            fetched_at=now - timedelta(minutes=5),
+        )
+    )
+    block = household_block(
+        cache,
+        now.astimezone(UTC),
+        AMS,
+        production=production(sun(9, 15)),
+        settings=settings,
+    )
+    params = advice(block)["dishwasher"]["params"]
+    assert isinstance(params, dict)
+    return params.get("windowLimited")
+
+
+def test_a_run_inside_a_habit_window_is_not_called_the_cheapest_power_overall() -> None:
+    cheap_midday = lambda t: 0.12 if 11 <= t.hour < 15 else 0.33  # noqa: E731
+
+    assert _window_limited(cheap_midday, "evening") is True
+    assert _window_limited(cheap_midday, "night") is True
+
+
+def test_a_run_that_is_the_cheapest_of_the_shown_period_carries_no_limit() -> None:
+    cheap_evening = lambda t: 0.12 if t.hour >= 19 else 0.33  # noqa: E731
+
+    assert _window_limited(cheap_evening, "evening") is None
+    assert _window_limited(flat(), "night") is None
