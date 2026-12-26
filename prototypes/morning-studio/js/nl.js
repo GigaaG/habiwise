@@ -512,11 +512,12 @@
     var when = p.when === "tonight" ? "morgen" : "vandaag";
     // A stream Habiwise does not recognise may be collected at the door, dropped off or on appointment:
     // the calendar only says it is listed, so the card does not tell anyone to put anything out.
-    if ((p.kinds || []).indexOf("other") >= 0) {
+    // Textile is neutral too until home collection is confirmed.
+    if ((p.kinds || []).some(function (k) { return k === "other" || k === "textile"; })) {
       return {
-        title: cap(list(p.names)) + " " + when + " in de kalender",
-        detail: "Niet elke soort wordt aan huis opgehaald. Kijk bij HVC hoe dit wordt opgehaald" + staleNote + ".",
-        why: "In de afvalkalender van HVC staat " + wasteDate(p.date) + ": " + list(p.names) + ". Habiwise kent deze soort niet en weet dus niet of hij aan huis wordt opgehaald of op afspraak.",
+        title: cap(list(p.names)),
+        detail: "Staat " + when + " in de afvalkalender" + staleNote + ".",
+        why: "In de afvalkalender van HVC staat " + wasteDate(p.date) + ": " + list(p.names) + ". Habiwise weet niet zeker of deze soort aan huis wordt opgehaald of weggebracht, of op afspraak, dus er staat niet bij dat je iets buiten moet zetten.",
       };
     }
     return {

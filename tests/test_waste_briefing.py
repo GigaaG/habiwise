@@ -229,6 +229,32 @@ def test_a_successful_refresh_stores_the_calendar_and_blocks_requests_for_twelve
     assert fetch.calls == 2
 
 
+def test_an_unrecognised_stream_title_is_reported_once_and_by_title_only() -> None:
+    schedule = WasteSchedule(
+        (
+            collection("2026-12-29", "GFT", GFT),
+            collection("2026-12-30", "Kerstbomen", "9"),
+        ),
+        date.fromisoformat("2027-12-31"),
+    )
+    fetch = Fetcher(schedule, schedule)
+    first = refresh(fetch, None, None, NOW)
+    assert first.unrecognised == ("kerstbomen",)
+    assert first.last["reportedTitles"] == ["kerstbomen"]
+    # Twelve hours later the same title is not reported again, and the list is kept.
+    second = refresh(fetch, first.record, first.last, NOW + timedelta(hours=12))
+    assert second.unrecognised == ()
+    assert second.last["reportedTitles"] == ["kerstbomen"]
+    # A failed attempt keeps what was already reported.
+    failed = refresh(
+        Fetcher(ServiceUnavailable("x")),
+        second.record,
+        second.last,
+        NOW + timedelta(days=1),
+    )
+    assert failed.last["reportedTitles"] == ["kerstbomen"]
+
+
 def test_a_failed_attempt_keeps_the_stored_calendar_and_waits_two_hours() -> None:
     stored = record({"2026-12-29": [GFT]})
     fetch = Fetcher(ServiceUnavailable("calendar for 2026"), schedule_of("2026-12-29"))

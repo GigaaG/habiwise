@@ -13,6 +13,9 @@
 - Waste kind "textiel" (T-shirt, violet) and honest handling of unknown streams: they keep HVC's name with the
   plain bin, never read as restafval, and the card says only that the stream is in the calendar instead of
   "Zet vanavond buiten". Evidence per kind in `docs/integrations/hvc.md`.
+- A refresh prints each unrecognised stream title once, locally and by title only (`reportedTitles`),
+  so the list of kinds can later be extended from real data. Unrecognised streams and textile show
+  "Staat morgen in de afvalkalender" in both scenes.
 - Fix: a dishwasher run moved to the household's own habit window (for example a night run
   ending 23:45) no longer carries the price-only baseline's "klaar vóór 18:00" and
   "before dinner" claim; the habit's own deadline replaces it (`readyBefore`,
