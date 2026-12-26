@@ -179,5 +179,6 @@ def test_every_bin_kind_has_its_own_symbol_and_colour_in_the_studio() -> None:
         assert f".bin-{kind} " in styles, kind
     # Only the plain bin may be shared (residual and unknown streams); the others differ.
     assert 'waste-gft": { sf: "leaf.fill"' in symbols
-    assert 'waste-paper": { sf: "doc.text.fill"' in symbols
+    assert 'waste-paper": { sf: "shippingbox.fill"' in symbols
     assert 'waste-packaging": { sf: "waterbottle.fill"' in symbols
+    assert 'waste-rest": { sf: "bag.fill"' in symbols
