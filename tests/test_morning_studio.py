@@ -3,6 +3,7 @@ import socket
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 import pytest
 from _energy_support import SELECTION, TODAY, quarters, state
@@ -128,7 +129,7 @@ def test_default_routines_need_no_file(
     _offline(monkeypatch)
     config = _config(tmp_path, "")
     assert main([str(config), "--output-dir", str(tmp_path)], now=NOW) == 0
-    context = _snapshot(tmp_path / "live.local.js")["context"]
+    context: Any = _snapshot(tmp_path / "live.local.js")["context"]
     assert context["commute"]["relevant"] is True and context["origins"] == {}
 
 

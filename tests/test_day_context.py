@@ -113,6 +113,7 @@ def test_routines_file_overrides_only_what_it_names(tmp_path: Path) -> None:
     )
     routines = load_routines(path)
     assert routines.workdays == (0, 2)
+    assert routines.origins is not None
     assert routines.origins["commute_until"] == "filled"
     assert routines.origins["dinner_from"] == "standard"
     assert commute_relevant(at(14, 8, 30), AMSTERDAM, routines) is True
@@ -223,6 +224,7 @@ def test_holidays_can_be_switched_off_and_single_days_added(tmp_path: Path) -> N
     assert day_context.day_kind(date(2026, 12, 15), routines) == ("free", "day-off")
     assert day_context.day_kind(date(2026, 12, 16), routines) == ("free", "day-off")
     assert day_context.day_kind(date(2026, 4, 27), routines) == ("workday", None)
+    assert routines.origins is not None
     assert routines.origins["holidays"] == "filled"
 
 
