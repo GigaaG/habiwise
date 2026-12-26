@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Network health, first step of Network Intelligence (#106, issue stays open). The opt-in
+  `python -m habiwise.network_check network.local.toml` checks reachability, connect time,
+  connect failures and DNS every 3 or 6 hours with the standard library, keeps 14 days of
+  local history, and reports only problems that last (default two runs) and their
+  recovery, once each. A failed check is unknown, never healthy. Addresses and registered
+  secrets are redacted before anything is stored. No modem or router adapter yet;
+  see `docs/integrations/network-health.md`.
 - Appliance advice marks a washer, dryer or robot run that quiet hours (before 07:00) kept
   out of a cheaper night with `daytimeOnly`; the studio then says "Goedkoopst overdag"
   instead of "Goedkoopste stroom". The map attribution no longer overlaps the scale bar.

@@ -1,0 +1,77 @@
+"""Run the opt-in home network health check once, when it is due.
+
+    python -m habiwise.network_check network.local.toml --state network-state.local.json
+
+Schedule this with the operating system (every 3 or 6 hours). It prints only
+meaningful changes; with nothing to report it prints nothing. See
+docs/integrations/network-health.md.
+"""
+
+import argparse
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+from habiwise.network_health import (
+    Notification,
+    Probe,
+    is_due,
+    load_config,
+    load_state,
+    record_run,
+    redact,
+    save_state,
+)
+from habiwise.network_probe import StandardProbe
+
+
+def run(
+    config_path: Path, state_path: Path, *, force: bool, probe: Probe, now: datetime
+) -> list[Notification]:
+    config = load_config(config_path)
+    state = load_state(state_path)
+    if not force and not is_due(state, now, config):
+        return []
+    due = record_run(state, probe.measure(config, now), now, config)
+    save_state(state, state_path)
+    return due
+
+
+def format_notification(item: Notification) -> str:
+    f = item.finding
+    if item.kind == "recovered":
+        return f"Recovered: {f.title}"
+    lines = [
+        f"[{f.severity}, {f.confidence}] {f.title}",
+        *f.evidence,
+        f"Action: {f.action}",
+    ]
+    return redact("\n".join(lines))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__.splitlines()[0] if __doc__ else None
+    )
+    parser.add_argument("config", type=Path)
+    parser.add_argument("--state", type=Path, default=Path("network-state.local.json"))
+    parser.add_argument("--force", action="store_true", help="run even if not yet due")
+    args = parser.parse_args(argv)
+    try:
+        due = run(
+            args.config,
+            args.state,
+            force=args.force,
+            probe=StandardProbe(),
+            now=datetime.now(UTC),
+        )
+    except (OSError, ValueError) as error:
+        print(f"Network check: {redact(str(error))}", file=sys.stderr)
+        return 2
+    for item in due:
+        print(format_notification(item))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

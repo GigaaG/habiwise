@@ -1,0 +1,14 @@
+# Fictional example. Copy to network.local.toml (ignored by git). Opt-in: nothing runs
+# without this table.   python -m habiwise.network_check network.local.toml
+# See docs/integrations/network-health.md.
+
+[network]
+interval_hours = 6        # 3 or 6; schedule the command with the operating system
+targets = ["one.one.one.one", "dns.google"]   # host names reached on port 443
+dns_names = ["example.com"]                   # names resolved by the system resolver
+samples = 5               # connection attempts per target per run
+timeout_seconds = 3
+latency_ms = 100          # median connect time above this counts as slow
+failure_ratio = 0.2       # failed attempts above this count as unstable
+consecutive_runs = 2      # a problem must last this many runs before it is reported
+trend_factor = 1.5        # slower than 1.5x the earlier median is a trend note

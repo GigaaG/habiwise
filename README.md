@@ -69,6 +69,11 @@ privacy-focused home intelligence.
 - **Household Information:** Retrieve address-specific HVC waste collection
   dates. Standalone connectivity was verified for one household; recurring
   automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)
+- **Network health (early, opt-in):** A scheduled command checks every 3 or 6 hours
+  that the internet is reachable, how fast connections start, how many attempts fail and
+  whether name lookups work, keeps a small local history and prints a note only when a
+  problem lasts or recovers. Verified with simulated measurements only; no modem or
+  router data yet. [Network health guide](docs/integrations/network-health.md)
 - **Morning Studio prototype:** A calm, TV-style Dutch morning briefing in
   Edge. Its **Vandaag** mode shows your actual forecast, sunrise and sunset and
   Zonneplan electricity prices with clothing, umbrella, frost, dishwasher and
