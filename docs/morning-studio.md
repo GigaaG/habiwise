@@ -373,6 +373,7 @@ forecast into the weather block and its advice without any I/O, and
 | `… --news FILE` | None. Uses your [news sources](integrations/news-rss.md) for the stored news. |
 | `… --radar FILE` | None. Uses your [radar configuration](integrations/knmi-radar.md) for the stored radar. |
 | `… --radar FILE --refresh-radar` | At most three KNMI requests (listing, download URL, file); one when the newest file is unchanged; none when the previous attempt was less than 5 minutes ago. |
+| `… --routines FILE` | None. Reads your [daily routines](#day-context) for the context block. |
 | `… --news FILE --refresh-news` | At most one request per enabled feed, none for a feed requested less than 30 minutes ago (failed attempts count). |
 
 The command writes two Git-ignored files with the same content:
@@ -395,6 +396,40 @@ meant to be run by hand, or at most every 15 minutes by a task you schedule
 yourself; Habiwise adds no scheduler. Open-Meteo's terms, attribution and
 privacy notes in the [integration guide](integrations/open-meteo.md#privacy-usage-and-attribution)
 apply, and the snapshot carries the attribution and licence with the data.
+
+### Day context
+
+The `context` block describes the household's day without any provider request, so
+the studio can follow the clock between snapshots (#85, first increment: data only;
+the screens do not use it yet). It lists the local date, the weekday, `dayType`
+(`workday` or `free`), the parts of the day as contiguous intervals with their local
+start and end (`night`, `morning`, `midday`, `dinner`, `evening`), the part of the day
+at the moment of the snapshot (`phase`), and `validUntil` (local midnight).
+`commute.window` is the time in which commute advice is still relevant on this day
+(`null` on a day that is not a workday) and `commute.relevant` says whether `now`
+is inside it. Boundaries are absolute instants with the local offset, so daylight-saving
+days need no special case. Habiwise never infers that somebody is at home or at work:
+commute advice is relevant by routine, not by presumed location. Public and school
+holidays are not consulted yet (#27, #28), so a holiday on a workday is still a workday.
+
+Defaults are assumptions, labelled `standard` in `origins` only for a file you supply:
+workdays Monday to Friday; morning from 05:00, midday from 12:00, dinner from 17:00,
+evening from 20:00; commute advice between 05:00 and 10:00. A private TOML file
+changes any of them:
+
+```toml
+[routines]
+workdays = ["mon", "tue", "wed", "thu", "fri"]  # mon … sun
+morning_from = "05:00"
+midday_from = "12:00"
+dinner_from = "17:00"
+evening_from = "20:00"
+commute_from = "05:00"
+commute_until = "10:00"
+```
+
+Times are `HH:MM` on the household's clock and must rise in the order above. An
+invalid file is refused with exit status 2 before anything is written.
 
 ### Weather block
 

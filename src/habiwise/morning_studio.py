@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 
 from habiwise import (
     commute_briefing,
+    day_context,
     here_routing,
     knmi_radar,
     local_credentials,
@@ -91,6 +92,7 @@ def build_snapshot(
     radar_missing: str = "not-refreshed",
     solar_production: Mapping[str, object] | None = None,
     planning: PlanningSettings | None = None,
+    routines: day_context.Routines = day_context.DEFAULT_ROUTINES,
 ) -> dict[str, object]:
     """Describe the solar day, stored weather and cached prices at `now`."""
     profile = load_home_profile(config)
@@ -135,6 +137,7 @@ def build_snapshot(
         precipitation_block["lastRefresh"] = dict(radar_last_refresh)
     snapshot["precipitation"] = precipitation_block
     snapshot["solarProduction"] = production
+    snapshot["context"] = day_context.build(now, timezone, routines)
     return snapshot
 
 
@@ -391,6 +394,14 @@ def main(
         "and the appliances to plan; every value keeps its origin",
     )
     parser.add_argument(
+        "--routines",
+        type=Path,
+        default=None,
+        help="Optional private routines TOML file (see docs/morning-studio.md): "
+        "workdays, the parts of the day and the window in which commute advice "
+        "is relevant; without it, documented weekday defaults apply",
+    )
+    parser.add_argument(
         "--refresh-radar",
         action="store_true",
         help="Request the KNMI two-hour radar nowcast once (a file listing and one "
@@ -426,6 +437,11 @@ def main(
         radar_record, radar_last = load_stored_radar(args.output_dir / SNAPSHOT_NAME)
         installation = load_installation(args.solar) if args.solar else None
         planning = load_settings(args.planning) if args.planning else None
+        routines = (
+            day_context.load_routines(args.routines)
+            if args.routines
+            else day_context.DEFAULT_ROUTINES
+        )
     except (ConfigurationError, ValueError) as error:
         if isinstance(error, IncompatibleSnapshot):
             print(
@@ -584,6 +600,7 @@ def main(
         radar_missing=radar_missing,
         solar_production=solar_production,
         planning=planning,
+        routines=routines,
     )
     try:
         write_snapshot(args.output_dir, snapshot)

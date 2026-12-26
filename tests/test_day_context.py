@@ -1,0 +1,149 @@
+from datetime import UTC, datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from habiwise import day_context
+from habiwise.day_context import (
+    Routines,
+    build,
+    commute_relevant,
+    load_routines,
+    phase_at,
+)
+from habiwise.startup import ConfigurationError
+
+AMSTERDAM = ZoneInfo("Europe/Amsterdam")
+
+
+def at(day: int, hour: int, minute: int = 0, month: int = 12) -> datetime:
+    return datetime(2026, month, day, hour, minute, tzinfo=AMSTERDAM)
+
+
+@pytest.mark.parametrize(
+    ("hour", "minute", "phase"),
+    [
+        (0, 0, "night"),
+        (4, 59, "night"),
+        (5, 0, "morning"),
+        (11, 59, "morning"),
+        (12, 0, "midday"),
+        (16, 59, "midday"),
+        (17, 0, "dinner"),
+        (19, 59, "dinner"),
+        (20, 0, "evening"),
+        (23, 59, "evening"),
+    ],
+)
+def test_phase_follows_the_local_clock(hour: int, minute: int, phase: str) -> None:
+    assert phase_at(at(14, hour, minute), AMSTERDAM) == phase
+
+
+def test_phase_uses_the_household_timezone_not_utc() -> None:
+    # 23:30 UTC on 14 December is 00:30 local on the 15th: still night, new day.
+    moment = datetime(2026, 12, 14, 23, 30, tzinfo=UTC)
+    assert phase_at(moment, AMSTERDAM) == "night"
+    assert build(moment, AMSTERDAM)["date"] == "2026-12-15"
+
+
+@pytest.mark.parametrize(
+    ("day", "hour", "minute", "expected"),
+    [
+        (14, 7, 30, True),  # Monday morning
+        (14, 9, 59, True),
+        (14, 10, 0, False),  # the window has closed
+        (14, 14, 0, False),  # Monday afternoon: no morning advice at 14:00
+        (14, 4, 59, False),
+        (19, 8, 0, False),  # Saturday
+        (20, 8, 0, False),  # Sunday
+    ],
+)
+def test_commute_is_relevant_only_in_the_window_on_workdays(
+    day: int, hour: int, minute: int, expected: bool
+) -> None:
+    assert commute_relevant(at(day, hour, minute), AMSTERDAM) is expected
+
+
+def test_block_lists_contiguous_phases_for_the_local_day() -> None:
+    block = build(at(14, 14), AMSTERDAM)
+    assert [p["id"] for p in block["phases"]] == list(day_context.PHASES)
+    assert block["phases"][0]["from"] == "2026-12-14T00:00:00+01:00"
+    assert block["phases"][-1]["until"] == "2026-12-15T00:00:00+01:00"
+    for earlier, later in zip(block["phases"], block["phases"][1:], strict=False):
+        assert earlier["until"] == later["from"]
+    assert block["phase"] == "midday"
+    assert block["commute"] == {
+        "relevant": False,
+        "window": {
+            "relevantFrom": "2026-12-14T05:00:00+01:00",
+            "relevantUntil": "2026-12-14T10:00:00+01:00",
+        },
+    }
+    assert block["dayType"] == "workday" and block["weekday"] == "mon"
+    assert block["validUntil"] == "2026-12-15T00:00:00+01:00"
+
+
+def test_weekend_has_no_commute_window() -> None:
+    block = build(at(19, 8), AMSTERDAM)
+    assert block["dayType"] == "free"
+    assert block["commute"] == {"relevant": False, "window": None}
+
+
+@pytest.mark.parametrize(
+    ("day", "month", "offset", "length_hours"),
+    [(29, 3, "+01:00", 23), (25, 10, "+02:00", 25)],
+)
+def test_daylight_saving_days_keep_absolute_boundaries(
+    day: int, month: int, offset: str, length_hours: int
+) -> None:
+    block = build(datetime(2026, month, day, 3, 30, tzinfo=UTC), AMSTERDAM)
+    first, last = block["phases"][0], block["phases"][-1]
+    start = datetime.fromisoformat(first["from"])
+    end = datetime.fromisoformat(last["until"])
+    assert (end - start).total_seconds() == length_hours * 3600
+    assert first["from"].endswith(offset)
+
+
+def test_routines_file_overrides_only_what_it_names(tmp_path: Path) -> None:
+    path = tmp_path / "routines.local.toml"
+    path.write_text(
+        '[routines]\nworkdays = ["mon", "wed"]\ncommute_until = "09:00"\n',
+        encoding="utf-8",
+    )
+    routines = load_routines(path)
+    assert routines.workdays == (0, 2)
+    assert routines.origins["commute_until"] == "filled"
+    assert routines.origins["dinner_from"] == "standard"
+    assert commute_relevant(at(14, 8, 30), AMSTERDAM, routines) is True
+    assert commute_relevant(at(14, 9, 30), AMSTERDAM, routines) is False
+    assert commute_relevant(at(15, 8, 30), AMSTERDAM, routines) is False  # Tuesday
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '[routines]\nmorning_from = "25:00"\n',
+        '[routines]\nworkdays = ["monday"]\n',
+        "[routines]\nworkdays = []\n",
+        "[routines]\nsurprise = 1\n",
+        '[routines]\nmidday_from = "04:00"\n',
+        '[routines]\ncommute_from = "10:00"\ncommute_until = "09:00"\n',
+        "[other]\nx = 1\n",
+        "not toml [",
+    ],
+)
+def test_invalid_routines_are_rejected(tmp_path: Path, body: str) -> None:
+    path = tmp_path / "routines.local.toml"
+    path.write_text(body, encoding="utf-8")
+    with pytest.raises(ConfigurationError):
+        load_routines(path)
+
+
+def test_missing_routines_file_is_a_configuration_error(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError):
+        load_routines(tmp_path / "absent.toml")
+
+
+def test_defaults_are_a_valid_routine() -> None:
+    assert isinstance(day_context.DEFAULT_ROUTINES, Routines)

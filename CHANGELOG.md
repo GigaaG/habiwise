@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add the day context to the Morning Studio snapshot (Task 032, first increment of #85;
+  data only, the screens do not use it yet). The new `context` block lists the local
+  date, the day type, the parts of the day (night, morning, midday, dinner, evening)
+  with their start and end, and the window in which commute advice is relevant, so a
+  client can follow the clock without another provider request. Defaults are weekdays
+  05:00-10:00 for commute advice; the optional `--routines routines.local.toml` changes
+  them. Additive snapshot key, no version change. Not included: holidays (#27, #28),
+  presence detection and the screens that hide expired advice.
 - Planner tie-break: between equally cheap starts that the sun fully covers, the run now
   sits where the sun has the most spare (not simply the earliest start); without sun the
   earliest start stays.
