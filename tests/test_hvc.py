@@ -316,3 +316,70 @@ def test_single_suffix_maps_to_its_own_field(
     assert hvc.fetch_collections(address, REFERENCE) == (
         WasteCollection(REFERENCE, "Unknown waste stream (8)", "hvc", "8"),
     )
+
+
+def schedule_routes(next_year: object) -> dict[str, object]:
+    return {
+        LOOKUP: [MATCH],
+        f"{CALENDAR}/2026": [collection("2026-12-29", 2), collection("2027-01-04", 2)],
+        f"{CALENDAR}/2027": next_year,
+        STREAMS: {"2": {"title": "GFT"}, "3": {"title": "Restafval"}},
+    }
+
+
+def test_schedule_reports_coverage_until_the_end_of_the_published_next_year(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    published = [collection("2027-01-04", 2), collection("2027-01-11", 3)]
+    requests = mock_hvc(monkeypatch, schedule_routes(published))
+    schedule = hvc.fetch_schedule(HOME_ADDRESS, date(2026, 12, 26))
+    assert schedule.covered_until == date(2027, 12, 31)
+    assert [
+        (c.collection_date.isoformat(), c.waste_type) for c in schedule.collections
+    ] == [
+        ("2026-12-29", "GFT"),
+        ("2027-01-04", "GFT"),
+        ("2027-01-11", "Restafval"),
+    ]
+    assert len(requests) == 4  # lookup, two calendars and the stream names
+
+
+@pytest.mark.parametrize(
+    "unpublished",
+    [
+        [],  # an empty calendar
+        [collection("2026-12-29", 2)],  # only the overlap into the old year
+        hvc.ServiceUnavailable("calendar for 2027"),  # or the provider refusing
+    ],
+)
+def test_schedule_does_not_call_an_unpublished_next_year_complete(
+    monkeypatch: pytest.MonkeyPatch, unpublished: object
+) -> None:
+    routes = schedule_routes(unpublished)
+    mock_hvc(monkeypatch, routes)
+    schedule = hvc.fetch_schedule(HOME_ADDRESS, date(2026, 12, 26))
+    assert schedule.covered_until == date(2026, 12, 31)
+    assert [c.collection_date.isoformat() for c in schedule.collections] == [
+        "2026-12-29"
+    ]
+
+
+def test_schedule_asks_for_the_next_year_only_from_november(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    routes = schedule_routes([])
+    del routes[f"{CALENDAR}/2027"]  # a request for 2027 would fail the test
+    requests = mock_hvc(monkeypatch, routes)
+    schedule = hvc.fetch_schedule(HOME_ADDRESS, date(2026, 6, 1))
+    assert schedule.covered_until == date(2026, 12, 31)
+    assert [route for _, route in requests].count(f"{CALENDAR}/2026") == 1
+
+
+def test_schedule_fails_when_the_current_year_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    routes = schedule_routes([])
+    routes[f"{CALENDAR}/2026"] = hvc.ServiceUnavailable("calendar for 2026")
+    mock_hvc(monkeypatch, routes)
+    with pytest.raises(hvc.ServiceUnavailable):
+        hvc.fetch_schedule(HOME_ADDRESS, date(2026, 12, 26))
