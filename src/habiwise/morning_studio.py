@@ -6,8 +6,9 @@ locally and the weather comes from the previously stored snapshot. Only
 at most every 15 minutes, and `--refresh-commute` one bounded commute request set
 (HERE route estimates and one NDW download, at most every 10 minutes) and
 `--refresh-news` one request per enabled news feed (at most every 30 minutes
-each). The snapshot holds derived local times and model values only, never
-coordinates or an address.
+each) and `--refresh-waste` one HVC calendar request set (at most every 12 hours).
+The snapshot holds derived local times and model values only, never coordinates or
+an address.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta, tzinfo
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -33,11 +34,13 @@ from habiwise import (
     pdok_brt,
     precipitation_briefing,
     solar_briefing,
+    waste_briefing,
 )
 from habiwise._cli import SafeArgumentParser
 from habiwise.commute import Commute, load_commute
 from habiwise.energy_briefing import household_block
-from habiwise.home import Coordinates, HomeProfile
+from habiwise.home import Coordinates, DutchAddress, HomeProfile
+from habiwise.hvc import fetch_schedule
 from habiwise.news import load_sources
 from habiwise.open_meteo import WeatherProviderError, fetch_forecast
 from habiwise.planning_settings import PlanningSettings, load_settings
@@ -45,6 +48,7 @@ from habiwise.solar_forecast import forecast_solar, weather_from_record
 from habiwise.solar_geometry import SolarGeometry
 from habiwise.solar_installation import SolarInstallation, load_installation
 from habiwise.startup import ConfigurationError, load_home_profile
+from habiwise.waste import WasteSchedule
 from habiwise.weather import WeatherForecast
 from habiwise.weather_briefing import (
     demonstration_forecast,
@@ -94,6 +98,9 @@ def build_snapshot(
     solar_production: Mapping[str, object] | None = None,
     planning: PlanningSettings | None = None,
     routines: day_context.Routines = day_context.DEFAULT_ROUTINES,
+    waste: Mapping[str, object] | None = None,
+    waste_last_refresh: Mapping[str, object] | None = None,
+    waste_missing: str = "not-configured",
 ) -> dict[str, object]:
     """Describe the solar day, stored weather and cached prices at `now`."""
     profile = load_home_profile(config)
@@ -142,6 +149,9 @@ def build_snapshot(
         # Only the Dutch calendar is built in; elsewhere the household lists its days off.
         routines = replace(routines, holidays=False)
     snapshot["context"] = day_context.build(now, timezone, routines)
+    snapshot["waste"] = waste_briefing.build(
+        waste, waste_last_refresh, now, timezone, routines, missing=waste_missing
+    )
     return snapshot
 
 
@@ -158,6 +168,28 @@ def load_stored_news(path: Path) -> list[dict[str, object]]:
         return []
     try:
         return news_briefing.stored_records(block)
+    except (ValueError, KeyError, TypeError):
+        raise IncompatibleSnapshot from None
+
+
+def load_stored_waste(
+    path: Path,
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
+    """Read the stored waste calendar and its last request attempt, if any.
+
+    A damaged block raises `IncompatibleSnapshot`. Expiry is judged by the caller.
+    """
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, None
+    except (OSError, ValueError):
+        raise IncompatibleSnapshot from None
+    block = document.get("waste") if isinstance(document, dict) else None
+    if block is None:
+        return None, None
+    try:
+        return waste_briefing.stored_record(block)
     except (ValueError, KeyError, TypeError):
         raise IncompatibleSnapshot from None
 
@@ -308,6 +340,7 @@ def main(
     news_opener: Callable[..., object] | None = None,
     radar_opener: Callable[..., object] | None = None,
     map_opener: Callable[..., object] | None = None,
+    waste_fetch: Callable[[DutchAddress, date], WasteSchedule] = fetch_schedule,
 ) -> int:
     parser = SafeArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path, help="Local household TOML configuration")
@@ -406,6 +439,14 @@ def main(
         "is relevant; without it, documented weekday defaults apply",
     )
     parser.add_argument(
+        "--refresh-waste",
+        action="store_true",
+        help="Request the HVC waste collection calendar (address lookup, one or two "
+        "calendar years and the stream names), at most every 12 hours; needs a Dutch "
+        "home address. HVC's own conditions are unconfirmed (#29), see "
+        "docs/integrations/hvc.md",
+    )
+    parser.add_argument(
         "--refresh-radar",
         action="store_true",
         help="Request the KNMI two-hour radar nowcast once (a file listing and one "
@@ -439,6 +480,7 @@ def main(
             else precipitation_briefing.DEFAULT_CONFIG
         )
         radar_record, radar_last = load_stored_radar(args.output_dir / SNAPSHOT_NAME)
+        waste_record, waste_last = load_stored_waste(args.output_dir / SNAPSHOT_NAME)
         installation = load_installation(args.solar) if args.solar else None
         planning = load_settings(args.planning) if args.planning else None
         routines = (
@@ -542,6 +584,57 @@ def main(
     elif news_records:
         news_missing = "not-refreshed"
 
+    waste_address = profile.address if profile else None
+    waste_key = (
+        waste_briefing.home_key(waste_address)
+        if profile is not None
+        and isinstance(waste_address, DutchAddress)
+        and profile.country_code == "NL"
+        else None
+    )
+    if waste_record is not None and waste_record.get("homeKey") != waste_key:
+        # Never present another home's calendar; the request cooldown still holds.
+        waste_record = None
+        waste_missing = "home-changed"
+    elif waste_record is not None:
+        waste_missing = "not-refreshed"
+    elif not waste_last:
+        waste_missing = "not-configured"
+    else:
+        waste_missing = (
+            "unreachable" if waste_last.get("result") == "error" else "not-refreshed"
+        )
+    if args.refresh_waste:
+        if waste_key is None or not isinstance(waste_address, DutchAddress):
+            print(
+                "Configuration error: --refresh-waste needs a Dutch home address.",
+                file=sys.stderr,
+            )
+            return 2
+        refreshed_waste = waste_briefing.refresh(
+            waste_address, waste_record, waste_last, started, waste_fetch, timezone
+        )
+        waste_record, waste_last = refreshed_waste.record, refreshed_waste.last
+        if refreshed_waste.skipped:
+            print(
+                "Waste calendar was requested less than 12 hours ago (2 hours after a "
+                "failure); using the stored calendar."
+            )
+        elif refreshed_waste.problem:
+            print(f"Waste: {refreshed_waste.problem}", file=sys.stderr)
+            status = 1
+        if refreshed_waste.unrecognised:
+            print(
+                "Waste: stream title(s) not recognised yet: "
+                + ", ".join(refreshed_waste.unrecognised)
+                + ". They are shown under HVC's name. Report the title only (no dates) "
+                "to extend the list."
+            )
+        if waste_record is None and waste_last.get("result") == "error":
+            waste_missing = "unreachable"
+        elif waste_record is not None:
+            waste_missing = "not-refreshed"
+
     radar_missing = "not-refreshed"
     coordinates = profile.coordinates if profile else None
     radar_point = (coordinates.latitude, coordinates.longitude) if coordinates else None
@@ -605,6 +698,9 @@ def main(
         solar_production=solar_production,
         planning=planning,
         routines=routines,
+        waste=waste_record,
+        waste_last_refresh=waste_last,
+        waste_missing=waste_missing,
     )
     try:
         write_snapshot(args.output_dir, snapshot)
@@ -626,11 +722,14 @@ def main(
     assert isinstance(commute_block, dict) and isinstance(news_block, dict)
     radar_block = snapshot["precipitation"]
     assert isinstance(radar_block, dict)
+    waste_block = snapshot["waste"]
+    assert isinstance(waste_block, dict)
     print(
         "Morning Studio snapshot written "
         f"(weather: {weather['provenance']}, prices: {household['provenance']}, "
         f"commute: {commute_block['provenance']}, news: {news_block['provenance']}, "
-        f"radar: {radar_block['provenance']})."
+        f"radar: {radar_block['provenance']}, "
+        f"waste: {waste_block['provenance']})."
     )
     print("Reload the studio to use it.")
     return status

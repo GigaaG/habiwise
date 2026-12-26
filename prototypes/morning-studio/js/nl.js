@@ -57,7 +57,11 @@
     "sunset-clear": "Heldere avond",
   };
 
-  function greeting(hour) {
+  // The greeting follows the same day part as the first tab ("Avond" from the start of dinner),
+  // so the two never disagree; without a known day part it falls back to the clock.
+  var PART_GREETING = { night: "Goedenacht", morning: "Goedemorgen", midday: "Goedemiddag", dinner: "Goedenavond", evening: "Goedenavond" };
+  function greeting(hour, part) {
+    if (part && PART_GREETING[part]) return PART_GREETING[part];
     if (hour < 5) return "Goedenacht";
     if (hour < 12) return "Goedemorgen";
     if (hour < 18) return "Goedemiddag";
@@ -136,7 +140,20 @@
     return (Number(clock.slice(0, 2)) < 6 ? "vannacht om " : "morgen om ") + clock;
   }
   // "Goedkoopste stroom" only when nothing cheaper was left out (quiet hours exclude the night).
-  function cheapest(p) { return p.daytimeOnly ? "Goedkoopst overdag" : "Goedkoopste stroom"; }
+  // "Goedkoopste stroom" only when nothing cheaper exists in the shown period; a run held inside a
+  // habit window is "Goedkoopste moment vanavond" (the part of the day it starts in).
+  function startPart(p) {
+    var h = Number(String(p.startAt).slice(0, 2));
+    var tomorrow = p.startDay === "tomorrow";
+    if (h < 6) return "vannacht";
+    if (h < 12) return tomorrow ? "morgenochtend" : "vanochtend";
+    if (h < 18) return tomorrow ? "morgenmiddag" : "vanmiddag";
+    return tomorrow ? "morgenavond" : "vanavond";
+  }
+  function cheapest(p) {
+    if (p.daytimeOnly) return "Goedkoopst overdag";
+    return p.windowLimited && p.startAt ? "Goedkoopste moment " + startPart(p) : "Goedkoopste stroom";
+  }
   function planned(a) {
     var p = a.params;
     var reason = p.solar && p.solar.covers ? "Vooral eigen zon" : cheapest(p);
@@ -195,14 +212,16 @@
       case "frost":
         return {
           title: p.slipperyRisk === "high" ? "Kans op gladheid" : p.at ? "Vorst rond " + p.at : "Vorst vannacht",
-          detail: (p.surfaceTemperatureC !== null ? "Wegdek " + deg(p.surfaceTemperatureC) + ". " : "Minimaal " + deg(p.minC) + ". ") +
+          detail: (p.surfaceTemperatureC !== null ? "Wegdek " + deg(p.surfaceTemperatureC) + ". " : "Minimaal " + whole(p.minC) + ". ") +
             (p.scrapeMinutes ? "Reken " + p.scrapeMinutes + " min extra voor ijskrabben." : "Pas op op de fiets."),
           why: a.reason.kind === "air-temperature"
-            ? "De luchttemperatuur zakt tot " + deg(p.minC) + ". Wegdektemperaturen zijn niet beschikbaar, dus gladheid is mogelijk maar niet gemeten."
+            ? "De luchttemperatuur zakt tot " + whole(p.minC) + ". Wegdektemperaturen zijn niet beschikbaar, dus gladheid is mogelijk maar niet gemeten."
             : "Een wegdek onder nul maakt vooral niet-gestrooide wegen en fietspaden glad. De temperatuur komt vandaag nauwelijks boven nul.",
         };
-      case "waste":
       case "waste-out":
+        if (p.when) return wasteCard(p);
+      // falls through: the demonstration card
+      case "waste":
         return {
           title: "Zet de " + p.container + " buiten",
           detail: p.label + " wordt vandaag opgehaald. Vóór " + p.outBy + " aan de straat.",
@@ -244,9 +263,11 @@
       case "dishwasher-delay":
         return {
           title: "Vaatwasser " + at(p, p.startAt),
-          detail: "Goedkoopste stroom, klaar om " + p.finishAt + "." + (brief ? "" : " Bespaart " + money(p.savingsEur) + "."),
+          detail: cheapest(p) + ", klaar om " + p.finishAt + "." + (brief ? "" : " Bespaart " + money(p.savingsEur) + "."),
           why: (p.beforeDinner
             ? "Dit is het goedkoopste moment van vandaag waarop hij voor " + p.readyBefore + " klaar is."
+            : p.readyBeforeDay === "tomorrow"
+            ? "Volgens jullie gewoonte moet hij morgen om " + p.readyBefore + " klaar zijn. Dit is het goedkoopste moment daarvoor."
             : "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. Dit is het goedkoopste moment waarop hij vandaag nog klaar is.") +
             " Op basis van de gepubliceerde tarieven van vandaag." + " Gebruik de uitgestelde start.",
         };
@@ -254,7 +275,7 @@
         return {
           title: "Vaatwasser kan nu aan",
           detail: "Prijzen liggen dicht bij elkaar, klaar om " + p.finishAt + ".",
-          why: (p.beforeDinner === false ? "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. " : "") +
+          why: (p.beforeDinner === false && p.readyBeforeDay !== "tomorrow" ? "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. " : "") +
             "De gepubliceerde tarieven van vandaag liggen dicht bij elkaar.",
         };
       case "washer-postpone":
@@ -467,6 +488,61 @@
     }
   }
 
+  // ---- waste calendar ---------------------------------------------------------
+  var DAY = ["zondag", "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag"];
+  var MONTH = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+  function dateParts(date) {
+    var d = new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))));
+    return { weekday: DAY[d.getUTCDay()], day: d.getUTCDate(), month: MONTH[d.getUTCMonth()] };
+  }
+  /** "Vandaag", "Morgen", else "di 5 jan": the label of a collection day. */
+  function wasteDay(date, diff) {
+    if (diff === 0) return "Vandaag";
+    if (diff === 1) return "Morgen";
+    var d = dateParts(date);
+    return cap(d.weekday.slice(0, 2)) + " " + d.day + " " + d.month.slice(0, 3);
+  }
+  function wasteDate(date) {
+    var d = dateParts(date);
+    return d.weekday + " " + d.day + " " + d.month;
+  }
+  function wasteCard(p) {
+    var many = p.names.length > 1;
+    var staleNote = p.staleDays ? ", volgens een schema van " + p.staleDays + (p.staleDays === 1 ? " dag" : " dagen") + " oud" : "";
+    var when = p.when === "tonight" ? "morgen" : "vandaag";
+    // A stream Habiwise does not recognise may be collected at the door, dropped off or on appointment:
+    // the calendar only says it is listed, so the card does not tell anyone to put anything out.
+    // Textile is neutral too until home collection is confirmed.
+    if ((p.kinds || []).some(function (k) { return k === "other" || k === "textile"; })) {
+      return {
+        title: cap(list(p.names)),
+        detail: "Staat " + when + " in de afvalkalender" + staleNote + ".",
+        why: "In de afvalkalender van HVC staat " + wasteDate(p.date) + ": " + list(p.names) + ". Habiwise weet niet zeker of deze soort aan huis wordt opgehaald of weggebracht, of op afspraak, dus er staat niet bij dat je iets buiten moet zetten.",
+      };
+    }
+    return {
+      title: cap(list(p.names)) + " buiten zetten",
+      detail: (many ? "Worden " : "Wordt ") + when + " opgehaald" + staleNote + ".",
+      why: "In de afvalkalender van HVC staat " + wasteDate(p.date) + ": " + list(p.names) + ". HVC publiceert de dag, niet het tijdstip van ophalen." +
+        (p.staleDays ? " Het schema is " + p.staleDays + " dagen geleden opgehaald; verschuivingen sindsdien zie je hier niet." : ""),
+    };
+  }
+  // One short phrase for the quiet flag on Thuis when the calendar cannot be relied on.
+  var WASTE_REASON = {
+    unreachable: "De afvalkalender is niet op te halen. HVC reageert niet.",
+    expired: "De opgeslagen afvalkalender is te oud om te tonen. Een datum kan zijn verschoven.",
+    "home-changed": "De opgeslagen afvalkalender hoort bij een ander adres.",
+    clock: "De klok staat vóór het tijdstip van de opgeslagen afvalkalender.",
+  };
+  // One line on what is wrong with the calendar, for the "Ophaaldagen onbekend" card.
+  function wasteProblem(reason, coveredUntil) {
+    if (reason === "schedule-ended") {
+      var d = dateParts(coveredUntil);
+      return "Het schema liep tot " + d.day + " " + d.month + ". Een nieuw schema is nog niet opgehaald.";
+    }
+    return WASTE_REASON[reason] || "De afvalkalender is niet beschikbaar.";
+  }
+
   var NEWS_REASON = {
     default: "Het nieuws is nu niet beschikbaar. Er worden geen voorbeeldberichten getoond.",
     "not-refreshed": "Er is nog geen nieuws opgehaald.",
@@ -525,6 +601,10 @@
     rain: rain,
     mobilityReason: MOBILITY_REASON,
     newsReason: NEWS_REASON,
+    wasteReason: WASTE_REASON,
+    wasteProblem: wasteProblem,
+    wasteDay: wasteDay,
+    wasteDate: wasteDate,
     scenes: SCENES,
     sceneName: function (id, dayPart) { return id === "morning" && dayPart ? DAY_PART[dayPart] || SCENES.morning : SCENES[id]; },
     driver: DRIVER,

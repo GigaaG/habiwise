@@ -856,6 +856,63 @@
     };
   }
 
+  // ---- real waste calendar (habiwise.waste_briefing) -----------------------------------
+  // The snapshot lists the upcoming collection days and, for each, the windows in
+  // which a bin card belongs (computed from the household's routines). This layer
+  // only compares the clock with those windows and with the label's validity; it
+  // never invents a date and never keeps showing a day that has passed.
+  var DAY_MS = 86400000;
+  function dayNumber(date) { return Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) / DAY_MS; }
+
+  /** null when no calendar is configured: Thuis then says nothing about waste. */
+  function liveWaste(lw, now, today) {
+    if (!lw || (lw.provenance === "unavailable" && lw.reason === "not-configured")) return null;
+    var ms = now.getTime();
+    var source = function (status, reason) {
+      return { status: status, source: "HVC · afvalkalender", sourceLabel: "HVC afvalkalender", asOf: (lw.retrievedAt) || null, reason: reason || null };
+    };
+    // Only a calendar that cannot be relied on needs attention; one that is merely not fetched yet stays quiet.
+    var none = function (reason) { return { provenance: source("unavailable", reason), days: [], cards: [], current: null, attention: reason === "not-refreshed" ? null : reason, endsSoon: false, ageDays: null, coveredUntil: null }; };
+    if (lw.provenance === "unavailable") return none(lw.reason);
+    if (ms >= Date.parse(lw.validUntil)) return none("expired");
+    var status = ms < Date.parse(lw.freshUntil) ? "real" : "stale";
+    var ageDays = Math.floor((ms - Date.parse(lw.retrievedAt)) / DAY_MS);
+    var days = lw.days.filter(function (d) {
+      return ms < Date.parse(d.windows[d.windows.length - 1].until);
+    }).map(function (d) {
+      var active = d.windows.filter(function (w) { return Date.parse(w.from) <= ms && ms < Date.parse(w.until); })[0];
+      return {
+        date: d.date,
+        diff: dayNumber(d.date) - dayNumber(today),
+        names: d.items.map(function (i) { return i.name; }),
+        kinds: d.items.map(function (i) { return i.kind; }),
+        out: active ? (active.when === "evening-before" ? "tonight" : "this-morning") : null,
+      };
+    });
+    var cards = days.filter(function (d) { return d.out; }).map(function (d) {
+      return {
+        id: "waste-" + d.date, kind: "waste-out", tone: "caution", symbol: "waste-" + d.kinds[0],
+        certainty: status === "real" ? "known" : "expected", pinned: true,
+        params: { when: d.out, names: d.names, kinds: d.kinds, date: d.date, staleDays: status === "stale" ? ageDays : null },
+        reason: { kind: "waste-calendar", params: {} },
+      };
+    });
+    var over = dayNumber(lw.coveredUntil) < dayNumber(today);
+    return {
+      provenance: source(status),
+      days: days,
+      cards: cards,
+      // The day whose bin card is due now (tonight or this morning); Thuis shows only that one.
+      current: days.filter(function (d) { return d.out; })[0] || null,
+      // A calendar that cannot be relied on is flagged quietly, so a missed collection never goes unnoticed.
+      attention: over ? "schedule-ended" : null,
+      ageDays: ageDays,
+      coveredUntil: lw.coveredUntil,
+      // The calendar HVC has published ends soon (typically at New Year): later days are unknown, not empty.
+      endsSoon: dayNumber(lw.coveredUntil) - dayNumber(today) < 21,
+    };
+  }
+
   // ---- real news --------------------------------------------------------------
   // Each source is labelled from its own retrieval time, so one slow feed does
   // not hide the others. Expired sources and their articles are dropped.
@@ -1062,7 +1119,10 @@
     var commuteLive = mobilityValue && mobilityValue.live ? mobilityValue : null;
     var commuteAdvice = commuteLive && commuteLive.provenance.status === "real" ? [commuteLive.advice] : [];
     var commuteStale = commuteLive && commuteLive.provenance.status === "stale" ? [commuteLive.advice] : [];
-    var morningAdvice = weather.advice.concat(household.advice, commuteStale)
+    var wasteLive = liveWaste(live.waste, now, local.date);
+    household.waste = wasteLive;
+    // A bin card is time-critical (the collection is tonight or this morning), so it leads the other cautions.
+    var morningAdvice = (wasteLive ? wasteLive.cards : []).concat(weather.advice, household.advice, commuteStale)
       .map(function (a, i) { return { advice: a, i: i }; })
       .sort(function (a, b) { return rank[a.advice.tone] - rank[b.advice.tone] || a.i - b.i; })
       .map(function (x) { return Object.assign({}, x.advice, { pinned: x.advice.tone === "alert" }); });

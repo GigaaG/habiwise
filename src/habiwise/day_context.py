@@ -87,21 +87,30 @@ CARD_GROUPS: dict[str, tuple[str, ...]] = {
     "commute": ("commute",),
     "appliance": ("dishwasher", "washer", "dryer", "robot-vacuum"),
     "clothing": ("clothing",),
+    "waste": ("waste",),
     "weather-alert": ("frost",),
 }
 """Advice kinds (prefixes) per group. Any other advice with the tone `alert` is a
 weather alert, and what remains (umbrella, raincoat, ...) is plain `weather`."""
 CARDS_BY_PHASE: dict[str, tuple[str, ...]] = {
     "night": ("weather-alert",),
-    "morning": ("commute", "weather-alert", "weather", "clothing", "appliance"),
+    "morning": (
+        "commute",
+        "weather-alert",
+        "waste",
+        "weather",
+        "clothing",
+        "appliance",
+    ),
     "midday": ("weather-alert", "weather", "appliance"),
-    "dinner": ("weather-alert", "weather", "appliance"),
-    "evening": ("weather-alert", "appliance"),
+    "dinner": ("weather-alert", "waste", "weather", "appliance"),
+    "evening": ("weather-alert", "waste", "appliance"),
 }
 """The morning leaves and dresses; the afternoon plans the machines and watches the
 weather turn; the evening looks at tonight. Clothing is advice for leaving the
 house, so it is never shown after noon, and nothing is made up when no card of an
-allowed group exists."""
+allowed group exists. The bin card belongs to the evening before a collection (from
+dinner on) and to the morning of it; the snapshot's own windows say exactly when."""
 
 
 def card_group(kind: str, tone: str | None = None) -> str:

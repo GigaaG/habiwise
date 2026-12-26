@@ -108,11 +108,20 @@
   // ---- cards ---------------------------------------------------------------
   // Certainty is not shown as a badge: the copy says "naar verwachting" or
   // "mogelijk" where it matters, and the "Waarom" sheet gives the details.
+  // Bin badges: one per distinct kind, each in the colour people know from the bin.
+  function binBadges(kinds) {
+    var seen = [];
+    kinds.forEach(function (k) { if (seen.indexOf(k) < 0) seen.push(k); });
+    return '<span class="bin-badges' + (seen.length > 1 ? " multi" : "") + '">' + seen.map(function (k) {
+      return '<span class="badge-icon bin-' + esc(k) + '">' + icon("waste-" + k) + "</span>";
+    }).join("") + "</span>";
+  }
+
   function adviceCard(a, extraClass, attrs, morning) {
     var copy = morning ? nl.morningAdvice(a) : nl.advice(a);
     return '<button type="button" tabindex="-1" class="card advice tone-' + esc(a.tone) + " " + (extraClass || "") +
       '" data-focus data-focus-id="advice-' + esc(a.id) + '" data-action="why:' + esc(a.id) + '"' + (attrs || "") + ">" +
-      '<span class="badge-icon">' + icon(a.symbol) + "</span>" +
+      (a.kind === "waste-out" && a.params.kinds ? binBadges(a.params.kinds) : '<span class="badge-icon">' + icon(a.symbol) + "</span>") +
       '<span class="copy"><h3>' + esc(copy.title) + "</h3><p>" + esc(copy.detail) + "</p></span></button>";
   }
 
@@ -126,6 +135,7 @@
     var b = state.briefing;
     var has = function (list) { return list.some(function (x) { return x.id === a.id; }); };
     if (has(b.household.advice)) return b.household.provenance;
+    if (a.kind === "waste-out" && b.household.waste) return b.household.waste.provenance;
     if (b.mobility && b.mobility.advice && b.mobility.advice.id === a.id) return b.mobility.provenance;
     return b.weather.provenance;
   }
@@ -530,6 +540,7 @@
     var context = {
       "dishwasher-delay": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
       "dishwasher-anytime": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
+      "dishwasher-planned": p.startDay === "tomorrow" ? "Vaatwasser · morgen" : "Vaatwasser · vandaag",
       "dishwasher-solar": p.beforeDinner === false ? "Vaatwasser · vandaag" : "Vaatwasser · klaar vóór " + p.readyBefore,
       "dryer-today": "Droger · vandaag",
       "robot-vacuum-today": "Robotstofzuiger",
@@ -556,6 +567,29 @@
     return "Vanaf " + until + " nog niet bekend, verwacht rond " + h.tariffs.tomorrow.publishedAround;
   }
 
+  // The waste card: only on the evening before and on the morning of a collection, and only
+  // that collection. On every other day Thuis says nothing about waste.
+  function wasteCard(w) {
+    var d = w.current;
+    var many = d.names.length > 1;
+    var one = d.kinds.every(function (k) { return k === d.kinds[0]; });
+    // Only streams Habiwise knows are put out at the door; anything else is merely listed.
+    var known = !d.kinds.some(function (k) { return k === "other" || k === "textile"; });
+    var when = d.out === "tonight" ? "morgen" : "vandaag";
+    var stale = w.provenance.status === "stale";
+    return '<div class="card waste-card tone-caution' + (stale ? " is-stale" : "") + '">' + binBadges(d.kinds) +
+      '<div class="waste-copy"><h3>' + esc(nl.cap(nl.list(d.names))) + "</h3>" +
+      "<p>" + (known ? (many ? "Worden " : "Wordt ") + when + " opgehaald." : "Staat " + when + " in de afvalkalender.") + "</p>" +
+      (d.out === "tonight" && known ? '<p class="waste-do' + (one ? " bin-" + d.kinds[0] : "") + '">Zet vanavond buiten.</p>' : "") +
+      (stale ? '<p class="waste-age">' + icon("clock") + "Schema " + w.ageDays + " dagen oud</p>" : "") + "</div></div>";
+  }
+
+  // The same card when the calendar cannot be relied on: no collection days are shown, only what is wrong.
+  function wasteUnknownCard(w) {
+    return '<div class="card waste-card waste-unknown"><span class="badge-icon">' + icon("alert") + "</span>" +
+      '<div class="waste-copy"><h3>Ophaaldagen onbekend</h3><p>' + esc(nl.wasteProblem(w.attention, w.coveredUntil)) + "</p></div></div>";
+  }
+
   // Thuis lays itself out from what exists: advice cards, the price chart and the solar
   // chart are independent, and an unavailable source is one compact line.
   function renderHousehold(b) {
@@ -576,6 +610,15 @@
       add(solarOn ? (roomy ? "276px" : "232px") : "280px", '<div class="h-actions" style="--n:' + (cards.length + (plan ? 1 : 0)) + '">' + cards.join("") + "</div>");
     }
 
+    // With a bin card due, price and solar charts share the row with it; otherwise they run full width.
+    var wasteSide = h.waste && h.waste.current ? wasteCard(h.waste) : h.waste && h.waste.attention ? wasteUnknownCard(h.waste) : "";
+    var split = !!wasteSide;
+    var outer = add;
+    if (split) {
+      var chartRows = [];
+      var chartHtml = "";
+      add = function (row, markup) { chartRows.push(row); chartHtml += markup; };
+    }
     // One 24-hour window for both charts: the price chart's when it exists.
     var c = h.chart;
     if (!c) {
@@ -614,13 +657,17 @@
       var range = lo === null ? "" : " · " + esc(nl.money(lo)) + " tot " + esc(nl.money(hi)) + " per kWh";
       var gap = c.knownUntilMs !== null && c.knownUntilMs < c.endMs;
       // With a solar chart below, its axis serves both charts.
-      add(solarOn ? "minmax(0, 1.2fr)" : "minmax(0, 1fr)", '<div class="card chart"><header><h3>Stroomprijs komende 24 uur' + range + "</h3>" +
+      add(solarOn ? (h.waste ? "minmax(0, 1fr)" : "minmax(0, 1.2fr)") : "minmax(0, 1fr)", '<div class="card chart"><header><h3>Stroomprijs komende 24 uur' + range + "</h3>" +
         '<div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
         '<div class="bars">' + (solarOn ? ticks : "") + dividers + bars + marker + "</div>" +
         (solarOn ? "" : '<div class="axis">' + axis + "</div>") +
         (gap ? '<div class="tariff-status"><span class="estimated">' + icon("clock") + esc(gapNote(h, c)) + "</span></div>" : "") + "</div>");
     }
     if (prod) add(solarOn ? "minmax(0, 1fr)" : "auto", solarChart(prod, c));
+    if (split) {
+      add = outer;
+      add("minmax(0, 1fr)", '<div class="h-split"><div class="h-charts" style="grid-template-rows:' + chartRows.join(" ") + '">' + chartHtml + "</div>" + wasteSide + "</div>");
+    }
     return '<div class="h-layout' + (solarOn ? " has-solar" : "") + '" style="grid-template-rows:' + rows.join(" ") + '">' + html + "</div>";
   }
 
@@ -859,7 +906,7 @@
     var hour = Number(time.slice(0, 2));
     document.querySelectorAll('[data-clock="time"]').forEach(function (el) { el.textContent = time; });
     document.querySelectorAll('[data-clock="date"]').forEach(function (el) { el.textContent = nl.cap(date); });
-    var greeting = nl.greeting(hour);
+    var greeting = nl.greeting(hour, state.briefing && state.briefing.context ? state.briefing.context.dayPart : null);
     document.querySelectorAll('[data-clock="greeting"]').forEach(function (el) { el.textContent = greeting; });
   }
 

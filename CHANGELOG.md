@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+- Morning Studio: the bin card (first scene and *Thuis*) shows a pictogram and colour per kind (GFT apple core green,
+  paper box blue, PMD bottle and can orange, residual a knotted bag, other the grey bin); two kinds show both icons.
+  "Ophaaldagen onbekend" is a pale-yellow triangle with a white title (calm, not PMD orange).
+  Two kinds in the first scene overlap at near full size. The greeting now follows the same day part as the
+  first tab ("Goedenavond" under "Avond"; the day part comes from the routines, not the clock).
+- Waste kinds are recognised for the names the HVC app is described to use ("gft & etensresten",
+  "restafval", "plastic, blik & drinkpakken", "papier en karton"; unconfirmed against HVC's data) and
+  PMD is titled "plastic en blik".
+- Waste kind "textiel" (T-shirt, violet) and honest handling of unknown streams: they keep HVC's name with the
+  plain bin, never read as restafval, and the card says only that the stream is in the calendar instead of
+  "Zet vanavond buiten". Evidence per kind in `docs/integrations/hvc.md`.
+- A refresh prints each unrecognised stream title once, locally and by title only (`reportedTitles`),
+  so the list of kinds can later be extended from real data. Unrecognised streams and textile show
+  "Staat morgen in de afvalkalender" in both scenes.
+- Fix: a dishwasher run moved to the household's own habit window (for example a night run
+  ending 23:45) no longer carries the price-only baseline's "klaar vóór 18:00" and
+  "before dinner" claim; the habit's own deadline replaces it (`readyBefore`,
+  `readyBeforeDay: "tomorrow"`). A dishwasher run that the habit or planner moved to later
+  is now `dishwasher-planned` ("Vaatwasser om 21:00") instead of "kan nu aan"; `-anytime` is
+  only used for a run that starts now. "Goedkoopste stroom" is only said when nothing cheaper exists in the shown prices; a run held inside a habit window reads "Goedkoopste moment vanavond" (`windowLimited`).
+- Waste collection in Morning Studio. `python -m habiwise.morning_studio CONFIG
+  --refresh-waste` asks HVC for the household's calendar (address lookup, one calendar
+  year, the next one only from November, and the stream names), at most every 12 hours
+  (2 hours after a failure), and stores dates, kinds and names in the snapshot's new
+  `waste` block, never the address. The block lists the upcoming collection days with the
+  windows in which a bin card belongs (the evening before from the start of dinner, and
+  the morning of the collection until midday, taken from the routines), says how far
+  HVC's calendar is known to reach (`coveredUntil`, `endsSoon`) and is `real` for seven
+  days, `stale` until five weeks and not shown after that. The studio shows one card per
+  day ("GFT en papier buiten zetten", "Worden morgen opgehaald") in the first scene
+  during those windows and, on *Thuis*, one bin card beside narrower price and solar charts during
+  those windows only (full-width charts and nothing about waste on other days). When the
+  calendar is expired, unreachable, from another address or has ended, the same card
+  reads "Ophaaldagen onbekend" with one line on the problem, so a missed collection cannot go
+  unnoticed (a short outage with a still-valid stored calendar stays silent). The card is one appliance
+  column wide, so its edges line up with the third appliance card above it. New
+  `habiwise.hvc.fetch_schedule` reports the end of the published calendar instead of
+  failing or implying completeness; `fetch_collections` and the CLI are unchanged.
+  The maintainer allowed Habiwise to fetch the calendar automatically; HVC's own
+  conditions remain unconfirmed (#29), and nothing requests the calendar unless asked.
 - Appliance advice marks a washer, dryer or robot run that quiet hours (before 07:00) kept
   out of a cheaper night with `daytimeOnly`; the studio then says "Goedkoopst overdag"
   instead of "Goedkoopste stroom". The map attribution no longer overlaps the scale bar.

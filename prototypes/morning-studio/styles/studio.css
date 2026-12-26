@@ -676,3 +676,36 @@ button:focus { outline: none; }
 .plan-card .badge-icon { width: 44px; height: 44px; border-radius: 14px; font-size: 26px; flex: none; }
 .plan-card .plan-time { color: var(--label-primary, #fff); font-weight: 600; }
 .plan-card .plan-sun { color: var(--solar); font: var(--caption-1); }
+
+/* Thuis: one bin card beside the charts on the evening before and the morning of a collection. */
+.h-split { display: grid; grid-template-columns: minmax(0, 1fr) calc((100% - 80px) / 3); gap: 40px; min-height: 0; }
+/* The card is one action column wide: its edges line up with the third appliance card above. */
+.h-charts { display: grid; gap: 24px; min-height: 0; min-width: 0; }
+.waste-card { padding: 34px; display: grid; align-content: center; justify-items: start; gap: 28px; }
+/* Bin colours people know: green GFT, blue paper, orange PMD, grey residual. HVC's own colours are unconfirmed. */
+.bin-gft { --bin: #4ade80; }
+.bin-paper { --bin: #6cb4ff; }
+.bin-packaging { --bin: #ffa733; }
+.bin-rest { --bin: #c7ccd6; }
+.bin-textile { --bin: #c9a2ff; }
+.bin-other { --bin: #c7ccd6; }
+.bin-badges { display: inline-flex; gap: 14px; flex: none; }
+.bin-badges .badge-icon { color: var(--bin, var(--tone-caution)); background: color-mix(in srgb, var(--bin, var(--tone-caution)) 22%, transparent); }
+.waste-card .badge-icon { width: 84px; height: 84px; border-radius: 26px; display: grid; place-items: center; font-size: 58px; }
+/* A calendar that cannot be trusted: a calm warning triangle in yellow-grey, never PMD orange; red is for serious faults. */
+.waste-unknown .badge-icon { color: #e8d98a; background: color-mix(in srgb, #e8d98a 18%, transparent); }
+.waste-copy { display: grid; gap: 6px; }
+.waste-copy .eyebrow { text-transform: none; letter-spacing: 0; }
+.waste-copy h3 { font: var(--title-3); margin: 0; }
+.waste-copy p { margin: 0; font: var(--callout); color: var(--label-secondary); }
+.waste-copy .waste-age { display: flex; align-items: center; gap: 10px; margin-top: 8px; font: var(--caption-1); color: var(--color-orange); }
+.h-split .chart { min-width: 0; }
+.waste-copy .waste-do { color: var(--bin, var(--label-primary, #fff)); font-weight: 600; margin-top: 8px; }
+/* Two kinds in a first-scene card overlap at nearly full size; the badge column widens for every
+   card in the queue so the titles stay aligned. */
+.m-queue:has(.bin-badges.multi) .advice { grid-template-columns: 108px 1fr; }
+.advice .bin-badges.multi { gap: 0; width: 108px; position: relative; height: 84px; display: block; }
+.advice .bin-badges.multi .badge-icon { position: absolute; top: 50%; width: 60px; height: 60px; border-radius: 19px; font-size: 34px; margin-top: -30px; box-shadow: 0 0 0 4px #262a38; }
+.advice .bin-badges.multi .badge-icon:first-child { left: 0; }
+.advice .bin-badges.multi .badge-icon:last-child { right: 0; }
+.advice .bin-badges.multi .sym { width: 44px; height: 44px; }

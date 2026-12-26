@@ -67,8 +67,14 @@ privacy-focused home intelligence.
   provider's API is unofficial. No background collection or control.
   [Zonneplan guide](docs/integrations/zonneplan.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
-  dates. Standalone connectivity was verified for one household; recurring
-  automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)
+  dates. Morning Studio shows them as a card the evening before and the morning
+  of a collection ("GFT buiten zetten") and, on *Thuis*, one card
+  beside the charts on those two moments (nothing about waste on other days). A calendar that is out of date, from another
+  address or has ended shows the same card as "Ophaaldagen onbekend" with one line on what is wrong. Standalone
+  connectivity was verified for one household; automated retrieval is allowed by the
+  maintainer, HVC's own conditions remain unconfirmed, and requests are opt-in
+  (`--refresh-waste`, at most every 12 hours).
+  [HVC integration](docs/integrations/hvc.md)
 - **Morning Studio prototype:** A calm, TV-style Dutch morning briefing in
   Edge. Its **Vandaag** mode shows your actual forecast, sunrise and sunset and
   Zonneplan electricity prices with clothing, umbrella, frost, dishwasher and

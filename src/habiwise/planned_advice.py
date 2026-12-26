@@ -134,6 +134,18 @@ def apply_plan(
             params = records[job_id]["params"]
             assert isinstance(params, dict)
             params["daytimeOnly"] = True
+    # "Cheapest" may only be said for the whole shown period when nothing cheaper exists in
+    # it; a run held inside the household's habit window is the cheapest moment of that window.
+    horizon = max(buy, default=None)
+    for job_id, placement in result.placements.items():
+        if job_id not in records or horizon is None:
+            continue
+        chosen = _grid_cost(specs[job_id], buy, placement.start)
+        free = _cheapest_grid_cost(specs[job_id], buy, earliest, horizon + STEP)
+        if chosen is not None and free is not None and free < chosen - 0.005:
+            params = records[job_id]["params"]
+            assert isinstance(params, dict)
+            params["windowLimited"] = True
     order = [*(str(item["id"]) for item in base)]
     order += [job for job in specs if job not in order and job in records]
     summary: Record = {
@@ -203,11 +215,21 @@ def _baseline(
         savings = 0.0 if now_cost is None or cost is None else max(now_cost - cost, 0.0)
         params["savingsEur"] = round(savings, 2)
         params["energyKwh"] = round(spec.energy_kwh, 3)
+        ready = spec.finish_by.strftime("%H:%M")
+        if params.get("readyBefore") != ready:
+            # The household's own habit (for example a night run) replaces the price-only
+            # "ready before dinner" assumption of the baseline; do not keep its deadline.
+            params["readyBefore"] = ready
+            params["beforeDinner"] = False
+            if spec.finish_next_day:
+                params["readyBeforeDay"] = "tomorrow"
         if changed:
+            # "kan nu aan" is only true when the run starts now; a run the household's habit
+            # (or the planner) moved to later is a planned run, not an "anytime" one.
             kind = (
                 "dishwasher-delay"
                 if savings >= DISHWASHER_SAVING_EUR
-                else "dishwasher-anytime"
+                else "dishwasher-planned"
             )
     if changed and params["solar"]["covers"]:
         kind = f"{spec.id}-solar"
