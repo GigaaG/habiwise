@@ -123,19 +123,28 @@
   // Returns { title, detail, why } for one advice object.
   // The morning cards give the practical moment to act; savings stay on the
   // household scene and in the "Waarom" explanation.
-  var MORNING_DETAIL = {
-    "dishwasher-delay": function (p) { return "Dan klaar om " + p.finishAt + (p.beforeDinner ? ", ruim voor het eten." : "."); },
-    "dishwasher-anytime": function (p) {
-      return p.beforeDinner === false ? "Start je om " + p.startAt + ", dan is hij om " + p.finishAt + " klaar." : "Klaar vóór " + p.readyBefore + ".";
-    },
-    "dishwasher-solar": function (p) { return "Dan klaar om " + p.finishAt + planTail(p) + "."; },
-    "washer-solar": function (p) { return "Dan klaar om " + p.finishAt + planTail(p) + "."; },
-    "dryer-today": function (p) { return "Dan klaar om " + p.finishAt + planTail(p) + "."; },
-    "robot-vacuum-today": function (p) { return "Klaar om " + p.finishAt + planTail(p) + "."; },
-    "washer-postpone": function (p, a) {
-      return a.certainty === "known" && p.tomorrowStartAt ? "Morgen om " + p.tomorrowStartAt + " starten." : "Morgen starten is naar verwachting voordeliger.";
-    },
-  };
+  // ---- appliance cards ---------------------------------------------------------
+  // One shape for every machine: "<Apparaat> om <tijd>" and a line that gives the
+  // reason the planner knows, then when it is done: "Goedkoopste stroom, klaar om
+  // 14:00" or "Vooral eigen zon, klaar om 15:00". Savings stay on Thuis.
+  var APPLIANCE = { dishwasher: "Vaatwasser", washer: "Wasmachine", dryer: "Droger", "robot-vacuum": "Robotstofzuiger" };
+  function machine(kind) { return APPLIANCE[kind.replace(/-(delay|anytime|solar|today|planned|postpone)$/, "")]; }
+  function at(p, time, day) {
+    // "om 12:00"; after midnight "morgen om 12:00", or "vannacht om 01:00" in the small hours.
+    var clock = String(time).replace(" (morgen)", "");
+    if ((day || p.startDay) !== "tomorrow") return "om " + clock;
+    return (Number(clock.slice(0, 2)) < 6 ? "vannacht om " : "morgen om ") + clock;
+  }
+  function planned(a) {
+    var p = a.params;
+    var reason = p.solar && p.solar.covers ? "Vooral eigen zon" : "Goedkoopste stroom";
+    return {
+      title: machine(a.kind) + " " + at(p, p.startAt),
+      detail: reason + ", klaar om " + String(p.finishAt).replace(" (morgen)", "") + (p.finishDay === "tomorrow" && p.startDay !== "tomorrow" ? " (morgen)" : "") + ".",
+      why: planWhy(a),
+    };
+  }
+  var PLANNED_KINDS = ["dishwasher-solar", "washer-solar", "dryer-today", "robot-vacuum-today", "dishwasher-planned", "washer-planned"];
 
   // The plan weighs the cost of the whole programme (purchase price, and the feed-in
   // value of solar power it replaces). The card never states a saving.
@@ -150,10 +159,9 @@
       "De opbrengst is berekend, niet gemeten.";
   }
 
+  // The cards on the first scene use the same wording as Thuis.
   function morningAdvice(a) {
-    var copy = advice(a);
-    var detail = MORNING_DETAIL[a.kind];
-    return detail ? Object.assign({}, copy, { detail: detail(a.params, a) }) : copy;
+    return advice(a);
   }
 
   function advice(a) {
@@ -232,55 +240,30 @@
         };
       case "dishwasher-delay":
         return {
-          title: "Vaatwasser om " + p.startAt + " starten",
-          detail: "Dan klaar om " + p.finishAt + (p.beforeDinner ? ", ruim voor het eten" : "") + ". Bespaart " + money(p.savingsEur) + ".",
+          title: "Vaatwasser " + at(p, p.startAt),
+          detail: "Goedkoopste stroom, klaar om " + p.finishAt + ". Bespaart " + money(p.savingsEur) + ".",
           why: (p.beforeDinner
             ? "Dit is het goedkoopste moment van vandaag waarop hij voor " + p.readyBefore + " klaar is."
             : "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. Dit is het goedkoopste moment waarop hij vandaag nog klaar is.") +
             " Op basis van de gepubliceerde tarieven van vandaag." + " Gebruik de uitgestelde start.",
         };
-      case "dishwasher-solar":
-        return {
-          title: "Start om " + p.startAt,
-          detail: "Dan klaar om " + p.finishAt + planTail(p) + ".",
-          why: planWhy(a),
-        };
-      case "washer-solar":
-        return {
-          title: "Start om " + p.startAt,
-          detail: "Dan klaar om " + p.finishAt + planTail(p) + ".",
-          why: planWhy(a),
-        };
-      case "dryer-today":
-        return {
-          title: "Start om " + p.startAt,
-          detail: "Dan klaar om " + p.finishAt + planTail(p) + ".",
-          why: planWhy(a),
-        };
-      case "robot-vacuum-today":
-        return {
-          title: "Start om " + p.startAt,
-          detail: "Klaar om " + p.finishAt + planTail(p) + ".",
-          why: planWhy(a),
-        };
       case "dishwasher-anytime":
         return {
-          title: "Vaatwasser: start wanneer het uitkomt",
-          detail: (p.beforeDinner === false ? "Start je om " + p.startAt + ", dan is hij om " + p.finishAt + " klaar." : "Klaar vóór " + p.readyBefore + ".") +
-            " Wachten scheelt minder dan " + money(0.05) + ".",
+          title: "Vaatwasser kan nu aan",
+          detail: "Prijzen liggen dicht bij elkaar, klaar om " + p.finishAt + ". Wachten scheelt minder dan " + money(0.05) + ".",
           why: (p.beforeDinner === false ? "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. " : "") +
             "De gepubliceerde tarieven van vandaag liggen dicht bij elkaar.",
         };
       case "washer-postpone":
         if (a.certainty === "known") {
           return {
-            title: "Was kan tot morgen wachten",
-            detail: "Morgen om " + p.tomorrowStartAt + " starten" + (p.benefitEur ? " scheelt ongeveer " + money(p.benefitEur) + "." : "."),
+            title: "Wasmachine " + at(p, p.tomorrowStartAt, "tomorrow"),
+            detail: "Goedkoopste stroom" + (p.benefitEur ? ", scheelt ongeveer " + money(p.benefitEur) : "") + ".",
             why: "De tarieven van morgen zijn al gepubliceerd en duidelijk lager. Dit is geen verwachting maar een vaststaand tarief.",
           };
         }
         return {
-          title: "Was kan tot morgen wachten",
+          title: "Wasmachine liever morgen",
           detail: "Naar verwachting ongeveer " + money(p.benefitEur) + " voordeliger.",
           why: "Morgen wordt " + (DRIVER[p.driver] || "ander weer") + " verwacht, wat stroom meestal goedkoper maakt. De tarieven van morgen zijn nog niet bekend: ze verschijnen rond 13:00. Dit is een verwachting, geen vaststaand tarief.",
         };
@@ -291,8 +274,8 @@
           unknown: "Dit is het goedkoopste moment van vandaag. Of de tarieven van morgen al bekend zijn, is onzeker: de prijsgegevens zijn verouderd.",
         }[p.tomorrowStatus];
         return {
-          title: "Wasmachine vandaag om " + p.startAt,
-          detail: "Dan klaar om " + p.finishAt + "." + (whyTomorrow ? "" : " Wachten op morgen loont nauwelijks."),
+          title: "Wasmachine " + at(p, p.startAt),
+          detail: "Goedkoopste stroom, klaar om " + p.finishAt + ".",
           why: (whyTomorrow || "Uitstellen tot morgen levert naar verwachting hooguit " + money(p.benefitEur || 0) + " op. Dat is te weinig om de was te laten liggen. De tarieven van morgen zijn nog niet gepubliceerd."),
         };
       }
@@ -309,6 +292,7 @@
           why: "Het langste droge moment met daglicht, rond het warmste deel van de dag.",
         };
       default:
+        if (PLANNED_KINDS.indexOf(a.kind) >= 0) return planned(a);
         if (a.kind.indexOf("commute-") === 0) return commuteAdvice(a);
         return { title: a.kind, detail: "", why: "" };
     }

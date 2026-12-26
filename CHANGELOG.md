@@ -17,6 +17,13 @@
   `context.cards`, `day_context.select_cards`; no clothing or commute after the morning),
   stands alone centred when there is nothing to show, headlines use whole degrees and say
   "later tot" only when it still gets warmer, and the sky follows sunrise and sunset.
+  Appliance cards now read the same everywhere (first scene and Thuis): the machine is
+  always in the title ("Vaatwasser om 12:15", "Wasmachine morgen om 12:00", "Vaatwasser kan
+  nu aan") and the line gives the planner's reason ("Goedkoopste stroom, klaar om 14:00",
+  "Vooral eigen zon, klaar om 15:00"). Fix: a dishwasher or washer whose habit reaches into
+  tomorrow ("at night, ready for breakfast") is planned in the evening even when the
+  price-only baseline with its 18:00 deadline no longer exists; such cards have the new
+  kind `dishwasher-planned` / `washer-planned`.
   Additive snapshot key, no version change. Not included: school holidays (#28),
   presence detection, other countries' holidays and a calendar.
 

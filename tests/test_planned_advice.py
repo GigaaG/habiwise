@@ -354,3 +354,56 @@ def test_a_night_run_may_use_the_repeated_hour_when_the_clocks_go_back() -> None
     assert start.utcoffset() == timedelta(hours=2)
     assert end.utcoffset() == timedelta(hours=1)
     assert end <= local(day + timedelta(days=1), 7)
+
+
+def _evening_block(settings: PlanningSettings | None) -> Record:
+    """21:30 with today's and tomorrow's prices, tomorrow's night cheaper."""
+    tomorrow = TODAY + timedelta(days=1)
+    evening = local(TODAY, 21, 30)
+
+    def prices(start: datetime) -> float:
+        return 0.12 if start.hour < 6 else 0.30
+
+    cache = market_known(
+        state(
+            *quarters(TODAY, prices),
+            *quarters(tomorrow, prices),
+            fetched_at=evening - timedelta(minutes=5),
+        )
+    )
+    return household_block(
+        cache,
+        evening,
+        AMS,
+        production=production(sun(11, 15), day=TODAY),
+        settings=settings,
+    )
+
+
+def test_the_night_habit_keeps_the_dishwasher_on_offer_in_the_evening() -> None:
+    # "At night, ready for breakfast": from 21:00, finished by 07:00 tomorrow.
+    night = parse_settings(
+        {
+            "appliances": {
+                "dishwasher": {
+                    "start_after": "21:00",
+                    "finish_by": "07:00",
+                    "finish_next_day": True,
+                }
+            }
+        }
+    )
+    items = advice(_evening_block(night))
+
+    assert "dishwasher" in items
+    assert items["dishwasher"]["kind"] == "dishwasher-planned"
+    start, end = window(items["dishwasher"])
+    assert start >= local(TODAY, 21, 30)
+    assert end <= local(TODAY + timedelta(days=1), 7)
+    # the cheap early-morning prices are used: the run sits after midnight
+    assert start >= local(TODAY + timedelta(days=1), 0)
+
+
+def test_without_the_night_habit_the_dishwasher_is_not_offered_in_the_evening() -> None:
+    # The default dishwasher must be ready by 18:00 today, which at 21:30 is over.
+    assert "dishwasher" not in advice(_evening_block(None))

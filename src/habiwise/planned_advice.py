@@ -46,7 +46,11 @@ def apply_plan(
     for spec in settings.enabled():
         record = records.get(spec.id)
         if spec.id in ("dishwasher", "washer") and (
-            record is None or record["kind"] == "washer-postpone"
+            # A postponed wash stays postponed. Without a price-only baseline (its
+            # fixed deadline has passed) only a habit that reaches into tomorrow, such
+            # as "at night, ready for breakfast", still has something to plan.
+            (record is not None and record["kind"] == "washer-postpone")
+            or (record is None and not spec.finish_next_day)
         ):
             continue
         if record is not None and not _known(record, production_w, spec):
@@ -88,7 +92,7 @@ def apply_plan(
     )
     for job_id, placement in result.placements.items():
         spec = specs[job_id]
-        if job_id in ("dishwasher", "washer"):
+        if job_id in ("dishwasher", "washer") and job_id in records:
             records[job_id] = _baseline(
                 records[job_id],
                 placement,
@@ -205,7 +209,9 @@ def _fresh(
     cost = _grid_cost(spec, buy, placement.start)
     return {
         "id": spec.id,
-        "kind": f"{spec.id}-today",
+        # A dishwasher or washer planned without a price-only baseline is `-planned`;
+        # `washer-today` keeps its meaning of a baseline with a tomorrow comparison.
+        "kind": f"{spec.id}-{'planned' if spec.id in ('dishwasher', 'washer') else 'today'}",
         "tone": "good",
         "certainty": "known",
         "params": {
