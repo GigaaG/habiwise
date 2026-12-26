@@ -52,6 +52,8 @@ class JobState:
 class Scheduler:
     jobs: Sequence[Job]
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+    watch: Callable[["Scheduler", str, int, str, datetime], None] | None = None
+    """Told after every job (scheduler, name, status, message, time); may move other jobs."""
     states: dict[str, JobState] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -90,8 +92,17 @@ class Scheduler:
             else:
                 state.failures += 1
                 state.due = finished + _backoff(job, status, state.failures)
+            self._watched(job.name, status, message, finished)
             ran.append((job.name, status))
         return ran
+
+    def _watched(self, name: str, status: int, message: str, now: datetime) -> None:
+        if self.watch is None:
+            return
+        try:
+            self.watch(self, name, status, message, now)
+        except Exception:  # a broken observer never stops a source
+            pass
 
     def report(self) -> list[dict[str, object]]:
         return [

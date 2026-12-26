@@ -479,7 +479,9 @@ class Service:
 
     def __init__(self, home: Path, scheduler: Scheduler | None = None) -> None:
         self.home = home
-        self.scheduler = scheduler or Scheduler(home_jobs.build_jobs(home))
+        self.scheduler = scheduler or Scheduler(
+            home_jobs.build_jobs(home), watch=home_jobs.ConnectionWatch(home)
+        )
 
     def tick(self) -> list[tuple[str, int]]:
         self.scheduler.replace_jobs(home_jobs.build_jobs(self.home))

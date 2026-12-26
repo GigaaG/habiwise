@@ -1,6 +1,7 @@
 """The network block of the snapshot, and the network source of the home service."""
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -203,3 +204,70 @@ def test_no_internet_is_one_message_not_one_alarm_per_source(tmp_path: Path) -> 
     save_state(state_ok, tmp_path / home_jobs.DATA / network_briefing.STATE_NAME)
     entries = {e["id"]: e for e in home_jobs.describe(tmp_path, failing, now_ok)}
     assert entries["weather"]["state"] == "problem"
+
+
+# -- several sources losing their connection start a check at once --------------
+
+
+def test_two_sources_without_connection_start_a_network_check_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from habiwise.runtime import Job, Scheduler
+
+    (tmp_path / home_jobs.HOUSEHOLD).write_text("[home]\n")
+    home_jobs.write_enabled(tmp_path, "network", True)
+    clock = [T0]
+    results: dict[str, tuple[int, str]] = {
+        "weather": (1, "Open-Meteo could not be reached."),
+        "news": (1, "Connection refused"),
+    }
+
+    def failing(name: str) -> Callable[[], tuple[int, str]]:
+        return lambda: results[name]
+
+    jobs = [Job(n, timedelta(hours=1), failing(n)) for n in ("weather", "news")]
+    ran: list[bool] = []
+
+    def measure() -> tuple[int, str]:
+        ran.append(True)
+        return 0, ""
+
+    jobs.append(Job("network", timedelta(hours=6), measure))
+    scheduler = Scheduler(
+        jobs, clock=lambda: clock[0], watch=home_jobs.ConnectionWatch(tmp_path)
+    )
+    scheduler.run_due()  # first run of everything: network job runs once at start
+    ran.clear()
+    # Both sources fail again later; the network job is not due for hours.
+    clock[0] = T0 + timedelta(hours=2)
+    scheduler.states["network"].due = T0 + timedelta(hours=6)
+    scheduler.run_due()
+    assert ran == [True]  # started early, by the two failures
+    assert (tmp_path / home_jobs.DATA / "network-recheck").is_file()
+
+
+def test_one_source_a_key_error_or_the_floor_start_nothing(tmp_path: Path) -> None:
+    from habiwise.runtime import Job, Scheduler
+
+    watch = home_jobs.ConnectionWatch(tmp_path)
+    jobs = [
+        Job(n, timedelta(hours=1), lambda: (1, ""))
+        for n in ("weather", "news", "network")
+    ]
+    scheduler = Scheduler(jobs, clock=lambda: T0)
+    later = T0 + timedelta(hours=5)
+    scheduler.states["network"].due = T0 + timedelta(hours=6)
+    watch(scheduler, "weather", 1, "could not be reached", later)  # one source only
+    watch(scheduler, "news", 1, "401 unauthorized key", later)  # not a connection error
+    assert scheduler.states["network"].due == T0 + timedelta(hours=6)
+    watch(scheduler, "news", 1, "connection refused", later)  # second source
+    assert scheduler.states["network"].due == later
+    scheduler.states["network"].due = T0 + timedelta(hours=6)
+    watch(scheduler, "weather", 1, "could not be reached", later + timedelta(minutes=5))
+    assert scheduler.states["network"].due == T0 + timedelta(
+        hours=6
+    )  # within the floor
+    watch(
+        scheduler, "weather", 1, "could not be reached", later + timedelta(minutes=11)
+    )
+    assert scheduler.states["network"].due == later + timedelta(minutes=11)

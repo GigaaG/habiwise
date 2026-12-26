@@ -30,7 +30,7 @@ from habiwise import (
     zonneplan_cache,
 )
 from habiwise.home import DutchAddress
-from habiwise.runtime import Job, invoke
+from habiwise.runtime import Job, Scheduler, invoke
 from habiwise.startup import ConfigurationError, load_home_profile
 
 HOUSEHOLD = "household.local.toml"
@@ -170,9 +170,7 @@ def build_jobs(home: Path) -> list[Job]:
             Job(
                 "network",
                 EVERY["network"],
-                lambda: invoke(
-                    network_check.main, [*settings, "--state", str(network_state)]
-                ),
+                lambda: _network_run(settings, network_state, data / "network-recheck"),
                 after_success=lambda: network_check.service_interval(
                     config_file, network_state
                 ),
@@ -277,6 +275,57 @@ def describe(
             entry["network"] = detail
         result.append(entry)
     return result
+
+
+def _network_run(settings: list[str], state: Path, flag: Path) -> tuple[int, str]:
+    """Run the check; a flag left by `ConnectionWatch` makes it measure now, once."""
+    force = flag.exists()
+    flag.unlink(missing_ok=True)
+    return invoke(
+        network_check.main,
+        [*settings, "--state", str(state), *(["--force"] if force else [])],
+    )
+
+
+class ConnectionWatch:
+    """Starts a network check at once when several sources cannot connect, so a fault that
+    began just after a good measurement is seen in minutes, not at the next scheduled run.
+
+    Only connection failures count (not keys, limits or configuration), from at least two
+    different sources within `WINDOW`, and extra checks keep `FLOOR` apart.
+    """
+
+    WINDOW = timedelta(minutes=15)
+    FLOOR = timedelta(minutes=10)
+    MIN_SOURCES = 2
+    IGNORED = ("network", "snapshot")
+
+    def __init__(self, home: Path) -> None:
+        self.flag = home / DATA / "network-recheck"
+        self.failed: dict[str, datetime] = {}
+        self.last: datetime | None = None
+
+    def __call__(
+        self, scheduler: Scheduler, name: str, status: int, message: str, now: datetime
+    ) -> None:
+        if name in self.IGNORED:
+            return
+        if status == 0 or _reason(message) != "unreachable":
+            self.failed.pop(name, None)
+            return
+        self.failed[name] = now
+        recent = [n for n, at in self.failed.items() if now - at <= self.WINDOW]
+        job = scheduler.states.get("network")
+        if (
+            job is None
+            or len(recent) < self.MIN_SOURCES
+            or (self.last is not None and now - self.last < self.FLOOR)
+        ):
+            return
+        self.last = now
+        self.flag.parent.mkdir(parents=True, exist_ok=True)
+        self.flag.write_text("", encoding="utf-8")
+        job.due = min(job.due, now)
 
 
 def _network_detail(home: Path, now: datetime) -> dict[str, object]:
