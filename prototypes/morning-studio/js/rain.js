@@ -75,7 +75,7 @@
     function y(v) { return base - (Math.min(v, max) / max) * (base - top); }
     var out = '<line class="axis" x1="0" x2="' + plotW + '" y1="' + base + '" y2="' + base + '"/>';
     [[2.5, "matig"], [7.5, "zwaar"]].forEach(function (g) {
-      if (g[0] < max) out += '<line class="grid" x1="0" x2="' + plotW + '" y1="' + y(g[0]).toFixed(1) + '" y2="' + y(g[0]).toFixed(1) + '"/><text class="grid-label" x="' + (plotW + 12) + '" y="' + (y(g[0]) + 6).toFixed(1) + '">' + g[1] + " · " + nl.decimal(String(g[0])) + "</text>";
+      if (g[0] < max) out += '<line class="grid" x1="0" x2="' + plotW + '" y1="' + y(g[0]).toFixed(1) + '" y2="' + y(g[0]).toFixed(1) + '"/><text class="grid-label" x="' + (plotW + 12) + '" y="' + (y(g[0]) + 6).toFixed(1) + '">' + nl.decimal(String(g[0])) + " " + g[1] + "</text>";
     });
     var bw = (plotW / steps.length) * 0.78;
     steps.forEach(function (s) {
@@ -100,7 +100,7 @@
     }
     var nowX = Math.max(0, Math.min(plotW, x(nowMs)));
     var obs = steps[0].kind === "observed";
-    out += '<text class="unit-label" x="' + (plotW + 12) + '" y="' + (base + 6) + '">mm/u</text><line class="now" x1="' + nowX.toFixed(1) + '" x2="' + nowX.toFixed(1) + '" y1="' + top + '" y2="' + (base + 7) + '"/>' +
+    out += '<text class="unit-label" x="' + (plotW + 12) + '" y="' + (top + 6) + '">mm/u</text><line class="now" x1="' + nowX.toFixed(1) + '" x2="' + nowX.toFixed(1) + '" y1="' + top + '" y2="' + (base + 7) + '"/>' +
       '<text class="now-label" x="' + nowX.toFixed(1) + '" y="' + (Hh + 26) + '" text-anchor="' + (nowX < 40 ? "start" : "middle") + '">Nu</text>';
     return '<svg class="rain-chart" viewBox="0 0 ' + W + " " + (Hh + 34) + '" role="img" aria-label="Neerslag per vijf minuten, komende uren">' + out + ticks + "</svg>" +
       '<div class="rain-key">' + (steps.some(function (s) { return s.mmPerHour !== null && s.mmPerHour < 0.1; }) ? '<span><i class="k-dry"></i>Droog (0 mm/u)</span>' : "") + (obs ? '<span><i class="k-obs"></i>Radar: analyse nu</span>' : "") + '<span><i class="k-fc"></i>Verwachting</span>' +
@@ -125,18 +125,23 @@
       H.basemap.layers(radar.map, projector(radar), [0, 0, MAP_PX, MAP_PX]) + "</svg>";
   }
 
+  function km2px(radar) { return (radar.radiusKm >= 30 ? 10 : 5) * MAP_PX / (2 * (radar.radiusKm + 0.5)); }
+
   function overlaySvg(radar) {
     var r = radar.radiusKm + 0.5;
     var k = MAP_PX / (2 * r);
     var project = projector(radar);
-    var out = H.basemap.labels(radar.map, project);
+    var home0 = project(0, 0);
+    // Keep names off the home marker, the time badge (top left), the north arrow and the scale bar.
+    var out = H.basemap.labels(radar.map, project, { bounds: [MAP_PX, MAP_PX], avoid: [
+      [home0[0] - 24, home0[1] - 24, home0[0] + 24, home0[1] + 24], [8, 8, 290, 64], [MAP_PX - 60, 8, MAP_PX - 4, 72], [8, MAP_PX - 60, 8 + km2px(radar) + 70, MAP_PX - 4]] });
     var km = radar.radiusKm >= 30 ? 10 : 5;
     var bar = km * k, bx = 18, by = MAP_PX - 18;
     out += '<g class="scale"><polyline points="' + bx + "," + (by - 7) + " " + bx + "," + by + " " + (bx + bar).toFixed(1) + "," + by + " " + (bx + bar).toFixed(1) + "," + (by - 7) +
       '"/><text x="' + (bx + bar / 2).toFixed(1) + '" y="' + (by - 12) + '" text-anchor="middle">' + km + " km</text></g>";
     var home = project(0, 0);
     out += '<g class="home"><circle class="halo" cx="' + home[0].toFixed(1) + '" cy="' + home[1].toFixed(1) + '" r="15"/><circle class="dot" cx="' + home[0].toFixed(1) + '" cy="' + home[1].toFixed(1) + '" r="7"/></g>';
-    out += '<g class="north"><path d="M' + (MAP_PX - 26) + ",16 l-7,14 h14z\"/><text x=\"" + (MAP_PX - 26) + '" y="52" text-anchor="middle">N</text></g>';
+    out += '<g class="north"><path d="M' + (MAP_PX - 26) + ",16 l-7,14 h14z\"/><text x=\"" + (MAP_PX - 26) + '" y="58" text-anchor="middle">N</text></g>';
     return '<svg class="rm-overlay" viewBox="0 0 ' + MAP_PX + " " + MAP_PX + '" aria-hidden="true">' + out + "</svg>";
   }
 

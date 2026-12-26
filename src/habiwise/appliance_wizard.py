@@ -37,6 +37,8 @@ _STATIC = {
     "/wizard.js": ("appliance-wizard/wizard.js", "text/javascript; charset=utf-8"),
     "/strings.js": ("appliance-wizard/strings.js", "text/javascript; charset=utf-8"),
     "/tokens.css": ("morning-studio/styles/tokens.css", "text/css; charset=utf-8"),
+    "/controls.css": ("shared/controls.css", "text/css; charset=utf-8"),
+    "/controls.js": ("shared/controls.js", "text/javascript; charset=utf-8"),
 }
 
 

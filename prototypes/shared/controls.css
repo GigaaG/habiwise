@@ -1,0 +1,166 @@
+/*
+ * Shared controls for the setup wizards, in the iOS look (docs/wizard-controls.md
+ * lists which sizes come from Apple's documentation and which are estimates).
+ * One definition of colour, list row, switch, choice checkmark, menu, time field,
+ * segmented control, stepper, button and disclosure, so both wizards match.
+ * Colours follow the system light and dark appearance. Morning Studio keeps its
+ * own tvOS tokens and does not load this file.
+ */
+:root {
+  color-scheme: light dark;
+  /* System colours as the HIG Color page documents them (RGB values of the swatches): light, then dark. */
+  --warn-text: #9a4a00; --red-text: #d70015; --accent: #0088ff; --purple: #cb30e0; --teal: #00c3d0; --green: #34c759; --orange: #ff8d28; --red: #ff383c; --yellow: #ffcc00; --cyan: #00c0e8;
+  /* Backgrounds: grouped background, the row surface and the pressed row. */
+  --bg: #f2f2f7; --surface: #fff; --pressed: #d1d1d6;
+  /* Labels: primary, secondary and tertiary. */
+  --label: #000; --label-2: rgba(60, 60, 67, 0.76); --label-3: rgba(60, 60, 67, 0.3);
+  --separator: rgba(60, 60, 67, 0.29);
+  /* Fills for controls drawn on the row surface. */
+  --fill: rgba(120, 120, 128, 0.12); --fill-2: rgba(120, 120, 128, 0.16); --fill-3: rgba(120, 120, 128, 0.2);
+  --switch-off: rgba(120, 120, 128, 0.16);
+  --segment-on: #fff;
+  --on-accent: #fff;
+  --knob-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 1px 1px rgba(0, 0, 0, 0.16), 0 3px 1px rgba(0, 0, 0, 0.1);
+  --list-radius: 24px; --row-min: 48px;
+  --glass: rgba(255, 255, 255, 0.72); --glass-edge: rgba(255, 255, 255, 0.7); --glass-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --warn-text: var(--orange); --red-text: var(--red); --accent: #0091ff; --purple: #db34f2; --teal: #00d2e0; --green: #30d158; --orange: #ff9230; --red: #ff4245; --yellow: #ffd600; --cyan: #3cd3fe;
+    --bg: #000; --surface: #1c1c1e; --pressed: #3a3a3c;
+    --label: #fff; --label-2: rgba(235, 235, 245, 0.6); --label-3: rgba(235, 235, 245, 0.3);
+    --separator: rgba(84, 84, 88, 0.65);
+    --fill: rgba(120, 120, 128, 0.24); --fill-2: rgba(120, 120, 128, 0.32); --fill-3: rgba(120, 120, 128, 0.36);
+    --switch-off: rgba(120, 120, 128, 0.32);
+    --segment-on: #636366;
+    --glass: rgba(60, 60, 64, 0.62); --glass-edge: rgba(255, 255, 255, 0.16); --glass-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
+  }
+}
+
+/* Text */
+.secondary { color: var(--label-2); }
+.hint, .footnote { font-size: 0.7647rem; line-height: 1.35; color: var(--label-2); margin: 0 20px 20px; }
+
+/* Buttons: one filled button per screen, plain text buttons elsewhere. */
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; touch-action: manipulation; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.primary { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; border-radius: 26px; background: var(--accent); color: var(--on-accent); font-weight: 600; transition: opacity .2s, transform .12s; }
+.primary:active:not(:disabled) { opacity: .75; transform: scale(.985); }
+.primary:disabled { background: var(--fill-2); color: var(--label-3); cursor: default; }
+.link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 8px; color: var(--accent); transition: opacity .2s; }
+.link:active { opacity: .35; }
+.link.danger { color: var(--red-text); }
+button:disabled { cursor: default; }
+/* Back, as in the iOS 26 navigation bar: a floating glass circle with a chevron. The word stays for VoiceOver. */
+.glass { background: var(--glass); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); box-shadow: inset 0 0 0 1px var(--glass-edge), var(--glass-shadow); }
+.nav-back { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; min-width: 44px !important; padding: 0 !important; border-radius: 22px; color: var(--label); font-size: 0; }
+.nav-back::before { content: ""; width: 11px; height: 11px; margin-left: 4px; border: solid currentColor; border-width: 0 0 2.6px 2.6px; border-radius: 1.5px; transform: rotate(45deg); }
+.nav-back:active { opacity: .6; }
+
+/* Inset grouped list: 16 px side insets, 44 px rows, separators inset by 16 px. */
+.list { background: var(--surface); border-radius: var(--list-radius); margin: 0 0 20px; overflow: hidden; }
+h1 + .list, h1 + .segmented { margin-top: 16px; }
+.row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: var(--row-min); padding: 13px var(--row-x, 20px); text-align: left; }
+.row + .row::before, .row + .roof::before { content: ""; position: absolute; top: 0; right: 0; left: var(--inset, var(--row-x, 20px)); height: 1px; background: var(--separator); }
+.row.with-icon { --inset: calc(var(--row-x, 20px) + 40px); min-height: 56px; }
+.row > .grow { flex: 1; min-width: 0; }
+.row small { display: block; font-size: 0.8824rem; line-height: 1.3; color: var(--label-2); }
+.row .icon { width: 28px; height: 28px; flex: none; color: var(--accent); }
+.row > .value { margin-left: auto; color: var(--label-2); text-align: right; }
+.row .hint { margin: 0; font-size: 0.8824rem; line-height: 1.3; }
+/* Pressed shows only while the finger is down; a switch row never highlights, as in Settings. */
+button.row:active:not([role="switch"]), label.row:active, .precise > summary:active { background: var(--pressed); }
+/* A row that opens something ends in a chevron. */
+button.row.disclose::after, button.row:has(> .value)::after, .precise > summary::after {
+  content: ""; flex: none; width: 8px; height: 8px; margin: 0 3px 0 -4px; border: solid var(--label-3); border-width: 2.4px 2.4px 0 0; border-radius: 1.5px; transform: rotate(45deg);
+}
+.row input:not([type]), .row input[type="text"], .row input[type="number"] { flex: 1; min-width: 0; min-height: 44px; border: 0; background: none; text-align: right; color: var(--label); }
+.row input::placeholder { color: var(--label-2); }
+.row input:focus { outline: none; }
+/* A focused field never greys its row; the focus ring does that job. */
+
+/* Switch: a 63 by 28 capsule with a 38 by 24 knob that stretches while pressed. */
+.row[role="switch"] { -webkit-user-select: none; user-select: none; }
+.switch { position: relative; flex: none; width: 63px; height: 28px; border-radius: 14px; background: var(--switch-off); transition: background-color .3s; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 38px; height: 24px; border-radius: 12px; background: #fff; box-shadow: var(--knob-shadow); transition: transform .32s cubic-bezier(.3, 1.25, .4, 1), width .2s; }
+[aria-checked="true"] > .switch { background: var(--green); }
+[aria-checked="true"] > .switch::after { transform: translateX(21px); }
+.row[role="switch"]:active .switch::after { width: 44px; }
+.row[role="switch"][aria-checked="true"]:active .switch::after { transform: translateX(15px); }
+.row[role="switch"]:disabled { opacity: .5; }
+
+/* Choice list: the chosen row ends in a checkmark, nothing else marks the others. */
+.mark { flex: none; width: 7px; height: 13px; margin: 0 4px 3px 0; border: solid var(--accent); border-width: 0 2.6px 2.6px 0; border-radius: 1.5px; transform: rotate(40deg); visibility: hidden; }
+.choice[aria-checked="true"] .mark { visibility: visible; }
+
+/* Menu: the row shows the value and an up-down chevron, the system picker opens on tap. */
+.menu { position: relative; display: inline-flex; align-items: center; gap: 6px; color: var(--label-2); text-align: right; }
+.updown { position: relative; flex: none; width: 10px; height: 16px; }
+.updown::before, .updown::after { content: ""; position: absolute; left: 1px; width: 6px; height: 6px; border: solid currentColor; border-width: 2px 2px 0 0; border-radius: 1px; }
+.updown::before { top: 3px; transform: rotate(-45deg); }
+.updown::after { top: 7px; transform: rotate(135deg); }
+.menu select { position: absolute; inset: -12px -4px; width: calc(100% + 8px); height: calc(100% + 24px); opacity: 0; font-size: 1rem; cursor: pointer; }
+.row:has(.menu select:focus-visible) { outline: 3px solid var(--accent); outline-offset: -3px; }
+
+/* Time: a compact pill that opens inline wheels below its row, always 24-hour. */
+.time { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 0 14px; border-radius: 17px; background: var(--fill); color: var(--label); font-variant-numeric: tabular-nums; transition: color .2s, background-color .2s; }
+.time[aria-expanded="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.wheel-row { justify-content: center; padding-top: 4px; padding-bottom: 4px; --inset: 0px; }
+.wheels { position: relative; display: flex; justify-content: center; gap: 4px; width: 100%; max-width: 280px; height: 180px; -webkit-mask: linear-gradient(transparent, #000 32%, #000 68%, transparent); mask: linear-gradient(transparent, #000 32%, #000 68%, transparent); }
+.wheels::before { content: ""; position: absolute; left: 0; right: 0; top: 72px; height: 36px; border-radius: 10px; background: var(--fill); pointer-events: none; }
+.wheel { position: relative; flex: 1; height: 180px; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; padding: 72px 0; text-align: center; outline: none; overscroll-behavior: contain; }
+.wheel::-webkit-scrollbar { display: none; }
+.wheel div { height: 36px; line-height: 36px; scroll-snap-align: center; font-size: 1.294rem; font-variant-numeric: tabular-nums; cursor: pointer; }
+.wheel:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 10px; }
+.wheels .colon { align-self: center; font-size: 1.294rem; font-weight: 600; }
+
+/* Segmented control: 36 high, the chosen segment lifted. */
+.segmented { display: flex; gap: 0; min-height: 36px; padding: 2px; border-radius: 18px; background: var(--fill-2); }
+.segmented button { display: flex; align-items: center; justify-content: center; flex: 1; min-height: 32px; padding: 0 10px; border-radius: 16px; font-size: 0.8824rem; font-weight: 500; transition: background-color .2s; }
+.segmented button[aria-checked="true"] { background: var(--segment-on); font-weight: 600; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 3px 1px rgba(0, 0, 0, 0.04); }
+.row .segmented { flex: 0 1 58%; }
+
+/* Stepper: one 94 by 32 pill with two halves and a hairline between them. */
+.stepper { display: flex; align-items: center; }
+.stepper button { position: relative; width: 47px; height: 32px; padding: 0; border: 0; border-radius: 0; background: var(--fill); color: var(--label); font-size: 1.35rem; line-height: 1; display: grid; place-items: center; }
+.stepper button:first-of-type { order: 2; border-radius: 16px 0 0 16px; }
+.stepper button:last-of-type { order: 3; border-radius: 0 16px 16px 0; }
+.stepper button:first-of-type::after { content: ""; position: absolute; right: 0; top: 7px; bottom: 7px; width: 1px; background: var(--label-3); }
+.stepper button::before { content: ""; position: absolute; inset: -6px -2px; }
+.stepper button:active:not(:disabled) { background: var(--fill-3); }
+.stepper button:disabled { color: var(--label-3); }
+.stepper input { order: 1; margin-right: 10px; }
+
+/* Disclosure: a row that expands, its chevron turns down. */
+.precise > summary::after { transition: transform .25s; }
+.precise { margin: 0 0 20px; }
+.precise > summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 7px var(--row-x, 20px); border-radius: var(--list-radius); background: var(--surface); color: var(--label); cursor: pointer; list-style: none; }
+.precise > summary::-webkit-details-marker { display: none; }
+
+.precise[open] > summary::after { transform: rotate(135deg); }
+.precise[open] > summary { margin-bottom: 8px; }
+.precise > p, .precise > .list { margin-top: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .switch, .switch::after, .precise > summary::after, .segmented button, .primary, .link { transition: none; }
+}
+
+/* Optical centring: trim the line box to the cap height, so labels sit at the centre of rows, buttons and pills. */
+@supports (text-box: trim-both cap alphabetic) and (width: 1cap) {
+  .row > .grow, .precise > summary > span { text-box: trim-both cap alphabetic; }
+  /* Pills and buttons hold their text directly, so they become block boxes whose padding centres the cap height. */
+  .time, .primary, .link, .segmented button { display: block; text-box: trim-both cap alphabetic; text-align: center; }
+  .time { min-height: 0; padding: calc((34px - 1cap) / 2) 14px; }
+  .primary { min-height: 0; padding: calc((52px - 1cap) / 2) 16px; }
+  .link { min-height: 0; padding: calc((44px - 1cap) / 2) 8px; }
+  .segmented button { min-height: 0; padding: calc((32px - 1cap) / 2) 10px; }
+}
+/* Content scrolls under the action area: a soft edge that fades and blurs it, never a hard cut. */
+.actions { position: relative; }
+.actions::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 32px; pointer-events: none;
+  background: linear-gradient(to top, var(--bg), transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  -webkit-mask: linear-gradient(to top, #000, transparent); mask: linear-gradient(to top, #000, transparent); }
+
+/* The top edge is soft too: content fades under the back button instead of being cut. */
+.panel { -webkit-mask: linear-gradient(to bottom, transparent, #000 18px); mask: linear-gradient(to bottom, transparent, #000 18px); }

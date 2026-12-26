@@ -88,7 +88,7 @@
     function projectKm(x, y) { return px([x * 1000, y * 1000]); }
     var out;
     if (base) {
-      out = H.basemap.layers(base, projectKm, [0, 0, W, HEIGHT]) + H.basemap.labels(base, projectKm);
+      out = H.basemap.layers(base, projectKm, [0, 0, W, HEIGHT]) + H.basemap.labels(base, projectKm, { bounds: [W, HEIGHT] });
     } else {
       out = '<rect width="' + W + '" height="' + HEIGHT + '" fill="#1a2230"/>';
       // Grid in whole kilometres relative to the middle of the drawing.

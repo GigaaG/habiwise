@@ -67,7 +67,8 @@ The browser's back button, and the swipe on iOS, go one step back.
 
 ## Access and screens
 
-The wizard is dark, like Morning Studio. The roofs are also buttons for
+The wizard follows the system light or dark appearance and uses the same controls as
+the appliance wizard ([Wizard controls](wizard-controls.md)). The roofs are also buttons for
 VoiceOver and the keyboard; arrows and `+`/`-` move and zoom the map; focus
 moves to each new question. Text follows the text size set on iPhone and iPad,
 reduced motion is respected, and a phone on its side shows the map beside the

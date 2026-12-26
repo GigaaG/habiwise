@@ -34,6 +34,8 @@ _STATIC = {
     "/strings.js": ("solar-wizard/strings.js", "text/javascript; charset=utf-8"),
     "/panels.js": ("solar-wizard/panels.js", "text/javascript; charset=utf-8"),
     "/tokens.css": ("morning-studio/styles/tokens.css", "text/css; charset=utf-8"),
+    "/controls.css": ("shared/controls.css", "text/css; charset=utf-8"),
+    "/controls.js": ("shared/controls.js", "text/javascript; charset=utf-8"),
 }
 _CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
