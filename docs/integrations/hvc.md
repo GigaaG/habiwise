@@ -136,5 +136,7 @@ and raw provider errors.
 Everything else (for example Kerstbomen, Glas, Grofvuil, Snoeiafval, Luiers, Klein chemisch afval) is
 `other`: shown under HVC's own name with the plain bin, and without a "put it out tonight" line,
 because no source here shows whether such a stream is collected at the door, dropped off or taken
-on appointment. HVC's own page lists bulky and pruning waste as collected on appointment. Add a kind
+on appointment. HVC's own page lists bulky and pruning waste as collected on appointment. Textiel gets the same neutral card ("Staat morgen in de afvalkalender") until home collection is
+confirmed. The first time a refresh sees an unrecognised title it prints it locally, by title only,
+and remembers it in the snapshot's `lastRefresh.reportedTitles` so it is not repeated. Add a kind
 only with a source, and keep the stream titles of a real address out of the repository.

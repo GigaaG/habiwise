@@ -599,7 +599,7 @@
     var many = d.names.length > 1;
     var one = d.kinds.every(function (k) { return k === d.kinds[0]; });
     // Only streams Habiwise knows are put out at the door; anything else is merely listed.
-    var known = d.kinds.indexOf("other") < 0;
+    var known = !d.kinds.some(function (k) { return k === "other" || k === "textile"; });
     var when = d.out === "tonight" ? "morgen" : "vandaag";
     var stale = w.provenance.status === "stale";
     return '<div class="card waste-card tone-caution' + (stale ? " is-stale" : "") + '">' + binBadges(d.kinds) +

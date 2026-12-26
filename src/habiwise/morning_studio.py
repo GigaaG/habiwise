@@ -635,6 +635,13 @@ def main(
         elif refreshed_waste.problem:
             print(f"Waste: {refreshed_waste.problem}", file=sys.stderr)
             status = 1
+        if refreshed_waste.unrecognised:
+            print(
+                "Waste: stream title(s) not recognised yet: "
+                + ", ".join(refreshed_waste.unrecognised)
+                + ". They are shown under HVC's name. Report the title only (no dates) "
+                "to extend the list."
+            )
         if waste_record is None and waste_last.get("result") == "error":
             waste_missing = "unreachable"
         elif waste_record is not None:

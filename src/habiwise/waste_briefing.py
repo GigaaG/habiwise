@@ -84,6 +84,8 @@ class Refreshed:
     last: Block
     problem: str | None = None
     skipped: bool = False
+    unrecognised: tuple[str, ...] = ()
+    """Stream titles seen for the first time that Habiwise does not recognise."""
 
 
 def next_attempt(last: Mapping[str, Any] | None) -> datetime | None:
@@ -107,6 +109,9 @@ def refresh(
     if allowed is not None and now < allowed:
         return Refreshed(record, dict(last or {}), skipped=True)
     attempt: Block = {"attemptedAt": now.astimezone(UTC).isoformat()}
+    reported = [str(t) for t in (last or {}).get("reportedTitles", [])]
+    if reported:
+        attempt["reportedTitles"] = reported
     try:
         schedule = fetch(address, now.astimezone(timezone).date())
     except HvcError as error:
@@ -129,7 +134,15 @@ def refresh(
             problem="HVC no longer lists the next year; kept the stored calendar",
         )
     attempt["result"] = "stored"
-    return Refreshed(fresh, attempt)
+    # Unknown stream titles are reported once, locally and by title only, so that the list of
+    # recognised kinds can later be extended from real data.
+    titles = sorted(
+        {str(c["name"]) for c in fresh["collections"] if c["kind"] == "other"}
+    )
+    new = tuple(t for t in titles if t not in reported)
+    if new:
+        attempt["reportedTitles"] = sorted({*reported, *new})
+    return Refreshed(fresh, attempt, unrecognised=new)
 
 
 def _at(day: date, clock: time, timezone: tzinfo) -> datetime:
