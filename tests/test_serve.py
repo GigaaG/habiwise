@@ -355,3 +355,88 @@ def test_working_is_judged_on_the_snapshot_not_on_the_exit_status(
     shown = json.loads(call(app, "GET", "/api/settings", cookie=cookie).body)
     weather = next(s for s in shown["sources"] if s["id"] == "weather")
     assert weather["state"] == state
+
+
+def test_household_settings_are_saved_from_the_phone(
+    app: serve.ServiceApp, tmp_path: Path
+) -> None:
+    from habiwise.home import Coordinates, ResolvedAddress
+
+    def resolver(address: object) -> ResolvedAddress:
+        return ResolvedAddress(
+            "test",
+            datetime(2026, 12, 26, tzinfo=UTC),
+            canonical_address="Voorbeeldstraat 5, 1234AB Voorbeeldstad",
+            locality="Voorbeeldstad",
+            coordinates=Coordinates(52.5, 4.6),
+        )
+
+    app.resolver = resolver
+    cookie = pair(app)
+    assert (
+        json.loads(call(app, "GET", "/api/settings", cookie=cookie).body)["hasHome"]
+        is False
+    )
+
+    saved = call(
+        app,
+        "POST",
+        "/api/home",
+        {"postal_code": "1234 AB", "house_number": "5"},
+        cookie=cookie,
+    )
+    assert saved.status == 200
+    assert json.loads(saved.body)["place"] == "Voorbeeldstad"
+    assert json.loads(call(app, "GET", "/api/settings", cookie=cookie).body)["hasHome"]
+    config = json.loads(call(app, "GET", "/api/config", cookie=cookie).body)
+    assert config["home"]["postal_code"] == "1234AB"
+
+    routines = {
+        "workdays": ["mon", "tue"],
+        "commute_from": "06:30",
+        "commute_until": "09:00",
+        "days_off": ["2099-01-02"],
+    }
+    assert call(app, "POST", "/api/routines", routines, cookie=cookie).status == 200
+    assert json.loads(call(app, "GET", "/api/config", cookie=cookie).body)["routines"][
+        "workdays"
+    ] == ["mon", "tue"]
+    assert (
+        call(
+            app, "POST", "/api/news", {"id": "nos", "enabled": True}, cookie=cookie
+        ).status
+        == 200
+    )
+    feeds = json.loads(call(app, "GET", "/api/config", cookie=cookie).body)["feeds"]
+    assert {f["id"]: f["enabled"] for f in feeds}["nos"] is True
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "status", "error"),
+    [
+        ("/api/home", {"postal_code": "nonsense", "house_number": "5"}, 400, "address"),
+        ("/api/routines", {"workdays": ["xyz"], "commute_from": "x"}, 400, None),
+        ("/api/news", {"id": "unknown", "enabled": True}, 400, "invalid"),
+    ],
+)
+def test_refused_settings_say_what_kind_of_problem_and_change_nothing(
+    app: serve.ServiceApp,
+    tmp_path: Path,
+    path: str,
+    body: object,
+    status: int,
+    error: str | None,
+) -> None:
+    cookie = pair(app)
+    reply = call(app, "POST", path, body, cookie=cookie)
+    assert reply.status == status
+    if error:
+        assert json.loads(reply.body)["error"] == error
+    assert not any(tmp_path.glob("*.local.toml"))
+
+
+def test_settings_cannot_be_changed_by_an_unpaired_phone(
+    app: serve.ServiceApp,
+) -> None:
+    for path in ("/api/home", "/api/work", "/api/routines", "/api/news"):
+        assert call(app, "POST", path, {}).status == 403

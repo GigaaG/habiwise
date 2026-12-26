@@ -229,7 +229,7 @@ def describe(
                 state = "problem" if not job["ok"] else "nodata"
                 entry["next"] = job["next"]
                 if not job["ok"]:
-                    entry["detail"] = job["message"]
+                    entry["reason"] = _reason(str(job["message"]))
         entry["state"] = state
         result.append(entry)
     return result
@@ -260,6 +260,41 @@ def _fresh(home: Path, name: str) -> bool:
     return provenance == "real" or (
         isinstance(provenance, dict) and provenance.get("status") == "real"
     )
+
+
+def _reason(message: str) -> str:
+    """A kind of failure the screen can put in plain words; the raw text stays here."""
+    text = message.lower()
+    for kind, needles in (
+        ("rate-limited", ("rate", "too many", "429", "pause", "wait")),
+        (
+            "key-rejected",
+            (
+                "token",
+                "key",
+                "credential",
+                "unauthor",
+                "forbidden",
+                "401",
+                "403",
+                "login",
+            ),
+        ),
+        (
+            "unreachable",
+            (
+                "unavailable",
+                "could not be reached",
+                "unreachable",
+                "timed out",
+                "network",
+                "connection",
+            ),
+        ),
+    ):
+        if any(needle in text for needle in needles):
+            return kind
+    return "other"
 
 
 def _missing(home: Path, name: str) -> dict[str, str] | None:

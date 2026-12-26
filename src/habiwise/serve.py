@@ -32,7 +32,9 @@ from habiwise import (
     home_jobs,
     morning_studio,
     pairing,
+    pdok,
     qr,
+    setup_config,
     solar_wizard,
 )
 from habiwise._cli import SafeArgumentParser, bounded_whole_number
@@ -136,12 +138,14 @@ class ServiceApp:
         report: Callable[[], list[dict[str, object]]],
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         addresses: Callable[[], list[str]] = lambda: [],
+        resolver: setup_config.Resolver = pdok.resolve_address,
     ) -> None:
         self.home = home
         self.book = book
         self.report = report
         self.clock = clock
         self.addresses = addresses
+        self.resolver = resolver
         self._inner = secrets.token_urlsafe(24)  # between this service and a wizard
         self._wizards: dict[str, tuple[float, Any]] = {}
 
@@ -208,6 +212,8 @@ class ServiceApp:
             return _file(_PROTOTYPES, _SETTINGS[path])
         if path == "/api/settings":
             return self._settings(who)
+        if path == "/api/config":
+            return _json(setup_config.read(self.home))
         if path.startswith("/data/"):
             return self._data(path.removeprefix("/data/"))
         if path.startswith(("/js/", "/styles/")):
@@ -257,9 +263,37 @@ class ServiceApp:
                 raise ValueError
             home_jobs.write_enabled(self.home, name, enabled)
             return _json({"ok": True})
+        if path in ("/api/home", "/api/work", "/api/routines", "/api/news"):
+            return self._configure(path, json.loads(body))
         if path.startswith("/setup/"):
             return self._wizard("POST", path, query, body)
         return _error(404, "not-found", "Not found.")
+
+    def _configure(self, path: str, document: Any) -> Reply:
+        """Change a household setting; a refusal names a kind of problem, never a value."""
+        if not isinstance(document, dict):
+            raise ValueError
+        try:
+            result: dict[str, object] = {"ok": True}
+            if path == "/api/home":
+                result.update(
+                    setup_config.save_home(self.home, document, self.resolver)
+                )
+            elif path == "/api/work":
+                result.update(
+                    setup_config.save_work(self.home, document, self.resolver)
+                )
+            elif path == "/api/routines":
+                setup_config.save_routines(self.home, document)
+            else:
+                enabled = document["enabled"]
+                if not isinstance(enabled, bool):
+                    raise ValueError
+                setup_config.set_feed(self.home, str(document["id"]), enabled)
+            return _json(result)
+        except setup_config.Problem as problem:
+            status = 502 if problem.code == "lookup" else 400
+            return _error(status, problem.code, "Not saved.")
 
     # -- parts ----------------------------------------------------------------
 
