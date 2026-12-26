@@ -36,7 +36,7 @@ p { margin: 0 0 12px; }
 .sheet { flex: 1 1 48%; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: 560px; margin: 0 auto; }
 .panel { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 20px 24px; }
 .actions { padding: 4px 20px max(12px, env(safe-area-inset-bottom)); text-align: center; }
-.message { margin: 0 0 6px; font-size: 0.8824rem; color: var(--orange); }
+.message { margin: 0 0 6px; font-size: 0.8824rem; color: var(--warn-text); }
 .message:empty { display: none; }
 .layout:not(.with-map) .sheet { flex: 1; }
 
@@ -57,13 +57,13 @@ p { margin: 0 0 12px; }
 h2 { font-size: 1.176rem; margin: 20px 0 8px; }
 .note { font-size: 0.7647rem; margin: 0 16px 12px; }
 .note:empty { display: none; }
-.roof .note { color: var(--orange); margin-top: 4px; }
+.roof .note { color: var(--warn-text); margin-top: 4px; }
 .centre { text-align: center; }
 
 .big { font-size: 2.353rem; font-weight: 700; margin: 0; }
 .yield { color: var(--label-2); margin-bottom: 4px; }
 .yield strong { display: block; color: var(--label); font-size: 2rem; }
-.row small { display: block; font-size: 0.7647rem; color: var(--orange); }
+.row small { display: block; font-size: 0.7647rem; color: var(--warn-text); }
 .row small.hint { color: var(--label-2); }
 .roof + .roof { border-top: 1px solid var(--separator); }
 .roof .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-box: normal; padding-bottom: 2px; }

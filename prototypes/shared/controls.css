@@ -9,11 +9,11 @@
 :root {
   color-scheme: light dark;
   /* System colours as the HIG Color page documents them (RGB values of the swatches): light, then dark. */
-  --accent: #0088ff; --purple: #cb30e0; --teal: #00c3d0; --green: #34c759; --orange: #ff8d28; --red: #ff383c; --yellow: #ffcc00; --cyan: #00c0e8;
+  --warn-text: #9a4a00; --red-text: #d70015; --accent: #0088ff; --purple: #cb30e0; --teal: #00c3d0; --green: #34c759; --orange: #ff8d28; --red: #ff383c; --yellow: #ffcc00; --cyan: #00c0e8;
   /* Backgrounds: grouped background, the row surface and the pressed row. */
   --bg: #f2f2f7; --surface: #fff; --pressed: #d1d1d6;
   /* Labels: primary, secondary and tertiary. */
-  --label: #000; --label-2: rgba(60, 60, 67, 0.6); --label-3: rgba(60, 60, 67, 0.3);
+  --label: #000; --label-2: rgba(60, 60, 67, 0.76); --label-3: rgba(60, 60, 67, 0.3);
   --separator: rgba(60, 60, 67, 0.29);
   /* Fills for controls drawn on the row surface. */
   --fill: rgba(120, 120, 128, 0.12); --fill-2: rgba(120, 120, 128, 0.16); --fill-3: rgba(120, 120, 128, 0.2);
@@ -26,7 +26,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --accent: #0091ff; --purple: #db34f2; --teal: #00d2e0; --green: #30d158; --orange: #ff9230; --red: #ff4245; --yellow: #ffd600; --cyan: #3cd3fe;
+    --warn-text: var(--orange); --red-text: var(--red); --accent: #0091ff; --purple: #db34f2; --teal: #00d2e0; --green: #30d158; --orange: #ff9230; --red: #ff4245; --yellow: #ffd600; --cyan: #3cd3fe;
     --bg: #000; --surface: #1c1c1e; --pressed: #3a3a3c;
     --label: #fff; --label-2: rgba(235, 235, 245, 0.6); --label-3: rgba(235, 235, 245, 0.3);
     --separator: rgba(84, 84, 88, 0.65);
@@ -50,7 +50,7 @@ button { cursor: pointer; border: 0; background: none; touch-action: manipulatio
 .primary:disabled { background: var(--fill-2); color: var(--label-3); cursor: default; }
 .link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 8px; color: var(--accent); transition: opacity .2s; }
 .link:active { opacity: .35; }
-.link.danger { color: var(--red); }
+.link.danger { color: var(--red-text); }
 button:disabled { cursor: default; }
 /* Back, as in the iOS 26 navigation bar: a floating glass circle with a chevron. The word stays for VoiceOver. */
 .glass { background: var(--glass); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); box-shadow: inset 0 0 0 1px var(--glass-edge), var(--glass-shadow); }
@@ -76,9 +76,9 @@ button.row.disclose::after, button.row:has(> .value)::after, .precise > summary:
   content: ""; flex: none; width: 8px; height: 8px; margin: 0 3px 0 -4px; border: solid var(--label-3); border-width: 2.4px 2.4px 0 0; border-radius: 1.5px; transform: rotate(45deg);
 }
 .row input:not([type]), .row input[type="text"], .row input[type="number"] { flex: 1; min-width: 0; min-height: 44px; border: 0; background: none; text-align: right; color: var(--label); }
-.row input::placeholder { color: var(--label-3); }
+.row input::placeholder { color: var(--label-2); }
 .row input:focus { outline: none; }
-.row:has(input:focus) { background: var(--pressed); }
+/* A focused field never greys its row; the focus ring does that job. */
 
 /* Switch: a 63 by 28 capsule with a 38 by 24 knob that stretches while pressed. */
 .row[role="switch"] { -webkit-user-select: none; user-select: none; }

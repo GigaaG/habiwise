@@ -95,3 +95,16 @@ as the system does. Reduced motion removes the transitions.
 - The appliance chart labels every sixth hour on every width (lines stay every three hours); no width-dependent dropping.
 - The icon-row separator inset follows `--row-x` (row padding plus icon and gap), so it also starts at the text on the smallest iPhone.
 - Map labels in Morning Studio avoid each other, the map edge, the home marker, the time badge, the north arrow and the scale bar: a place name tries above its dot, then below, then is left out. Checked with fictional radar data that put names on the home marker, near the corners and close together; the temporary test copy is not committed.
+
+## Round 5: contrast (computed from the real colour values)
+
+| Text | Light | Dark | Choice |
+|---|---|---|---|
+| Secondary text (`--label-2`, hints, captions, chart labels, placeholders) | 4.98 on the grey page, 5.31 on a white row (alpha 0.76 instead of Apple's 0.6, which gave 3.3) | 5.95 to 6.36 | Darker than Apple's own secondary label in light, to reach 4.5:1 for text up to 17 pt (HIG Accessibility) |
+| Warning text | `#9a4a00`, 5.61 on the page | system orange, 7.6 to 9.4 | Own text colour in light; the system orange gives only 2.1:1 |
+| Destructive text | `#d70015`, 4.83 | system red, 4.96 | Own text colour in light; the system red gives 3.2:1 |
+| White text on the filled button | 3.5:1 | 3.2:1 | Deliberate: semibold 17 pt text only needs 3:1 as large bold text, and the system blue stays as Apple draws it |
+| Blue link text (`Mijn dak staat er niet bij`, time pill when open) | 3.15 to 3.5:1 | system blue on black is higher | Deliberate: system blue is how Apple draws links; it is below 4.5:1 for 17 pt regular text. Open item if the maintainer wants stricter than Apple |
+| Pressed-row text | 2.9 to 3.8:1 | 4.6 | Transient state (a finger on the row), not measured against 4.5 |
+
+Rows with a stepper or a text field no longer turn grey while the field has focus; only rows that open something grey while pressed.
