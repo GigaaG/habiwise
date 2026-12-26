@@ -489,8 +489,8 @@ appears at the right time without another snapshot:
   packaging (PMD), the plain bin and grey for residual and any other stream. Two kinds on one day
   show both icons. The colours follow what people commonly know; HVC's own bin colours could not be
   confirmed (the host is not reachable from the development environment) and vary by municipality, so the
-  kind is never conveyed by colour alone. A calendar that cannot be trusted uses a red warning
-  triangle with a dashed edge, never the orange of PMD.
+  kind is never conveyed by colour alone. A calendar that cannot be trusted uses a calm pale-yellow warning
+  triangle with a white title, never the orange of PMD; red is kept for serious faults.
 
 ### Weather block
 

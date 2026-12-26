@@ -904,7 +904,7 @@
     var hour = Number(time.slice(0, 2));
     document.querySelectorAll('[data-clock="time"]').forEach(function (el) { el.textContent = time; });
     document.querySelectorAll('[data-clock="date"]').forEach(function (el) { el.textContent = nl.cap(date); });
-    var greeting = nl.greeting(hour);
+    var greeting = nl.greeting(hour, state.briefing && state.briefing.context ? state.briefing.context.dayPart : null);
     document.querySelectorAll('[data-clock="greeting"]').forEach(function (el) { el.textContent = greeting; });
   }
 

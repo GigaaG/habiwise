@@ -57,7 +57,11 @@
     "sunset-clear": "Heldere avond",
   };
 
-  function greeting(hour) {
+  // The greeting follows the same day part as the first tab ("Avond" from the start of dinner),
+  // so the two never disagree; without a known day part it falls back to the clock.
+  var PART_GREETING = { night: "Goedenacht", morning: "Goedemorgen", midday: "Goedemiddag", dinner: "Goedenavond", evening: "Goedenavond" };
+  function greeting(hour, part) {
+    if (part && PART_GREETING[part]) return PART_GREETING[part];
     if (hour < 5) return "Goedenacht";
     if (hour < 12) return "Goedemorgen";
     if (hour < 18) return "Goedemiddag";
