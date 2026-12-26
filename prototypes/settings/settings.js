@@ -11,23 +11,23 @@
       weather: "Weer", newsSource: "Nieuws", radar: "Regenradar", zonneplan: "Zonneplan", growatt: "Growatt", commute: "Woon-werk", waste: "Afvalkalender",
       sUpdated: "Bijgewerkt", sFirst: "Wordt opgehaald", sNoData: "Nog geen gegevens", sProblem: "Lukt nu niet", sOff: "Uit", sKey: "Sleutel nodig", sFile: "Nog niet ingesteld", sLogin: "Inloggen nodig", sPackage: "Pakket nodig", sHome: "Stel je huis in", sWindow: "Wacht op de ochtend", sWork: "Werkadres nodig",
       today: "vandaag", useSource: "Gebruik deze bron", about: "Wat is dit?", howOften: "Hoe vaak", steps: "Zo zet je het aan", status: "Status",
-      okLong: "Bijgewerkt om", noDataLong: "Habiwise heeft nog geen actuele gegevens van deze bron.", problemLong: "Het ophalen lukt nu niet.", retry: "Habiwise probeert het opnieuw over", offLong: "Deze bron staat uit. Er worden geen gegevens opgehaald.", firstLong: "Habiwise haalt deze bron voor het eerst op.", windowLong: "Woon-werkadvies wordt alleen opgehaald in het ochtendvenster van je routines.",
-      "rate-limited": "De bron vraagt om rustig aan te doen. Habiwise wacht daarom langer tussen pogingen.", "key-rejected": "De bron accepteert de sleutel of het account niet. Controleer die op de computer.", unreachable: "De bron is nu niet bereikbaar. Dat gaat meestal vanzelf over.", other: "Er ging iets mis bij het ophalen. De rest van Habiwise werkt gewoon door.",
-      min: "min", hour: "uur",
+      noDataLong: "Habiwise heeft nog geen actuele gegevens van deze bron.", problemLong: "Het ophalen lukt nu niet.", offLong: "Deze bron staat uit. Er worden geen gegevens opgehaald.", firstLong: "Habiwise haalt deze bron voor het eerst op.", windowLong: "Woon-werkadvies wordt alleen opgehaald in het ochtendvenster van je routines.",
+      "rate-limited": "De bron vroeg om rustig aan te doen.", "key-rejected": "De bron accepteert de sleutel of het account niet. Controleer die op de computer.", unreachable: "De bron is nu niet bereikbaar. Dat gaat meestal vanzelf over.", other: "Er ging iets mis bij het ophalen. De rest van Habiwise werkt gewoon door.",
+      min: "min", hour: "uur", nextTry: "Volgende poging over", sources: "bronnen", addDayOff: "Voeg vrije dag toe", look: "Zoek adres", keep: "Bewaar dit adres", lookResult: "Gevonden", unpairNow: "Koppel los", gone: "Het apparaat is losgekoppeld.",
       "about.weather": "Verwachting van Open-Meteo voor jouw adres, omgerekend naar jouw dag.", "every.weather": "Elke 15 minuten.",
       "about.news": "Koppen en links van de nieuwsbronnen die je kiest. Foto's en inleidingen blijven uit.", "every.news": "Elke 30 minuten per bron.",
       "about.radar": "Regenradar van het KNMI voor de komende twee uur.", "every.radar": "Elke 5 minuten.",
       "about.zonneplan": "Stroomprijzen en je slimme meter via je Zonneplan-account.", "every.zonneplan": "Zo vaak als Zonneplan toestaat, ongeveer elke 5 minuten.",
-      "about.growatt": "Wat je zonnepanelen werkelijk opwekken, uit je Growatt-account. Alleen lezen.", "every.growatt": "Elke 15 minuten, met een uur pauze als Growatt weigert.",
+      "about.growatt": "Wat je zonnepanelen werkelijk opwekken, uit je Growatt-account. Alleen lezen.", "every.growatt": "Elke 15 minuten.",
       "about.commute": "Reistijd en verkeer onderweg naar je werk. Elke keer worden er betaalde routeverzoeken gedaan, daarom staat dit standaard uit.", "every.commute": "Elke 10 minuten, alleen in het ochtendvenster van je routines.",
       "about.waste": "De ophaaldagen van HVC voor jouw adres. Staat standaard uit omdat nog niet vaststaat of HVC automatisch ophalen toestaat.", "every.waste": "Twee keer per dag.",
       stepFile: "Open de map van Habiwise op de computer waar Habiwise draait en maak dit bestand:", stepKeyOpen: "Open op de computer waar Habiwise draait het bestand .local.env in de map van Habiwise.", stepKeyAdd: "Voeg een regel toe met je eigen sleutel:", stepKeyDone: "Binnen een minuut pakt Habiwise het zelf op. De sleutel gaat nooit via je telefoon.", stepPkg: "Installeer het ontbrekende pakket op de computer:",
       stepLogin1: "Open een terminal op de computer waar Habiwise draait.", stepLogin2: "Voer dit uit en vul de code in die Zonneplan per e-mail stuurt:", stepLoginWhy: "Inloggen gaat bewust niet via je telefoon: de verbinding is niet versleuteld.",
       toHome: "Stel je huis in", toWork: "Stel je werkadres in", toNews: "Kies je nieuwsbronnen",
-      postal: "Postcode", number: "Huisnummer", addition: "Toevoeging", optional: "Geen", find: "Zoek en bewaar", saving: "Even zoeken…", saved: "Bewaard", found: "Gevonden",
+      postal: "Postcode", number: "Huisnummer", addition: "Toevoeging", optional: "Geen", find: "Zoek adres", saving: "Even zoeken…", saved: "Bewaard", found: "Gevonden",
       homeLead: "Habiwise zoekt het adres op bij de Basisregistratie Adressen en bewaart het alleen op je eigen computer.",
       eAddress: "Controleer de postcode en het huisnummer.", "e.not-found": "Dit adres is niet gevonden. Controleer de postcode en het huisnummer.", "e.lookup": "Het opzoeken lukt nu niet. Probeer het zo opnieuw.", "e.no-home": "Stel eerst je thuisadres in.", "e.refused": "Dit kan zo niet bewaard worden. Controleer de tijden.", "e.invalid": "Controleer je invoer.", "e.unwritable": "Habiwise kan het bestand niet bewaren.", "e.unreadable": "Habiwise kan het bestand niet lezen.", eNet: "Geen verbinding met Habiwise.",
-      work: "Werkadres", workDays: "Werkdagen", commuteWindow: "Woon-werkadvies", from: "Vanaf", until: "Tot", windowNote: "Alleen in dit venster zoekt Habiwise de reistijd op en toont de Studio woon-werkadvies.", daysOffTitle: "Vrije dagen", daysOffNote: "Feestdagen worden zelf herkend. Voeg verlof of een brugdag toe.", add: "Voeg toe", remove: "Verwijder", save: "Bewaar", workSet: "Werkadres ingesteld",
+      work: "Werkadres", workDays: "Werkdagen", commuteWindow: "Woon-werkadvies", from: "Vanaf", until: "Tot", windowNote: "Tussen deze tijden zoekt Habiwise de reistijd op en toont Studio woon-werkadvies.", daysOffTitle: "Vrije dagen", daysOffNote: "Feestdagen worden zelf herkend. Voeg verlof of een brugdag toe.", add: "Voeg toe", remove: "Verwijder", save: "Bewaar", workSet: "Werkadres ingesteld",
       days: ["ma", "di", "wo", "do", "vr", "za", "zo"], dayKeys: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], noDaysOff: "Geen vrije dagen gepland.",
       newsLead: "Kies welke nieuwsbronnen in Morning Studio verschijnen. Habiwise toont koppen en links, geen foto's of inleidingen.", custom: "Eigen bron",
       device: "Apparaat", pairedOn: "Gekoppeld op", thisPhone: "Deze telefoon", unpair: "Koppel dit apparaat los", sure: "Weet je het zeker?", unpairNote: "Het apparaat kan Habiwise daarna niet meer openen, tot het opnieuw gekoppeld is.", unpairSelf: "Dit is de telefoon waar je nu mee werkt. Je moet daarna opnieuw koppelen met een code van het scherm.", cancel: "Annuleer", pairAnother: "Nieuw apparaat koppelen", offline: "Geen verbinding met Habiwise. Probeer het zo opnieuw.", days_: "dagen"
@@ -40,14 +40,14 @@
       weather: "Weather", newsSource: "News", radar: "Rain radar", zonneplan: "Zonneplan", growatt: "Growatt", commute: "Commute", waste: "Waste calendar",
       sUpdated: "Updated", sFirst: "Fetching", sNoData: "No data yet", sProblem: "Not working now", sOff: "Off", sKey: "Key needed", sFile: "Not set up", sLogin: "Login needed", sPackage: "Package needed", sHome: "Set up your home", sWindow: "Waiting for the morning", sWork: "Work address needed",
       today: "today", useSource: "Use this source", about: "What is this?", howOften: "How often", steps: "How to turn it on", status: "Status",
-      okLong: "Updated at", noDataLong: "Habiwise has no current data from this source yet.", problemLong: "Fetching does not work right now.", retry: "Habiwise tries again in", offLong: "This source is off. Nothing is fetched.", firstLong: "Habiwise is fetching this source for the first time.", windowLong: "Commute advice is only fetched in the morning window of your routines.",
-      "rate-limited": "The source asks to slow down, so Habiwise waits longer between tries.", "key-rejected": "The source does not accept the key or account. Check it on the computer.", unreachable: "The source cannot be reached right now. That usually passes by itself.", other: "Something went wrong while fetching. The rest of Habiwise keeps working.",
-      min: "min", hour: "h",
+      noDataLong: "Habiwise has no current data from this source yet.", problemLong: "Fetching does not work right now.", offLong: "This source is off. Nothing is fetched.", firstLong: "Habiwise is fetching this source for the first time.", windowLong: "Commute advice is only fetched in the morning window of your routines.",
+      "rate-limited": "The source asked to slow down.", "key-rejected": "The source does not accept the key or account. Check it on the computer.", unreachable: "The source cannot be reached right now. That usually passes by itself.", other: "Something went wrong while fetching. The rest of Habiwise keeps working.",
+      min: "min", hour: "h", nextTry: "Next attempt in", sources: "sources", addDayOff: "Add a day off", look: "Look up address", keep: "Save this address", lookResult: "Found", unpairNow: "Unpair", gone: "The device was unpaired.",
       "about.weather": "The Open-Meteo forecast for your address, turned into your day.", "every.weather": "Every 15 minutes.",
       "about.news": "Headlines and links from the news sources you choose. Photos and introductions stay off.", "every.news": "Every 30 minutes per source.",
       "about.radar": "KNMI rain radar for the next two hours.", "every.radar": "Every 5 minutes.",
       "about.zonneplan": "Electricity prices and your smart meter through your Zonneplan account.", "every.zonneplan": "As often as Zonneplan allows, about every 5 minutes.",
-      "about.growatt": "What your solar panels actually produce, from your Growatt account. Read only.", "every.growatt": "Every 15 minutes, with an hour's pause if Growatt refuses.",
+      "about.growatt": "What your solar panels actually produce, from your Growatt account. Read only.", "every.growatt": "Every 15 minutes.",
       "about.commute": "Travel time and traffic on the way to work. Each fetch makes paid route requests, so this is off by default.", "every.commute": "Every 10 minutes, only in the morning window of your routines.",
       "about.waste": "HVC collection days for your address. Off by default because it is not settled whether HVC allows automatic lookups.", "every.waste": "Twice a day.",
       stepFile: "Open Habiwise's folder on the computer where Habiwise runs and create this file:", stepKeyOpen: "On the computer where Habiwise runs, open the file .local.env in Habiwise's folder.", stepKeyAdd: "Add a line with your own key:", stepKeyDone: "Habiwise picks it up within a minute. The key never travels through your phone.", stepPkg: "Install the missing package on the computer:",
@@ -56,7 +56,7 @@
       postal: "Postcode", number: "House number", addition: "Addition", optional: "None", find: "Look up and save", saving: "Looking up…", saved: "Saved", found: "Found",
       homeLead: "Habiwise looks the address up in the national address register and keeps it only on your own computer.",
       eAddress: "Check the postcode and house number.", "e.not-found": "This address was not found. Check the postcode and house number.", "e.lookup": "The lookup does not work right now. Try again in a moment.", "e.no-home": "Set up your home address first.", "e.refused": "This cannot be saved like that. Check the times.", "e.invalid": "Check your input.", "e.unwritable": "Habiwise cannot save the file.", "e.unreadable": "Habiwise cannot read the file.", eNet: "Cannot reach Habiwise.",
-      work: "Work address", workDays: "Work days", commuteWindow: "Commute advice", from: "From", until: "Until", windowNote: "Only in this window does Habiwise look up travel time and does Studio show commute advice.", daysOffTitle: "Days off", daysOffNote: "Public holidays are recognised by themselves. Add leave or a bridge day.", add: "Add", remove: "Remove", save: "Save", workSet: "Work address set",
+      work: "Work address", workDays: "Work days", commuteWindow: "Commute advice", from: "From", until: "Until", windowNote: "Between these times Habiwise looks up travel time and Studio shows commute advice.", daysOffTitle: "Days off", daysOffNote: "Public holidays are recognised by themselves. Add leave or a bridge day.", add: "Add", remove: "Remove", save: "Save", workSet: "Work address set",
       days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], dayKeys: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], noDaysOff: "No days off planned.",
       newsLead: "Choose which news sources appear in Morning Studio. Habiwise shows headlines and links, no photos or introductions.", custom: "Own source",
       device: "Device", pairedOn: "Paired on", thisPhone: "This phone", unpair: "Unpair this device", sure: "Are you sure?", unpairNote: "The device can no longer open Habiwise until it is paired again.", unpairSelf: "This is the phone you are using now. You will have to pair again with a code from the screen.", cancel: "Cancel", pairAnother: "Pair a new device", offline: "Cannot reach Habiwise. Try again in a moment.", days_: "days"
@@ -117,6 +117,10 @@
     if (!a) return null;
     return (a.postal_code || "").replace(/^(\d{4})([A-Z]{2})$/, "$1 $2") + " " + a.house_number + (a.house_letter || "") + (a.house_number_addition ? "-" + a.house_number_addition : "");
   }
+  function shortAddress(a) {
+    if (!a || a.invalid) return T.notSet;
+    return a.label ? a.label.split(",")[0] : addressText(a);
+  }
   function textRow(label, props, onInput) {
     var input = h("input", props);
     if (onInput) input.addEventListener("input", onInput);
@@ -143,8 +147,8 @@
     }
   }
   function dot(src) {
-    var kind = src.state === "ok" || src.state === "outside-window" || src.state === "starting" ? "ok" : src.state === "problem" || src.state === "nodata" ? "problem" : "";
-    return h("i", { class: "dot " + kind, "aria-hidden": "true" });
+    // Only what needs attention gets a mark; a working source stays quiet.
+    return src.state === "problem" ? h("i", { class: "dot problem", "aria-hidden": "true" }) : null;
   }
 
   // ---- pages ----------------------------------------------------------------
@@ -167,22 +171,22 @@
       var summary = routines.workdays.length ? routines.workdays.map(function (d) { return T.days[T.dayKeys.indexOf(d)]; }).join(" ") : "";
       nodes.push(heading(T.myHome));
       nodes.push(list(
-        row(T.homeAddress, addressText(c.home) || T.notSet, "#/home"),
-        row(T.workRoutines, c.work ? summary : T.notSet, "#/work"),
-        row(T.news, feeds ? String(feeds) : T.notSet, "#/news"),
+        row(T.homeAddress, shortAddress(c.home), "#/home"),
+        row(T.workRoutines, c.work && c.work.label ? c.work.label.split(",")[0] : summary || T.notSet, "#/work"),
+        row(T.news, feeds ? (feeds === 1 ? c.feeds.filter(function (f) { return f.enabled; })[0].name : feeds + " " + T.sources) : T.notSet, "#/news"),
         row(T.solar, "", "/setup/solar/", T.solarSub),
         row(T.appliances, "", "/setup/appliances/", T.appliancesSub)));
       nodes.push(heading(T.data));
       nodes.push(list.apply(null, s.sources.map(function (src) {
         var item = row(name(src.id), brief(src, s.now), "#/source/" + src.id);
-        item.prepend(dot(src));
-        item.classList.add("with-dot");
+        var mark = dot(src);
+        if (mark) { item.prepend(mark); item.classList.add("with-dot"); }
         return item;
       })));
     }
     nodes.push(heading(T.devices));
     var rows = s.devices.length ? s.devices.map(function (d) {
-      var item = row(d.label || T.device, d.id === s.current ? T.thisPhone : "", "#/device/" + d.id, T.pairedOn + " " + new Date(d.pairedAt).toLocaleDateString(NL ? "nl-NL" : "en-GB", { day: "numeric", month: "short" }));
+      var item = row(d.label || T.device, d.id === s.current ? T.thisPhone : "", "#/device/" + d.id, T.pairedOn + " " + new Date(d.pairedAt).toLocaleString(NL ? "nl-NL" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
       return item;
     }) : [h("div", { class: "row", text: T.noDevices })];
     nodes.push(list.apply(null, rows.concat([row(T.pairAnother, "", "/pair")])));
@@ -194,14 +198,12 @@
     var s = model.s, src = s.sources.filter(function (x) { return x.id === id; })[0];
     if (!src) return location.replace("#/");
     var nodes = nav(name(id));
-    var longText = {
-      ok: T.okLong + " " + (src.lastRun ? clock(src.lastRun) : ""), nodata: T.noDataLong, off: T.offLong, starting: T.firstLong, "outside-window": T.windowLong
-    }[src.state];
-    if (src.state === "problem") longText = T.problemLong + " " + T.retry + " " + inTime(src.next, s.now) + ". " + (T[src.reason] || T.other);
-    if (src.state === "nodata") longText += " " + T.retry + " " + inTime(src.next, s.now) + ".";
-    if (src.state === "setup") longText = brief(src, s.now) + ".";
+    var longText = { off: T.offLong, starting: T.firstLong, "outside-window": T.windowLong }[src.state] || "";
+    var wait = src.next ? " " + T.nextTry + " " + inTime(src.next, s.now) + "." : "";
+    if (src.state === "problem") longText = T.problemLong + " " + (T[src.reason] || T.other) + wait;
+    if (src.state === "nodata") longText = T.noDataLong + wait;
     nodes.push(heading(T.status));
-    nodes.push(list(h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { class: "title", text: brief(src, s.now) }), h("small", { text: src.state === "setup" ? "" : longText })), dot(src))));
+    nodes.push(list(h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { class: "title", text: brief(src, s.now) }), longText && src.state !== "setup" ? h("small", { text: longText }) : null), dot(src))));
     if (src.state !== "setup") {
       nodes.push(list(C.switchRow({ label: T.useSource, checked: src.enabled, onChange: function (on) {
         call("/api/sources", { name: id, enabled: on }).then(load).then(function () { route(); }).catch(function () { load().then(route); });
@@ -232,27 +234,41 @@
     return h("div", { class: "list" }, h("ol", { class: "steps" }, ...steps));
   }
 
-  function homePage() {
-    var c = model.c, home = c.home && !c.home.invalid ? c.home : null;
-    var nodes = nav(T.homeAddress);
-    nodes.push(note(T.homeLead));
-    var postal = textRow(T.postal, { type: "text", autocomplete: "postal-code", autocapitalize: "characters", maxlength: "7", placeholder: "1234 AB", value: home ? home.postal_code : "" });
-    var number = textRow(T.number, { type: "text", inputmode: "numeric", autocomplete: "off", maxlength: "5", placeholder: "12", value: home ? String(home.house_number) : "" });
-    var extra = textRow(T.addition, { type: "text", autocomplete: "off", maxlength: "6", placeholder: T.optional, value: home ? (home.house_letter || home.house_number_addition || "") : "" });
-    nodes.push(list(postal.row, number.row, extra.row));
-    var msg = message(), go = primary(T.find);
-    nodes.push(msg); nodes.push(go);
+  // One look-up flow for both addresses: look up, read what was found, then save.
+  function addressBlock(endpoint, prefill, savedLabel, onSaved) {
+    prefill = prefill && !prefill.invalid ? prefill : null;
+    var postal = textRow(T.postal, { type: "text", autocomplete: "off", autocapitalize: "characters", maxlength: "7", placeholder: "1234 AB", value: prefill ? prefill.postal_code : "" });
+    var number = textRow(T.number, { type: "text", inputmode: "numeric", autocomplete: "off", maxlength: "5", placeholder: "12", value: prefill && prefill.house_number ? String(prefill.house_number) : "" });
+    var extra = textRow(T.addition, { type: "text", autocomplete: "off", maxlength: "6", placeholder: T.optional, value: prefill ? (prefill.house_letter || prefill.house_number_addition || "") : "" });
+    var msg = message(), found = h("div", { class: "found", hidden: true }), go = primary(T.look), keep = primary(T.keep);
+    keep.hidden = true;
+    if (savedLabel) say(msg, savedLabel);
     function fields() {
       var add = extra.input.value.trim(), letter = /^[A-Za-z]$/.test(add);
       return { postal_code: postal.input.value, house_number: number.input.value, house_letter: letter ? add : "", house_number_addition: letter ? "" : add };
     }
+    function reset() { keep.hidden = true; found.hidden = true; go.hidden = false; }
+    [postal, number, extra].forEach(function (f) { f.input.addEventListener("input", reset); });
     go.addEventListener("click", function () {
       go.disabled = true; say(msg, T.saving);
-      call("/api/home", fields()).then(function (r) {
-        say(msg, T.found + ": " + (r.address || "") + ". " + T.saved + ".");
-        return load().then(function () { setTimeout(function () { location.hash = "#/"; }, 1400); });
+      call(endpoint, Object.assign(fields(), { preview: true })).then(function (r) {
+        go.disabled = false; go.hidden = true; msg.textContent = "";
+        found.replaceChildren(h("small", { text: T.lookResult }), h("b", { text: (r.address || "").replace(/, (\d{4}) ?([A-Z]{2})/, ", $1 $2") }));
+        found.hidden = false; keep.hidden = false;
       }).catch(function (e) { go.disabled = false; say(msg, errText(e), true); });
     });
+    keep.addEventListener("click", function () {
+      keep.disabled = true;
+      call(endpoint, fields()).then(function (r) { keep.disabled = false; return load().then(function () { onSaved(r); }); })
+        .catch(function (e) { keep.disabled = false; say(msg, errText(e), true); });
+    });
+    return [list(postal.row, number.row, extra.row), msg, found, go, keep];
+  }
+
+  function homePage() {
+    var nodes = nav(T.homeAddress);
+    nodes.push(note(T.homeLead));
+    addressBlock("/api/home", model.c.home, model.c.home && model.c.home.label, function () { location.hash = "#/"; }).forEach(function (n) { nodes.push(n); });
     render(nodes);
   }
 
@@ -260,20 +276,7 @@
     var c = model.c, r = c.routines, nodes = nav(T.workRoutines);
     // Work address
     nodes.push(heading(T.work));
-    var postal = textRow(T.postal, { type: "text", autocomplete: "off", autocapitalize: "characters", maxlength: "7", placeholder: "1234 AB" });
-    var number = textRow(T.number, { type: "text", inputmode: "numeric", autocomplete: "off", maxlength: "5", placeholder: "12" });
-    var extra = textRow(T.addition, { type: "text", autocomplete: "off", maxlength: "6", placeholder: T.optional });
-    nodes.push(list(postal.row, number.row, extra.row));
-    var workMsg = message(), workGo = primary(T.find);
-    if (c.work && c.work.address) say(workMsg, T.workSet + ": " + c.work.address + ".");
-    nodes.push(workMsg); nodes.push(workGo);
-    workGo.addEventListener("click", function () {
-      var add = extra.input.value.trim(), letter = /^[A-Za-z]$/.test(add);
-      workGo.disabled = true; say(workMsg, T.saving);
-      call("/api/work", { postal_code: postal.input.value, house_number: number.input.value, house_letter: letter ? add : "", house_number_addition: letter ? "" : add })
-        .then(function (res) { say(workMsg, T.workSet + ": " + (res.address || "") + "."); workGo.disabled = false; return load(); })
-        .catch(function (e) { workGo.disabled = false; say(workMsg, errText(e), true); });
-    });
+    addressBlock("/api/work", c.work, c.work && c.work.label, function () { location.hash = "#/"; }).forEach(function (n) { nodes.push(n); });
     // Days
     var state = { days: r.workdays.slice(), from: r.commuteFrom, until: r.commuteUntil, off: r.daysOff.slice() };
     var status = message();
@@ -308,8 +311,9 @@
     // Days off
     nodes.push(heading(T.daysOffTitle));
     var offList = h("div", { class: "list" });
-    var date = h("input", { type: "date", "aria-label": T.daysOffTitle });
-    var add = h("button", { class: "link", type: "button", text: T.add });
+    var date = h("input", { type: "date", class: "picker", tabindex: "-1", "aria-hidden": "true" });
+    var add = h("button", { class: "row link-row", type: "button" }, h("span", { class: "grow", text: T.addDayOff }));
+    add.append(date);
     function drawOff() {
       var rows = state.off.slice().sort().map(function (d) {
         var shown = new Date(d + "T12:00:00").toLocaleDateString(NL ? "nl-NL" : "en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" });
@@ -317,11 +321,12 @@
         del.addEventListener("click", function () { state.off = state.off.filter(function (x) { return x !== d; }); drawOff(); persist(); });
         return h("div", { class: "row" }, h("span", { class: "grow", text: shown }), del);
       });
-      if (!rows.length) rows = [h("div", { class: "row secondary", text: T.noDaysOff })];
-      rows.push(h("div", { class: "row" }, date, add));
+      rows.push(add);
       offList.replaceChildren.apply(offList, rows);
     }
-    add.addEventListener("click", function () {
+    add.addEventListener("click", function () { if (date.showPicker) { try { date.showPicker(); return; } catch (e) { /* fall through */ } } date.focus(); date.click(); });
+    date.addEventListener("click", function (e) { e.stopPropagation(); });
+    date.addEventListener("change", function () {
       if (!date.value || state.off.indexOf(date.value) >= 0) return;
       state.off.push(date.value); date.value = ""; drawOff(); persist();
     });
@@ -347,20 +352,23 @@
     var s = model.s, d = s.devices.filter(function (x) { return x.id === id; })[0];
     if (!d) return location.replace("#/");
     var nodes = nav(d.label || T.device), mine = d.id === s.current;
-    nodes.push(list(row(T.pairedOn, new Date(d.pairedAt).toLocaleDateString(NL ? "nl-NL" : "en-GB", { day: "numeric", month: "long", year: "numeric" })), mine ? row(T.thisPhone, "") : null));
+    nodes.push(list(row(T.pairedOn, new Date(d.pairedAt).toLocaleString(NL ? "nl-NL" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })), mine ? row(T.thisPhone, "") : null));
     var ask = h("button", { class: "danger-row", type: "button", text: T.unpair });
-    var box = h("div", {});
     ask.addEventListener("click", function () {
-      ask.hidden = true;
-      var yes = h("button", { class: "danger-row strong", type: "button", text: T.unpair });
-      var no = h("button", { class: "link", type: "button", text: T.cancel });
-      no.addEventListener("click", function () { box.replaceChildren(); ask.hidden = false; });
+      var yes = h("button", { class: "sheet-action danger", type: "button", text: T.unpairNow });
+      var no = h("button", { class: "sheet-action", type: "button", text: T.cancel });
+      var sheet = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": T.sure },
+        h("div", { class: "sheet-card" }, h("p", { text: mine ? T.unpairSelf : T.unpairNote }), yes), h("div", { class: "sheet-card" }, no));
+      var scrim = h("div", { class: "scrim" }, sheet);
+      function close() { scrim.remove(); ask.focus(); }
+      no.addEventListener("click", close);
+      scrim.addEventListener("click", function (e) { if (e.target === scrim) close(); });
       yes.addEventListener("click", function () {
-        call("/api/devices/remove", { id: d.id }).then(function () { if (mine) location.replace("/"); else { location.hash = "#/"; } }).catch(function () { load().then(route); });
+        call("/api/devices/remove", { id: d.id }).then(function () { if (mine) location.replace("/"); else { scrim.remove(); location.hash = "#/"; } }).catch(function () { scrim.remove(); load().then(route); });
       });
-      box.replaceChildren(h("p", { class: "hint footnote strong", text: T.sure }), note(mine ? T.unpairSelf : T.unpairNote), h("div", { class: "list" }, yes), no);
+      document.body.append(scrim); no.focus();
     });
-    nodes.push(h("div", { class: "list" }, ask)); nodes.push(box);
+    nodes.push(h("div", { class: "list" }, ask));
     render(nodes);
   }
 

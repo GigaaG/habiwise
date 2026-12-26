@@ -6,6 +6,7 @@ beside it. An address is looked up once, here, so a typo is caught while the per
 still looking at the form.
 """
 
+import re
 import tomllib
 from collections.abc import Callable, Mapping
 from datetime import date
@@ -178,9 +179,20 @@ def save_work(
             f"{resolution.coordinates.longitude}",
             "timezone": DEFAULT_TIMEZONE,
             "address": _address_text(address),
+            "address_label": resolution.canonical_address or "",
         },
     )
     _write(home, home_jobs.COMMUTE, text, load_commute)
+    return {"address": resolution.canonical_address}
+
+
+def preview_address(
+    fields: Mapping[str, object], resolver: Resolver = resolve_address
+) -> dict[str, object]:
+    """Look an address up without saving anything, so a typing error shows first."""
+    resolution = _resolve(_address(fields), resolver)
+    if resolution.coordinates is None:
+        raise Problem("not-found")
     return {"address": resolution.canonical_address}
 
 
@@ -257,6 +269,7 @@ def _read_home(path: Path) -> dict[str, object] | None:
     shown["resolved"] = profile.resolution is not None
     if profile.resolution:
         shown["place"] = profile.resolution.locality
+        shown["label"] = profile.resolution.canonical_address
     return shown
 
 
@@ -266,8 +279,20 @@ def _read_work(path: Path) -> dict[str, object] | None:
         table = tomllib.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return None
-    label = table.get("address")
-    return {"address": label if isinstance(label, str) else None}
+    text, label = table.get("address"), table.get("address_label")
+    shown: dict[str, object] = {
+        "label": label if isinstance(label, str) and label else None
+    }
+    found = re.fullmatch(
+        r"(\d{4}) ?([A-Z]{2}) (\d{1,5})([A-Za-z]?)(?: (\S{1,6}))?",
+        text if isinstance(text, str) else "",
+    )
+    if found:
+        shown["postal_code"] = found[1] + found[2]
+        shown["house_number"] = int(found[3])
+        shown["house_letter"] = found[4]
+        shown["house_number_addition"] = found[5] or ""
+    return shown
 
 
 def _read_routines(path: Path) -> dict[str, object]:

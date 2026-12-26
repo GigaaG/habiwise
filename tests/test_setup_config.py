@@ -147,7 +147,21 @@ def test_the_work_address_needs_a_home_and_keeps_other_commute_settings(
     text = (tmp_path / home_jobs.COMMUTE).read_text()
     assert 'via = ["3,3"]' in text and "base_map = false" in text
     assert 'origin = "52.5,4.6"' in text and 'address = "5678CD 9"' in text
-    assert setup_config.read(tmp_path)["work"] == {"address": "5678CD 9"}
+    assert setup_config.read(tmp_path)["work"] == {
+        "label": "Voorbeeldstraat 5, 1234AB Voorbeeldstad",
+        "postal_code": "5678CD",
+        "house_number": 9,
+        "house_letter": "",
+        "house_number_addition": "",
+    }
+
+
+def test_a_preview_shows_the_found_address_and_writes_nothing(tmp_path: Path) -> None:
+    assert (
+        setup_config.preview_address(ADDRESS, resolved)["address"]
+        == "Voorbeeldstraat 5, 1234AB Voorbeeldstad"
+    )
+    assert not any(tmp_path.iterdir())
 
 
 def test_routines_are_validated_and_day_parts_stay(tmp_path: Path) -> None:

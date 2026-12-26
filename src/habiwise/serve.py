@@ -275,7 +275,12 @@ class ServiceApp:
             raise ValueError
         try:
             result: dict[str, object] = {"ok": True}
-            if path == "/api/home":
+            if document.get("preview") is True and path in (
+                "/api/home",
+                "/api/work",
+            ):
+                result.update(setup_config.preview_address(document, self.resolver))
+            elif path == "/api/home":
                 result.update(
                     setup_config.save_home(self.home, document, self.resolver)
                 )
