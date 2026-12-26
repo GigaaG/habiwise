@@ -16,7 +16,9 @@
   `morning_studio` and `--defaults` of `network_check`. A bad run is re-measured after 5
   minutes (30 minutes after an hour of trouble); problems are dated by their first bad
   measurement; "no internet" outranks the bin card (both show when due) and silences the
-  per-source problems on the phone ("Wacht op internet").
+  per-source problems on the phone ("Wacht op internet"). Two sources failing to connect
+  start an extra network check (at most every 10 minutes); the morning headline says "er is
+  geen internet" instead of asking to refresh the snapshot.
 - Habiwise runs as a service (#99, first increment). `python -m habiwise.serve`
   refreshes weather, news, radar, Zonneplan and Growatt on their own rhythms (commute
   only after an explicit opt-in and inside the routine window), serves Morning Studio

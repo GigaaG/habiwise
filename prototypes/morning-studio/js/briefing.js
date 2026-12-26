@@ -1078,7 +1078,7 @@
 
     var headlineValue;
     if (!c) headlineValue = { kind: "weather-unavailable", params: {} };
-    else if (weather.provenance.status === "stale") headlineValue = { kind: "weather-stale", params: {} };
+    else if (weather.provenance.status === "stale") headlineValue = { kind: "weather-stale", params: { offline: !!(live.network && live.network.provenance === "real" && live.network.card && live.network.card.kind === "problem" && live.network.card.key === "internet-unreachable") } };
     else if (frost) headlineValue = { kind: "frost", params: { minC: frost.params.minC } };
     else if (rain || c.condition === "rain" || c.condition === "heavy-rain") headlineValue = { kind: "rain", params: { dryFrom: null } };
     else headlineValue = { kind: "calm", params: { condition: c.condition, maxC: c.maxC } };

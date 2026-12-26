@@ -104,7 +104,7 @@
       case "traffic": return "Ongeval op de " + (p.road || "route") + ". Werk eerst even thuis.";
       case "frost": return p.later ? "Vorst tot " + whole(p.minC) + ". Kans op gladheid." : "Vriezend koud, kans op gladheid. Neem de tijd.";
       case "weather-unavailable": return "Er is nu geen actuele weersverwachting.";
-      case "weather-stale": return "De weersverwachting is verouderd. Ververs de momentopname.";
+      case "weather-stale": return p.offline ? "De weersverwachting is verouderd: er is geen internet." : "De weersverwachting is verouderd. Ververs de momentopname.";
       case "rain": return p.dryFrom ? "Natte start, vanaf " + p.dryFrom + " wordt het droog." : "Een natte dag. Houd een jas bij de hand.";
       case "waste": return "Vandaag wordt de " + p.label + " opgehaald.";
       case "weekend": return "Fijn weekend. Helder weer en geen haast.";

@@ -588,8 +588,8 @@
       '<div class="waste-copy"><h3>Ophaaldagen onbekend</h3><p>' + esc(nl.wasteProblem(w.attention, w.coveredUntil)) + "</p></div></div>";
   }
 
-  // A lasting network problem, or one that was just solved. It takes the slot of the bin card
-  // only when no bin card is due: a collection day passes, a network problem waits.
+  // A lasting network problem, or one that was just solved (compact when it shares the slot
+  // with a bin card). See the slot rules in renderHousehold.
   function networkCard(n, compact) {
     var t = nl.networkCard(n);
     var tone = n.kind === "solved" ? "tone-good" : n.severity === "critical" ? "tone-alert" : "tone-caution";

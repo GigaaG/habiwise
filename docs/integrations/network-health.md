@@ -63,6 +63,9 @@ check every 6 hours, with the built-in settings or `network.local.toml` when it 
 - **One cause, one message:** while there is no internet, the phone shows every failing source
   as "Wacht op internet" instead of a separate problem. Studio's own freshness labels are not
   changed by this.
+- **Early check:** when two different sources cannot connect within 15 minutes of each other
+  (connection failures only, not keys or limits), the service starts a network check at
+  once, at most one such extra check every 10 minutes.
 - **Dates:** "Sinds ongeveer" is the time of the first bad measurement; "Opgelost rond" the
   first good one.
 
