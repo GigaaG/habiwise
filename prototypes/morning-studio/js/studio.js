@@ -557,27 +557,18 @@
     return "Vanaf " + until + " nog niet bekend, verwacht rond " + h.tariffs.tomorrow.publishedAround;
   }
 
-  // The waste calendar: the next collection days as tiles, honest about its age and its end.
-  // Nothing is drawn when no calendar is configured.
-  function wasteStrip(w) {
-    var label = '<div class="eyebrow">' + icon("waste") + "Afval</div>";
-    if (w.provenance.status === "unavailable") {
-      return '<div class="card waste-card is-unavailable">' + label + '<p class="waste-note">' + icon("info") +
-        esc(nl.wasteReason[w.provenance.reason] || nl.wasteReason["not-refreshed"]) + "</p>" + provChip(w.provenance) + "</div>";
-    }
-    var note = w.provenance.status === "stale" ? "Opgehaald " + w.ageDays + " dagen geleden" : "";
-    var tiles = w.days.slice(0, 4).map(function (d) {
-      return '<li class="' + (d.out ? "is-out" : "") + '"><span class="when">' + esc(nl.wasteDay(d.date, d.diff)) + "</span>" +
-        '<span class="what">' + esc(nl.cap(nl.list(d.names))) + "</span></li>";
-    }).join("");
-    var foot = [];
-    var past = Date.parse(w.coveredUntil + "T23:59:59") < now().getTime();
-    if (past) foot.push("Het opgeslagen schema liep tot " + nl.wasteDate(w.coveredUntil) + ". Een nieuw schema is nog niet opgehaald of nog niet gepubliceerd.");
-    else if (w.endsSoon) foot.push((w.days.length ? "" : "Geen ophaaldagen meer in het bekende schema. ") + "HVC heeft het schema gepubliceerd tot " + nl.wasteDate(w.coveredUntil) + ". Daarna is nog niets bekend.");
-    return '<div class="card waste-card' + (w.provenance.status === "stale" ? " is-stale" : "") + '">' + label +
-      (tiles ? '<ul class="waste-days">' + tiles + "</ul>" : "") +
-      (note ? '<span class="waste-age">' + icon("clock") + esc(note) + "</span>" : "") +
-      (foot.length ? '<p class="waste-note waste-foot">' + icon("info") + esc(foot.join(" ")) + "</p>" : "") + "</div>";
+  // The waste card: only on the evening before and on the morning of a collection, and only
+  // that collection. On every other day Thuis says nothing about waste.
+  function wasteCard(w) {
+    var d = w.current;
+    var many = d.names.length > 1;
+    var when = d.out === "tonight" ? "morgen" : "vandaag";
+    var stale = w.provenance.status === "stale";
+    return '<div class="card waste-card tone-caution' + (stale ? " is-stale" : "") + '"><span class="badge-icon">' + icon("waste") + "</span>" +
+      '<div class="waste-copy"><h3>' + esc(nl.cap(nl.list(d.names))) + "</h3>" +
+      "<p>" + (many ? "Worden " : "Wordt ") + when + " opgehaald.</p>" +
+      (d.out === "tonight" ? '<p class="waste-do">Zet vanavond buiten.</p>' : "") +
+      (stale ? '<p class="waste-age">' + icon("clock") + "Schema " + w.ageDays + " dagen oud</p>" : "") + "</div></div>";
   }
 
   // Thuis lays itself out from what exists: advice cards, the price chart and the solar
@@ -597,11 +588,20 @@
       var cards = (plan ? h.advice.filter(function (a) { return !isPlannedRun(a); }) : h.advice).map(actionCard);
       if (plan) cards.push(planCard(planned));
       var roomy = plan || h.advice.some(function (a) { return a.kind === "washer-postpone"; });
-      // The slim waste row below needs room: the solar chart keeps its hour axis.
-      add(solarOn ? (roomy ? (h.waste ? "262px" : "276px") : "232px") : "280px", '<div class="h-actions" style="--n:' + (cards.length + (plan ? 1 : 0)) + '">' + cards.join("") + "</div>");
+      add(solarOn ? (roomy ? "276px" : "232px") : "280px", '<div class="h-actions" style="--n:' + (cards.length + (plan ? 1 : 0)) + '">' + cards.join("") + "</div>");
     }
 
-    if (h.waste) add("auto", wasteStrip(h.waste));
+    // With a bin card due, price and solar charts share the row with it; otherwise they run full width.
+    var split = !!(h.waste && h.waste.current);
+    var outer = add;
+    if (split) {
+      var chartRows = [];
+      var chartHtml = "";
+      add = function (row, markup) { chartRows.push(row); chartHtml += markup; };
+    }
+    // A quiet flag in the price chart's legend when the waste calendar cannot be relied on.
+    var wasteFlag = h.waste && h.waste.attention
+      ? '<span class="waste-flag">' + icon("info") + esc(nl.wasteFlag(h.waste.attention)) + "</span>" : "";
 
     // One 24-hour window for both charts: the price chart's when it exists.
     var c = h.chart;
@@ -609,7 +609,7 @@
       var at = now().getTime();
       var from = Math.floor(at / 900000) * 900000;
       c = { startMs: from, endMs: from + 24 * 3600000, nowMs: at, zone: solarZone() };
-      add("auto", '<div class="card chart is-unavailable"><header><h3>Stroomprijs komende 24 uur</h3><div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
+      add("auto", '<div class="card chart is-unavailable"><header><h3>Stroomprijs komende 24 uur</h3><div class="chart-legend">' + wasteFlag + provChip(h.provenance) + "</div></header>" +
         '<div class="tariff-status"><span class="estimated">' + icon("info") +
         esc(nl.unavailableReason[h.provenance.reason] || "Er zijn geen actuele stroomprijzen.") + "</span></div></div>");
     } else {
@@ -642,12 +642,16 @@
       var gap = c.knownUntilMs !== null && c.knownUntilMs < c.endMs;
       // With a solar chart below, its axis serves both charts.
       add(solarOn ? (h.waste ? "minmax(0, 1fr)" : "minmax(0, 1.2fr)") : "minmax(0, 1fr)", '<div class="card chart"><header><h3>Stroomprijs komende 24 uur' + range + "</h3>" +
-        '<div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
+        '<div class="chart-legend">' + wasteFlag + provChip(h.provenance) + "</div></header>" +
         '<div class="bars">' + (solarOn ? ticks : "") + dividers + bars + marker + "</div>" +
         (solarOn ? "" : '<div class="axis">' + axis + "</div>") +
         (gap ? '<div class="tariff-status"><span class="estimated">' + icon("clock") + esc(gapNote(h, c)) + "</span></div>" : "") + "</div>");
     }
     if (prod) add(solarOn ? "minmax(0, 1fr)" : "auto", solarChart(prod, c));
+    if (split) {
+      add = outer;
+      add("minmax(0, 1fr)", '<div class="h-split"><div class="h-charts" style="grid-template-rows:' + chartRows.join(" ") + '">' + chartHtml + "</div>" + wasteCard(h.waste) + "</div>");
+    }
     return '<div class="h-layout' + (solarOn ? " has-solar" : "") + '" style="grid-template-rows:' + rows.join(" ") + '">' + html + "</div>";
   }
 

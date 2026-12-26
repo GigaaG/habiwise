@@ -871,7 +871,7 @@
     var source = function (status, reason) {
       return { status: status, source: "HVC · afvalkalender", sourceLabel: "HVC afvalkalender", asOf: (lw.retrievedAt) || null, reason: reason || null };
     };
-    var none = function (reason) { return { provenance: source("unavailable", reason), days: [], cards: [], endsSoon: false, ageDays: null, coveredUntil: null }; };
+    var none = function (reason) { return { provenance: source("unavailable", reason), days: [], cards: [], current: null, attention: reason, endsSoon: false, ageDays: null, coveredUntil: null }; };
     if (lw.provenance === "unavailable") return none(lw.reason);
     if (ms >= Date.parse(lw.validUntil)) return none("expired");
     var status = ms < Date.parse(lw.freshUntil) ? "real" : "stale";
@@ -896,10 +896,15 @@
         reason: { kind: "waste-calendar", params: {} },
       };
     });
+    var over = dayNumber(lw.coveredUntil) < dayNumber(today);
     return {
       provenance: source(status),
       days: days,
       cards: cards,
+      // The day whose bin card is due now (tonight or this morning); Thuis shows only that one.
+      current: days.filter(function (d) { return d.out; })[0] || null,
+      // A calendar that cannot be relied on is flagged quietly, so a missed collection never goes unnoticed.
+      attention: over ? "schedule-ended" : null,
       ageDays: ageDays,
       coveredUntil: lw.coveredUntil,
       // The calendar HVC has published ends soon (typically at New Year): later days are unknown, not empty.

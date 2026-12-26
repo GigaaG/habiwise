@@ -443,7 +443,7 @@ def main(
         action="store_true",
         help="Request the HVC waste collection calendar (address lookup, one or two "
         "calendar years and the stream names), at most every 12 hours; needs a Dutch "
-        "home address. Recurring use waits for HVC's confirmation (#29), see "
+        "home address. HVC's own conditions are unconfirmed (#29), see "
         "docs/integrations/hvc.md",
     )
     parser.add_argument(

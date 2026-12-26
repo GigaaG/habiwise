@@ -235,7 +235,7 @@ weather and appliance advice come from Habiwise's Python application layer.
 | Opening line and background | The same forecast | A neutral sky and *Er is nu geen actuele weersverwachting.* |
 | Price chart, dishwasher and washing machine | [Zonneplan](integrations/zonneplan.md) cache via the snapshot | *Niet beschikbaar* with the reason |
 | Two-hour precipitation, KNMI radar | [KNMI rain radar](integrations/knmi-radar.md) via the snapshot after `--refresh-radar` (own Open Data API key) | *Radar niet beschikbaar* with the reason; missing data never becomes dry weather |
-| Waste: bin card and next collection days | [HVC calendar](integrations/hvc.md) via the snapshot after `--refresh-waste` | Nothing without a stored calendar; otherwise a note on *Thuis* with the reason (not fetched, unreachable, too old, other address). Never a made-up date |
+| Waste: bin card on the evening before and the morning of a collection | [HVC calendar](integrations/hvc.md) via the snapshot after `--refresh-waste` | Nothing without a stored calendar; otherwise an orange flag in the *Thuis* price chart with the reason (not fetched, unreachable, too old, other address, schedule ended). Never a made-up date |
 | Departure advice and traffic screen | [Commute](commute.md#morning-studio) via the snapshot (HERE Routing, NDW) after `--refresh-commute` | *Reistijd niet beschikbaar* with the reason. Without any commute configured, the labelled demonstration traffic stays |
 | News | [RSS feeds](integrations/news-rss.md) you configure (`--news`, `--refresh-news`); headlines and links only unless you allow introductions; no images | Per source *Niet beschikbaar*; with no usable source *Geen nieuws beschikbaar* and the reason, never fictional news. Without any news file the labelled fictional examples stay |
 | Audio | Demonstration data | Labelled *Concept*; never on the morning cards |
@@ -368,7 +368,7 @@ forecast into the weather block and its advice without any I/O, and
 | --- | --- |
 | `python -m habiwise.morning_studio household.local.toml` | None. Solar times are calculated; the stored forecast is re-evaluated. |
 | `… --refresh` | At most one Open-Meteo forecast request, and none when the previous attempt, successful or not, was less than 15 minutes ago. |
-| `… --refresh-waste` | HVC calendar: address lookup, one calendar year (two from November), the stream names. At most every 12 hours, 2 hours after a failure; opt-in because recurring use is not yet confirmed by HVC (#29). |
+| `… --refresh-waste` | HVC calendar: address lookup, one calendar year (two from November), the stream names. At most every 12 hours, 2 hours after a failure; opt-in; the maintainer allows it, HVC's own conditions are unconfirmed (#29). |
 | `… --simulate` | None. Stores a fixed demonstration forecast, labelled `simulated`. The refresh cooldown is kept, so switching between simulated and real weather never adds a request. |
 | `… --output-dir DIR` | Writes to `DIR` instead of `prototypes/morning-studio/data`. |
 | `… --zonneplan-cache PATH` | None. Reads prices from another Zonneplan cache file. |
@@ -469,13 +469,19 @@ appears at the right time without another snapshot:
   opgehaald." in the morning; two bins on one day share one card
   ("GFT en papier buiten zetten"). HVC publishes days, not times, so none is shown. At night and
   from midday the card is not offered (`day_context.CARDS_BY_PHASE`);
-- *Thuis* lists the next four collection days; the next one is highlighted;
+- *Thuis* shows one bin card, only in the same two windows and only for that collection (names
+  large, "Wordt morgen opgehaald" below, "Zet vanavond buiten" the evening before). The price and
+  solar charts then share the row with it and get narrower; on every other day they run full width
+  and nothing about waste is shown;
 - the calendar is `real` for seven days after it was fetched, `stale` until five weeks (the
   card says how old the schedule is) and not shown after that, because a date may have
   moved. A calendar for another address is never shown;
 - `coveredUntil` is the end of the calendar HVC has published. When it is less than 21 days
-  away (typically around New Year, before the next year's schedule exists) *Thuis* says so, and
-  after it has passed it says that a new schedule is not yet fetched or published. The next
+  away (typically around New Year, before the next year's schedule exists) the calendar still
+  works until then, and once it has passed no collection can be announced. For that case, and
+  for an expired, unreachable or other-address calendar, a small orange flag in the price chart's
+  header ("Afvalschema verlopen", "Afvalkalender te oud", ...) says so, because silence would hide
+  a missed collection. The next
   year is requested only from November, so an empty January never reads as "no collections";
 - the bin names are Habiwise's for GFT, restafval and papier, and HVC's own (cut at the first
   comma) for other streams. Bin colours are regional and not shown.

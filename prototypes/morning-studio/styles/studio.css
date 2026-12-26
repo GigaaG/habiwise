@@ -677,21 +677,16 @@ button:focus { outline: none; }
 .plan-card .plan-time { color: var(--label-primary, #fff); font-weight: 600; }
 .plan-card .plan-sun { color: var(--solar); font: var(--caption-1); }
 
-/* Thuis: the waste calendar as one slim row of collection days. */
-.waste-card { padding: 8px 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; min-height: 0; }
-.waste-card .eyebrow { text-transform: none; letter-spacing: 0; flex: none; }
-.waste-age { display: inline-flex; align-items: center; gap: 10px; color: var(--color-orange); font: var(--caption-1); flex: none; }
-.waste-days { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; flex: 1; min-width: 0; }
-.waste-days li { display: flex; align-items: baseline; gap: 12px; padding: 7px 18px 8px; border-radius: 14px; background: rgba(255, 255, 255, 0.07); white-space: nowrap; overflow: hidden; }
-.waste-days .when { font: var(--caption-1); color: var(--label-secondary); }
-.waste-days .what { font: var(--callout); font-weight: 600; color: var(--label-primary); overflow: hidden; text-overflow: ellipsis; }
-.waste-days li.is-out { background: color-mix(in srgb, var(--tone-caution) 22%, transparent); }
-.waste-days li.is-out .when { color: var(--tone-caution); }
-.waste-note { margin: 0; display: flex; align-items: center; gap: 12px; font: var(--caption-1); color: var(--label-tertiary); }
-.waste-note .sym { font-size: 26px; flex: none; }
-.waste-foot { flex-basis: 100%; padding-bottom: 4px; }
-.waste-card.is-unavailable .waste-note { color: var(--label-secondary); flex: 1; }
-.h-layout.has-solar:has(.waste-card) { gap: 16px; }
-.h-layout.has-solar:has(.waste-card) .action { padding: 14px 30px; }
-.h-layout.has-solar:has(.waste-card) .chart { padding: 12px 34px 10px; }
-.h-layout.has-solar:has(.waste-card) .chart:not(.solar-chart) .bars { margin-top: 44px; }
+/* Thuis: one bin card beside the charts on the evening before and the morning of a collection. */
+.h-split { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 24px; min-height: 0; }
+.h-charts { display: grid; gap: 24px; min-height: 0; min-width: 0; }
+.waste-card { padding: 34px; display: grid; align-content: center; justify-items: start; gap: 28px; }
+.waste-card .badge-icon { width: 84px; height: 84px; border-radius: 26px; display: grid; place-items: center; font-size: 46px; color: var(--tone-caution); background: color-mix(in srgb, var(--tone-caution) 22%, transparent); }
+.waste-copy { display: grid; gap: 6px; }
+.waste-copy .eyebrow { text-transform: none; letter-spacing: 0; }
+.waste-copy h3 { font: var(--title-3); margin: 0; }
+.waste-copy p { margin: 0; font: var(--callout); color: var(--label-secondary); }
+.waste-copy .waste-age { display: flex; align-items: center; gap: 10px; margin-top: 8px; font: var(--caption-1); color: var(--color-orange); }
+.waste-flag { display: inline-flex; align-items: center; gap: 10px; font: var(--caption-1); color: var(--color-orange); }
+.h-split .chart { min-width: 0; }
+.waste-copy .waste-do { color: var(--tone-caution); font-weight: 600; margin-top: 8px; }

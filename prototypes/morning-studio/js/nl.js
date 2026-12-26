@@ -498,6 +498,13 @@
         (p.staleDays ? " Het schema is " + p.staleDays + " dagen geleden opgehaald; verschuivingen sindsdien zie je hier niet." : ""),
     };
   }
+  // One short phrase for the quiet flag on Thuis when the calendar cannot be relied on.
+  var WASTE_FLAG = {
+    "schedule-ended": "Afvalschema verlopen",
+    expired: "Afvalkalender te oud",
+    "home-changed": "Afvalkalender: ander adres",
+    default: "Afvalkalender niet beschikbaar",
+  };
   var WASTE_REASON = {
     "not-refreshed": "De afvalkalender is nog niet opgehaald.",
     unreachable: "De afvalkalender is niet op te halen. HVC reageert niet.",
@@ -565,6 +572,7 @@
     mobilityReason: MOBILITY_REASON,
     newsReason: NEWS_REASON,
     wasteReason: WASTE_REASON,
+    wasteFlag: function (reason) { return WASTE_FLAG[reason] || WASTE_FLAG.default; },
     wasteDay: wasteDay,
     wasteDate: wasteDate,
     scenes: SCENES,
