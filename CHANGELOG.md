@@ -14,8 +14,10 @@
   day ("GFT en papier buiten zetten", "Worden morgen opgehaald") in the first scene
   during those windows and, on *Thuis*, one bin card beside narrower price and solar charts during
   those windows only (full-width charts and nothing about waste on other days). When the
-  calendar is expired, unreachable, from another address or has ended, a small orange flag
-  appears in the price chart's header so a missed collection cannot go unnoticed. New
+  calendar is expired, unreachable, from another address or has ended, the same card
+  reads "Ophaaldagen onbekend" with one line on the problem, so a missed collection cannot go
+  unnoticed (a short outage with a still-valid stored calendar stays silent). The card is one appliance
+  column wide, so its edges line up with the third appliance card above it. New
   `habiwise.hvc.fetch_schedule` reports the end of the published calendar instead of
   failing or implying completeness; `fetch_collections` and the CLI are unchanged.
   The maintainer allowed Habiwise to fetch the calendar automatically; HVC's own

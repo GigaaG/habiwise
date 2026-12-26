@@ -501,19 +501,20 @@
     };
   }
   // One short phrase for the quiet flag on Thuis when the calendar cannot be relied on.
-  var WASTE_FLAG = {
-    "schedule-ended": "Afvalschema verlopen",
-    expired: "Afvalkalender te oud",
-    "home-changed": "Afvalkalender: ander adres",
-    default: "Afvalkalender niet beschikbaar",
-  };
   var WASTE_REASON = {
-    "not-refreshed": "De afvalkalender is nog niet opgehaald.",
     unreachable: "De afvalkalender is niet op te halen. HVC reageert niet.",
     expired: "De opgeslagen afvalkalender is te oud om te tonen. Een datum kan zijn verschoven.",
     "home-changed": "De opgeslagen afvalkalender hoort bij een ander adres.",
     clock: "De klok staat vóór het tijdstip van de opgeslagen afvalkalender.",
   };
+  // One line on what is wrong with the calendar, for the "Ophaaldagen onbekend" card.
+  function wasteProblem(reason, coveredUntil) {
+    if (reason === "schedule-ended") {
+      var d = dateParts(coveredUntil);
+      return "Het schema liep tot " + d.day + " " + d.month + ". Een nieuw schema is nog niet opgehaald.";
+    }
+    return WASTE_REASON[reason] || "De afvalkalender is niet beschikbaar.";
+  }
 
   var NEWS_REASON = {
     default: "Het nieuws is nu niet beschikbaar. Er worden geen voorbeeldberichten getoond.",
@@ -574,7 +575,7 @@
     mobilityReason: MOBILITY_REASON,
     newsReason: NEWS_REASON,
     wasteReason: WASTE_REASON,
-    wasteFlag: function (reason) { return WASTE_FLAG[reason] || WASTE_FLAG.default; },
+    wasteProblem: wasteProblem,
     wasteDay: wasteDay,
     wasteDate: wasteDate,
     scenes: SCENES,
