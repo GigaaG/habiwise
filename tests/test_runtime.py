@@ -181,3 +181,25 @@ def test_the_snapshot_job_is_a_real_offline_run(tmp_path: Path) -> None:
     status, _ = snapshot.run()
     assert status == 0
     assert (tmp_path / home_jobs.DATA / "live.local.json").is_file()
+
+
+def test_importing_an_existing_checkout_copies_names_only_and_overwrites_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from habiwise import serve
+
+    old, home = tmp_path / "old", tmp_path / "home"
+    old.mkdir()
+    home.mkdir()
+    (old / ".local.env").write_text("HABIWISE_GROWATT_TOKEN=secret-value\n")
+    (old / home_jobs.SOLAR).write_text("[solar]\n")
+    (old / "zonneplan.local.json").write_text("{}")
+    (home / home_jobs.SOLAR).write_text("[mine]\n")
+
+    assert serve.main(["--home", str(home), "--import-from", str(old)]) == 0
+    shown = capsys.readouterr().out
+    assert "secret-value" not in shown
+    assert "Copied: .local.env" in shown and f"Kept (already in {home}): " in shown
+    assert (home / ".local.env").read_text() == "HABIWISE_GROWATT_TOKEN=secret-value\n"
+    assert (home / home_jobs.SOLAR).read_text() == "[mine]\n"  # never overwritten
+    assert not (home / "zonneplan.local.json").exists()  # sign in again instead

@@ -22,7 +22,8 @@
   loaders, previous file kept). The HVC waste calendar is on by default (twice a day,
   needs a Dutch address). `scripts/install_service.py` installs a systemd service
   (Linux, Raspberry Pi) or a scheduled task (Windows); `scripts/measure_service.py`
-  measures the service. No new dependency. See
+  measures the service; `serve --import-from FOLDER` copies an existing checkout's settings
+  files (names only, nothing overwritten). No new dependency. See
   [Run it at home](docs/running-at-home.md).
 
 - Waste collection in Morning Studio. `python -m habiwise.morning_studio CONFIG

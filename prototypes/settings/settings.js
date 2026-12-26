@@ -7,7 +7,7 @@
       title: "Habiwise", paired: "Je iPhone is gekoppeld", pairedSub: "Je kunt Habiwise nu hier instellen.", back: "Terug",
       welcome: "Welkom bij Habiwise", welcomeSub: "Begin met het adres van je huis. Daarna haalt Habiwise zelf het weer, nieuws en de stroomprijzen op.", start: "Stel je huis in",
       myHome: "Mijn huis", homeAddress: "Thuisadres", workRoutines: "Werk en routines", news: "Nieuws", solar: "Zonnepanelen", solarSub: "Daken en dakrichting", appliances: "Apparaten", appliancesSub: "Wasmachine, droger, vaatwasser en meer",
-      data: "Gegevens", devices: "Gekoppelde apparaten", studio: "Morning Studio bekijken", noDevices: "Nog geen gekoppelde apparaten.", notSet: "Niet ingesteld", needHomeFirst: "Stel eerst je huis in",
+      data: "Gegevens", devices: "Gekoppelde apparaten", studio: "Morning Studio bekijken", noDevices: "Nog geen gekoppelde apparaten.", notSet: "Niet ingesteld", isSet: "Ingesteld", needHomeFirst: "Stel eerst je huis in",
       weather: "Weer", newsSource: "Nieuws", radar: "Regenradar", zonneplan: "Zonneplan", growatt: "Growatt", commute: "Woon-werk", waste: "Afvalkalender",
       sUpdated: "Bijgewerkt", sFirst: "Wordt opgehaald", sNoData: "Nog geen gegevens", sProblem: "Lukt nu niet", sOff: "Uit", sKey: "Sleutel nodig", sFile: "Nog niet ingesteld", sLogin: "Inloggen nodig", sPackage: "Pakket nodig", sHome: "Stel je huis in", sWindow: "Wacht op de ochtend", sWork: "Werkadres nodig",
       today: "vandaag", useSource: "Gebruik deze bron", about: "Wat is dit?", howOften: "Hoe vaak", steps: "Zo zet je het aan", status: "Status",
@@ -36,7 +36,7 @@
       title: "Habiwise", paired: "Your iPhone is paired", pairedSub: "You can now set up Habiwise here.", back: "Back",
       welcome: "Welcome to Habiwise", welcomeSub: "Start with your home address. Habiwise then fetches the weather, news and electricity prices by itself.", start: "Set up your home",
       myHome: "My home", homeAddress: "Home address", workRoutines: "Work and routines", news: "News", solar: "Solar panels", solarSub: "Roofs and their direction", appliances: "Appliances", appliancesSub: "Washer, dryer, dishwasher and more",
-      data: "Data", devices: "Paired devices", studio: "View Morning Studio", noDevices: "No paired devices yet.", notSet: "Not set", needHomeFirst: "Set up your home first",
+      data: "Data", devices: "Paired devices", studio: "View Morning Studio", noDevices: "No paired devices yet.", notSet: "Not set", isSet: "Set", needHomeFirst: "Set up your home first",
       weather: "Weather", newsSource: "News", radar: "Rain radar", zonneplan: "Zonneplan", growatt: "Growatt", commute: "Commute", waste: "Waste calendar",
       sUpdated: "Updated", sFirst: "Fetching", sNoData: "No data yet", sProblem: "Not working now", sOff: "Off", sKey: "Key needed", sFile: "Not set up", sLogin: "Login needed", sPackage: "Package needed", sHome: "Set up your home", sWindow: "Waiting for the morning", sWork: "Work address needed",
       today: "today", useSource: "Use this source", about: "What is this?", howOften: "How often", steps: "How to turn it on", status: "Status",
@@ -119,7 +119,7 @@
   }
   function shortAddress(a) {
     if (!a || a.invalid) return T.notSet;
-    return a.label ? a.label.split(",")[0] : addressText(a);
+    return a.label ? a.label.split(",")[0] : T.isSet;
   }
   function textRow(label, props, onInput) {
     var input = h("input", props);

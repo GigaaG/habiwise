@@ -29,6 +29,7 @@ from urllib.parse import urlsplit
 
 from habiwise import (
     appliance_wizard,
+    home_import,
     home_jobs,
     morning_studio,
     pairing,
@@ -530,6 +531,25 @@ def lan_addresses(port: int) -> list[str]:
     return found
 
 
+def _import(source: Path, home: Path) -> int:
+    if not source.is_dir():
+        print("That folder does not exist.", file=sys.stderr)
+        return 1
+    try:
+        copied, kept = home_import.import_settings(source, home)
+    except (OSError, ValueError):
+        print("A file could not be copied.", file=sys.stderr)
+        return 1
+    for name in copied:
+        print(f"Copied: {name}")
+    for name in kept:
+        print(f"Kept (already in {home}): {name}")
+    if not copied and not kept:
+        print("No settings files found there.")
+    print("Zonneplan is not copied: sign in once more from the household folder.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = SafeArgumentParser(description=__doc__)
     parser.add_argument(
@@ -551,7 +571,16 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Print a pairing code from the running service, then exit",
     )
+    parser.add_argument(
+        "--import-from",
+        type=Path,
+        metavar="FOLDER",
+        help="Copy the settings files of an existing checkout into the household "
+        "folder (nothing is overwritten, only file names are shown), then exit",
+    )
     args = parser.parse_args(argv)
+    if args.import_from is not None:
+        return _import(args.import_from.expanduser(), args.home.expanduser())
     if args.pair:
         return request_code(args.port)
     home = args.home.expanduser().resolve()

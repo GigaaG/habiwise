@@ -1,8 +1,34 @@
 # Run Habiwise at home
 
-## Quick route on Windows
+## Quick route on Windows, with an existing checkout
 
-Untested on Windows so far (written from the commands, not run there). In PowerShell:
+Untested on Windows so far (written from the commands, not run there). In PowerShell,
+inside the checkout you already use (your `*.local.*` files are ignored by git, so
+switching branches leaves them alone):
+
+```powershell
+git fetch origin
+git checkout claude/project-thread-gvmsz0
+git pull
+uv sync --locked --extra radar
+uv run --locked python -m habiwise.serve --import-from .
+uv run --locked python -m habiwise.serve
+```
+
+- `--import-from .` copies the settings files of this folder (household, solar,
+  planning, commute, routines, news, radar, `runtime`, the cached address and
+  `.local.env`) into the household folder `%USERPROFILE%\.habiwise`. It lists file
+  names only, never a value, and overwrites nothing. Your `.local.env` may already be
+  in `%USERPROFILE%\.habiwise`: then it is simply kept.
+- The Zonneplan login is not copied: two copies of one login would drift apart when
+  either refreshes it. Sign in once more (step 5 below); the old checkout keeps its own.
+- Then continue with steps 2 to 6 below (the firewall question, pairing, and starting
+  by itself). Already-known settings appear on the phone; the address shows as
+  "Ingesteld" until you look it up once on the phone.
+
+## Quick route on Windows, clean install
+
+In PowerShell:
 
 1. **Fetch.** Install the tools once, then get this branch:
    ```powershell
