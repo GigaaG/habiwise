@@ -74,7 +74,10 @@ privacy-focused home intelligence.
   Zonneplan electricity prices with clothing, umbrella, frost, dishwasher and
   washing-machine advice, each marked fresh, stale or unavailable. Travel time
   comes from your commute when configured (otherwise it stays a labelled
-  demonstration). The **Nieuws** scene shows real headlines from the RSS feeds
+  demonstration). **Vandaag** follows the day: the first scene is named after the
+  part of the day, commute advice disappears outside your commute window and on
+  weekends and Dutch public holidays, and from 20:00 the summary looks at tomorrow.
+  The **Nieuws** scene shows real headlines from the RSS feeds
   you configure (national and regional, for example NOS and NH Nieuws), with
   links to the publisher's page, and says so honestly when sources are stale or
   unavailable; without a news file it stays labelled fictional. The **Weer**

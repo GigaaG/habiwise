@@ -58,18 +58,50 @@
     return "Goedenavond";
   }
 
+  var FREE_DAY = {
+    weekend: "Fijn weekend.",
+    "day-off": "Fijne vrije dag.",
+    "new-year": "Gelukkig nieuwjaar.",
+    easter: "Fijne paasdagen.",
+    "easter-monday": "Fijne paasdagen.",
+    "kings-day": "Fijne Koningsdag.",
+    "liberation-day": "Fijne Bevrijdingsdag.",
+    ascension: "Fijne Hemelvaartsdag.",
+    "whit-sunday": "Fijne pinksterdagen.",
+    "whit-monday": "Fijne pinksterdagen.",
+    christmas: "Fijne kerstdagen.",
+    "boxing-day": "Fijne kerstdagen.",
+  };
+
+  var HOLIDAY = {
+    "new-year": "nieuwjaarsdag", easter: "eerste paasdag", "easter-monday": "tweede paasdag", "kings-day": "Koningsdag",
+    ascension: "Hemelvaartsdag", "whit-sunday": "eerste pinksterdag", "whit-monday": "tweede pinksterdag",
+    christmas: "eerste kerstdag", "boxing-day": "tweede kerstdag", "liberation-day": "Bevrijdingsdag",
+  };
+  var WEEKDAY = { mon: "maandag", tue: "dinsdag", wed: "woensdag", thu: "donderdag", fri: "vrijdag", sat: "zaterdag", sun: "zondag" };
+
+  // The evening headline looks at tomorrow; only a covered forecast is described.
+  function tomorrow(p) {
+    var free = !p.free ? "" : HOLIDAY[p.reason] ? " Morgen is het " + HOLIDAY[p.reason] + "." : p.reason === "day-off" ? " Morgen ben je vrij." : " Morgen is het " + (WEEKDAY[p.weekday] || "een vrije dag") + ".";
+    if (!p.known) return "Voor morgen is nog geen weersverwachting." + free;
+    var sky = p.rain ? "regen" + (p.rainFrom ? " vanaf " + p.rainFrom : "") : (CONDITION[p.condition] || "Rustig").toLowerCase();
+    return "Morgen " + sky + ", " + deg(p.minC) + " tot " + deg(p.maxC) + "." + free;
+  }
+
   function headline(h) {
     var p = h.params;
     switch (h.kind) {
       case "traffic": return "Ongeval op de " + (p.road || "route") + ". Werk eerst even thuis.";
-      case "frost": return "Vriezend koud, kans op gladheid. Neem de tijd.";
+      case "frost": return p.later ? "Vorst tot " + deg(p.minC) + ". Kans op gladheid." : "Vriezend koud, kans op gladheid. Neem de tijd.";
       case "weather-unavailable": return "Er is nu geen actuele weersverwachting.";
       case "weather-stale": return "De weersverwachting is verouderd. Ververs de momentopname.";
       case "rain": return p.dryFrom ? "Natte start, vanaf " + p.dryFrom + " wordt het droog." : "Een natte dag. Houd een jas bij de hand.";
       case "waste": return "Vandaag wordt de " + p.label + " opgehaald.";
       case "weekend": return "Fijn weekend. Helder weer en geen haast.";
+      case "free-day": return (FREE_DAY[p.reason] || FREE_DAY.weekend) + " " + (CONDITION[p.condition] || "Rustig") + " en droog, later tot " + deg(p.maxC) + ".";
+      case "tomorrow": return tomorrow(p);
       case "home": return "Thuiswerkdag. Rond de middag is stroom goedkoop.";
-      default: return (CONDITION[p.condition] || "Rustig") + " en droog, later tot " + deg(p.maxC) + ".";
+      default: return (CONDITION[p.condition] || "Rustig") + " en droog, " + (p.nowC !== undefined && p.nowC !== null ? "nu " + deg(p.nowC) : "later tot " + deg(p.maxC)) + ".";
     }
   }
 
@@ -456,6 +488,9 @@
     clock: "De klok staat vóór het tijdstip van de opgeslagen reistijd.",
   };
 
+  // The first scene is the briefing of the moment; its name follows the part of the day.
+  var DAY_PART = { night: "Nacht", morning: "Ochtend", midday: "Middag", dinner: "Avond", evening: "Avond" };
+
   var SCENES = {
     morning: "Ochtend",
     weather: "Weer",
@@ -498,6 +533,7 @@
     mobilityReason: MOBILITY_REASON,
     newsReason: NEWS_REASON,
     scenes: SCENES,
+    sceneName: function (id, dayPart) { return id === "morning" && dayPart ? DAY_PART[dayPart] || SCENES.morning : SCENES[id]; },
     driver: DRIVER,
   };
 })((window.Habiwise = window.Habiwise || {}));

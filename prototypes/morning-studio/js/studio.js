@@ -82,6 +82,10 @@
     stage.style.setProperty("--scale", String(scale));
   }
 
+  function sceneName(id) {
+    return nl.sceneName(id, state.briefing.context.dayPart);
+  }
+
   // ---- briefing -------------------------------------------------------------
   function load(id) {
     var isLive = id === "today" && live;
@@ -732,7 +736,7 @@
     var b = state.briefing;
     document.getElementById("tabbar").innerHTML = b.scenes.map(function (id, i) {
       return '<button type="button" tabindex="-1" role="tab" class="tab' + (i === state.scene ? " is-current" : "") + '" aria-selected="' + (i === state.scene) +
-        '" data-focus data-focus-id="tab-' + id + '" data-action="scene:' + i + '">' + esc(nl.scenes[id]) + '<span class="progress"><i></i></span></button>';
+        '" data-focus data-focus-id="tab-' + id + '" data-action="scene:' + i + '">' + esc(sceneName(id)) + '<span class="progress"><i></i></span></button>';
     }).join("");
     renderControls();
   }
@@ -818,7 +822,7 @@
     var b = state.briefing;
     stage.classList.toggle("reduced-motion", reducedMotion());
     document.getElementById("scenes").innerHTML = b.scenes.map(function (id, i) {
-      return '<section class="scene scene-' + id + (i === state.scene ? " is-active" : "") + '" data-scene="' + id + '" aria-label="' + esc(nl.scenes[id]) + '">' + RENDER[id](b) + "</section>";
+      return '<section class="scene scene-' + id + (i === state.scene ? " is-active" : "") + '" data-scene="' + id + '" aria-label="' + esc(sceneName(id)) + '">' + RENDER[id](b) + "</section>";
     }).join("");
     renderChrome();
     renderFooter();
@@ -1244,7 +1248,7 @@
   function signature(b) {
     var h = b.household;
     var nc = b.weather.nowcast;
-    return JSON.stringify([b.weather.provenance.status, h.provenance.status,
+    return JSON.stringify([b.context.dayPart, b.context.freeDay, b.morning.headline.kind, b.weather.provenance.status, h.provenance.status,
       nc.provenance.status, nc.advice ? nc.advice.code + nc.advice.computedAt : null, nc.steps.length && nc.steps[0].validAtMs,
       b.morning.advice.map(function (a) { return a.id + a.kind; }), b.weather.hourly.length && b.weather.hourly[0].hour,
       h.tariffs && h.tariffs.tomorrow.status,

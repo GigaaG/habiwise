@@ -145,7 +145,7 @@ their wording does (*verwacht*, *mogelijk*).
 
 | Scene | Shows | Appears |
 | --- | --- | --- |
-| Ochtend | Clock, date, greeting, a one-line summary and three advice cards. Urgent advice stays at the top; the other cards move like a notification stack: the oldest leaves at the top, the rest move up and the next advice enters at the bottom. Appliance cards give the start time; savings are on Thuis and in the explanation. | Always |
+| Ochtend / Middag / Avond / Nacht | Clock, date, greeting, a one-line summary and three advice cards. Urgent advice stays at the top; the other cards move like a notification stack: the oldest leaves at the top, the rest move up and the next advice enters at the bottom. Appliance cards give the start time; savings are on Thuis and in the explanation. In **Vandaag** the scene follows the day, see [Day context](#day-context): its name and one-line summary change with the part of the day, and from 20:00 the summary looks at tomorrow. | Always |
 | Weer | Current conditions, feels-like temperature, two advice cards, a 12-hour strip, a rolling two-hour precipitation chart with a practical statement, the day's developments with sunrise and sunset, and the regional KNMI radar map with calm animation (observed and forecast frames labelled; one still frame with reduced motion). Without radar data the demonstration shows a labelled simulated forecast and the radar says why it is unavailable. | Always |
 | Onderweg | The route drawn at true shape and scale (north up) on the shared PDOK basemap with road shields, place names and an attribution line with dotted alternatives. The left column is kept short: journey time, arrival time and the difference with typical, then your route and up to two alternatives as compact rows with road shields, minutes and the difference. Later departures are compared **by arrival time** in the departure advice's explanation sheet. Reported events and road surface conditions appear only when relevant; older than 15 minutes the column is dimmed and reads *Verouderd · berekend om HH:MM*, never as current advice. In **Vandaag** it comes from your [commute](commute.md#morning-studio); the demonstration scenarios use fictional routes and say so. | Office days only (demonstrations); when a commute is configured (Vandaag) |
 | Thuis | Waste, washing machine and dishwasher as equal action cards in time order, a rolling 24-hour tariff chart (plain bars; the appliance windows live on the cards, which may overlap). The window starts at the current quarter hour and moves with the studio clock without any provider request; it includes tomorrow's published prices, a dashed divider labelled *morgen* marks midnight, and the *nu* marker is always at the left edge. Bars are placed by absolute time, so midnight and daylight-saving changes need no special case. Minimum and maximum cover the visible published intervals; unknown intervals stay empty with a short note (*Vanaf HH:MM nog niet bekend*). Only complete published days are used, and a snapshot stays usable after midnight until its `validUntil`. | Always |
@@ -400,15 +400,29 @@ apply, and the snapshot carries the attribution and licence with the data.
 ### Day context
 
 The `context` block describes the household's day without any provider request, so
-the studio can follow the clock between snapshots (#85, first increment: data only;
-the screens do not use it yet). It lists the local date, the weekday, `dayType`
+the studio can follow the clock between snapshots (#85). It lists the local date, the weekday, `dayType`
 (`workday` or `free`), the parts of the day as contiguous intervals with their local
 start and end (`night`, `morning`, `midday`, `dinner`, `evening`), the part of the day
 at the moment of the snapshot (`phase`), and `validUntil` (local midnight).
 `commute.window` is the time in which commute advice is still relevant on this day
 (`null` on a day that is not a workday) and `commute.relevant` says whether `now`
 is inside it. Boundaries are absolute instants with the local offset, so daylight-saving
-days need no special case. Habiwise never infers that somebody is at home or at work:
+days need no special case. In **Vandaag** the studio uses it, and re-checks every minute, to:
+
+- name the first scene after the part of the day (*Ochtend*, *Middag*, *Avond*, *Nacht*;
+  the dinner and evening parts both read *Avond*);
+- hide commute advice, the stale-travel card and the *Onderweg* scene outside the commute
+  window, on free days and on public holidays (the demonstration traffic follows the same
+  rule), instead of letting it age on screen;
+- greet a free day (*Fijn weekend*, *Fijne Koningsdag*, *Fijne vrije dag*) once the weather
+  has nothing more urgent to say;
+- from 20:00 summarise tomorrow from the stored hourly forecast (*Morgen regen vanaf
+  14:00, −2° tot 5°. Morgen is het Koningsdag.*). Without a forecast that covers tomorrow's
+  daytime it says there is none, and it never guesses.
+
+Advice whose own deadline has passed is dropped as before. A snapshot from another
+day (past `validUntil`) or without a context block keeps the earlier behaviour: nothing is
+hidden and the part of the day follows the default boundaries on the clock. Habiwise never infers that somebody is at home or at work:
 commute advice is relevant by routine, not by presumed location. Public and school
 holidays are not consulted yet (#27, #28), so a holiday on a workday is still a workday.
 

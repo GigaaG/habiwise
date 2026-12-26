@@ -2,14 +2,19 @@
 
 ## Unreleased
 
-- Add the day context to the Morning Studio snapshot (Task 032, first increment of #85;
-  data only, the screens do not use it yet). The new `context` block lists the local
-  date, the day type, the parts of the day (night, morning, midday, dinner, evening)
-  with their start and end, and the window in which commute advice is relevant, so a
-  client can follow the clock without another provider request. Defaults are weekdays
-  05:00-10:00 for commute advice; the optional `--routines routines.local.toml` changes
-  them. Additive snapshot key, no version change. Not included: holidays (#27, #28),
-  presence detection and the screens that hide expired advice.
+- Morning Studio follows the day (Task 032, #85). A new `context` block in the snapshot
+  lists the local date, the day type, the parts of the day (night, morning, midday,
+  dinner, evening) with their start and end, tomorrow's day type and the window in which
+  commute advice is relevant, so the studio follows the clock without another provider
+  request. Dutch public holidays (Easter-based ones calculated; Bevrijdingsdag every five
+  years) count as free days; `--routines routines.local.toml` changes workdays, the parts
+  of the day and the commute window, switches holidays off and lists single days off.
+  Screens (Vandaag): the first scene is named *Ochtend*, *Middag*, *Avond* or *Nacht*;
+  commute advice, the stale-travel card and *Onderweg* disappear outside the commute
+  window, on weekends, days off and holidays; a free day is greeted; from 20:00 the
+  summary describes tomorrow's weather and free day, or says there is no forecast.
+  Additive snapshot key, no version change. Not included: school holidays (#28),
+  presence detection, other countries' holidays and a calendar.
 
 - Wizard text contrast: darker secondary, warning and destructive text in light mode (4.5:1 and up, computed), and rows with a stepper or a field no longer turn grey while focused.
 - Morning Studio map labels no longer overlap each other, the edge, the home marker or the map's own badge and scale. Appliance chart hour labels every six hours; icon-row separators start at the text on small phones.

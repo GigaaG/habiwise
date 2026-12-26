@@ -908,6 +908,53 @@
     return solarBlock(null, live, today);
   }
 
+  // ---- day context ------------------------------------------------------------
+  // Python lists the parts of the day and the commute window for the local day
+  // (`context` in the snapshot); this only selects the part that contains `now`.
+  // Without a usable context (an older snapshot, one from yesterday, a
+  // demonstration) the same default boundaries are applied to the clock, and
+  // nothing about the commute is hidden.
+  var DEFAULT_PARTS = [["night", 0], ["morning", 300], ["midday", 720], ["dinner", 1020], ["evening", 1200]];
+
+  function dayContext(ctx, now, nowMin) {
+    var ms = now.getTime();
+    if (ctx && ctx.validUntil && ms < Date.parse(ctx.validUntil) && ctx.phases && ctx.phases.length) {
+      var part = ctx.phases.filter(function (p) { return Date.parse(p.from) <= ms && ms < Date.parse(p.until); })[0];
+      if (part) {
+        return {
+          known: true,
+          part: part.id,
+          date: ctx.date,
+          dayType: ctx.dayType,
+          freeBecause: ctx.freeBecause || null,
+          weekday: ctx.weekday || null,
+          commuteRelevant: !!(ctx.commute && ctx.commute.window && Date.parse(ctx.commute.window.relevantFrom) <= ms && ms < Date.parse(ctx.commute.window.relevantUntil)),
+          tomorrow: ctx.tomorrow || null,
+        };
+      }
+    }
+    var id = DEFAULT_PARTS.filter(function (p) { return nowMin >= p[1]; }).pop()[0];
+    return { known: false, part: id, date: null, dayType: null, freeBecause: null, weekday: null, commuteRelevant: true, tomorrow: null };
+  }
+
+  /** Tomorrow's outlook from the stored hourly forecast, or null when it is not covered. */
+  function tomorrowOutlook(hourly, tomorrow) {
+    if (!tomorrow || !hourly) return null;
+    var hours = hourly.filter(function (h) { return h.validAt.slice(0, 10) === tomorrow.date; });
+    // Daytime has to be covered; a forecast that ends at breakfast says nothing about tomorrow.
+    var daytime = hours.filter(function (h) { var hr = Number(h.validAt.slice(11, 13)); return hr >= 7 && hr <= 22; });
+    if (daytime.length < 12) return null;
+    var temps = daytime.map(function (h) { return h.temperatureC; }).filter(function (t) { return t !== null; });
+    if (!temps.length) return null;
+    var wet = daytime.filter(function (h) { return h.precipitationMm >= 0.2; });
+    var mid = daytime.filter(function (h) { return h.validAt.slice(11, 13) === "13"; })[0] || daytime[0];
+    return {
+      minC: Math.min.apply(null, temps), maxC: Math.max.apply(null, temps),
+      rain: wet.length >= 2, rainFrom: wet.length >= 2 ? wet[0].validAt.slice(11, 16) : null,
+      condition: mid.condition || null,
+    };
+  }
+
   /**
    * buildLive(base, live, options) -> briefing for the actual household.
    * base: a scenario used only for the parts without a real source (mobility,
@@ -939,6 +986,22 @@
     else if (frost) headlineValue = { kind: "frost", params: { minC: frost.params.minC } };
     else if (rain || c.condition === "rain" || c.condition === "heavy-rain") headlineValue = { kind: "rain", params: { dryFrom: null } };
     else headlineValue = { kind: "calm", params: { condition: c.condition, maxC: c.maxC } };
+    var day = dayContext(live.context, now, nowMin);
+    // From dinner on the day's high lies behind us; the current temperature says more.
+    if (c && headlineValue.kind === "calm" && (day.part === "dinner" || day.part === "evening" || day.part === "night")) headlineValue.params.nowC = c.temperatureC;
+    // A free day is said once the weather has nothing urgent to add; in the
+    // evening the next day takes over the headline.
+    if (c && headlineValue.kind === "calm" && day.known && day.dayType === "free" && (day.part === "morning" || day.part === "midday")) {
+      headlineValue = { kind: "free-day", params: { reason: day.freeBecause || (day.weekday === "sat" || day.weekday === "sun" ? null : "day-off"), condition: c.condition, maxC: c.maxC } };
+    }
+    // "Neem de tijd" belongs to the morning rush; later in the day frost is a plain warning.
+    if (headlineValue.kind === "frost" && day.part !== "morning") headlineValue.params.later = true;
+    if (c && headlineValue.kind !== "weather-stale" && day.known && day.part === "evening" && day.tomorrow) {
+      var outlook = tomorrowOutlook(live.weather && live.weather.hourly, day.tomorrow);
+      headlineValue = { kind: "tomorrow", params: Object.assign({
+        known: !!outlook, free: day.tomorrow.dayType === "free", reason: day.tomorrow.freeBecause, weekday: day.tomorrow.weekday,
+      }, outlook || {}) };
+    }
 
     var rise = solar.provenance.status === "unavailable" ? null : toMin(solar.sunrise);
     var phase = rise === null ? (nowMin < 7 * 60 ? "night" : nowMin < 9 * 60 ? "dawn" : "day")
@@ -954,7 +1017,9 @@
     // the labelled demonstration traffic stays, as before.
     var commute = live.commute || null;
     var demoTraffic = !commute || (commute.provenance === "unavailable" && commute.reason === "not-configured");
-    var mobilityValue = demoTraffic ? demo.mobility : liveMobility(commute, now);
+    // Commute advice only belongs to the routine's commute window: outside it
+    // (afternoon, evening, free days) it disappears instead of ageing on screen.
+    var mobilityValue = !day.commuteRelevant ? null : demoTraffic ? demo.mobility : liveMobility(commute, now);
     // Stale travel time is not a recommendation: it joins the other cards in
     // normal order instead of leading the morning screen.
     var commuteLive = mobilityValue && mobilityValue.live ? mobilityValue : null;
@@ -978,8 +1043,10 @@
         date: local.date,
         localTime: local.time,
         now: asOf,
-        dayType: [0, 6].indexOf(new Date(local.date + "T12:00:00Z").getUTCDay()) >= 0 ? "weekend" : "workday",
+        dayType: day.known ? day.dayType : [0, 6].indexOf(new Date(local.date + "T12:00:00Z").getUTCDay()) >= 0 ? "weekend" : "workday",
         workLocation: null,
+        dayPart: day.part,
+        freeDay: day.known ? day.dayType === "free" : null,
       }),
       morning: { headline: headlineValue, atmosphere: { phase: phase, sky: sky, key: phase + "-" + sky }, advice: morningAdvice },
       weather: weather,
