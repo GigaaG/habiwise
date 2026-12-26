@@ -61,12 +61,40 @@ def _number(value: object) -> float | int | None:
     )
 
 
+KNOWN_KEYS: Final = frozenset(
+    """
+    localization skin productName modelName info softwareVersion hardwareVersion
+    cablemodem status serviceStatus docsisVersion upTime accessAllowed maxCPEs
+    baselinePrivacyEnabled downstream upstream channels channelId channelType frequency power
+    snr rxMer modulation correctedErrors uncorrectedErrors lockStatus symbolRate channelWidth
+    t3Timeout t4Timeout registration registrationComplete downstreamLocked eventlog time
+    priority hosts config interface connected speed deviceType ipv4 ipv6 leaseTimeRemaining
+    wifi band rssi ethernet port upnp enable dmz portforwarding firewall rules modemmode mode
+    softwareupdate available version state enabled type protocol name loginDetails
+    numberOfContiguousFailures lockoutTime created updated total count
+    """.split()
+)
+"""Field names that may appear in the output's structure. A key that is not listed could be
+a MAC address, an IP address, a Wi-Fi name or a device name (some answers are objects keyed
+by such values), so it is shown as `HIDDEN_KEY`. Only plain API field names belong here."""
+HIDDEN_KEY: Final = "<verborgen veld>"
+
+
 def shape(value: object, depth: int = _SHAPE_DEPTH) -> object:
-    """The structure of an answer without any of its values: key names and types."""
+    """The structure of an answer without any of its values: known key names and types."""
     if isinstance(value, dict):
         if depth == 0:
             return "object"
-        return {str(k): shape(v, depth - 1) for k, v in sorted(value.items())[:40]}
+        out: dict[str, object] = {}
+        hidden = 0
+        for key, inner in sorted(value.items(), key=lambda item: str(item[0]))[:40]:
+            name = str(key)
+            if name in KNOWN_KEYS:
+                out[name] = shape(inner, depth - 1)
+            else:
+                hidden += 1
+                out[f"{HIDDEN_KEY} {hidden}"] = shape(inner, depth - 1)
+        return out
     if isinstance(value, list):
         if depth == 0 or not value:
             return ["list", len(value)]
@@ -76,6 +104,10 @@ def shape(value: object, depth: int = _SHAPE_DEPTH) -> object:
     if isinstance(value, int | float):
         return "number"
     return "text" if isinstance(value, str) else "null"
+
+
+def _known(key: object) -> str:
+    return str(key) if str(key) in KNOWN_KEYS else HIDDEN_KEY
 
 
 def _obj(block: object, key: str) -> dict[str, Any]:
@@ -167,11 +199,11 @@ def summarise(path: str, data: object) -> dict[str, Any]:
         out["enabled"] = _flag(_obj(data, "upnp"), "enable")
     else:  # dmz, port forwarding, firewall, modem mode, software update: structure only
         top = data if isinstance(data, dict) else {}
-        lists = {str(k): len(v) for k, v in top.items() if isinstance(v, list)}
+        lists = {_known(k): len(v) for k, v in top.items() if isinstance(v, list)}
         for key, inner in top.items():
             if isinstance(inner, dict):
                 lists |= {
-                    f"{key}.{k}": len(v)
+                    f"{_known(key)}.{_known(k)}": len(v)
                     for k, v in inner.items()
                     if isinstance(v, list)
                 }

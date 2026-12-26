@@ -55,7 +55,8 @@ wrong passwords) and always logs out again. Do not run it while you are using th
 - Does not read: the household's LAN or public address, Wi-Fi settings, telephone lines.
 - Output holds only allowlisted numbers, counts and model/firmware labels, plus the *structure*
   (key names and types) of each answer so the real shapes can be compared with the assumed
-  ones. It holds no addresses, serial numbers, Wi-Fi names, device names or passwords, and
+  ones. Field names not on a fixed list are shown as `<verborgen veld N>` with their type, because
+  some answers are objects keyed by a MAC address, IP address, Wi-Fi name or device name. It holds no addresses, serial numbers, Wi-Fi names, device names or passwords, and
   can be shared. Every run says `"liveConfirmed": false`.
 - The modem's certificate is self-signed and is not verified; that is why only private
   addresses are allowed.

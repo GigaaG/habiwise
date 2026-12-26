@@ -241,8 +241,11 @@ def test_the_report_holds_nothing_private() -> None:
     text = discovery.report("h", one, run_two(fake))
     for secret in PRIVATE:
         assert secret not in text, secret
-    # Key names appear (structure), values never do.
-    assert '"serialNumber": "text"' in text
+    # Listed key names appear (structure), values never do.
+    assert (
+        "serialNumber" not in text
+    )  # not a listed field name: shown as a hidden field
+    assert discovery.HIDDEN_KEY in text
     assert '"liveConfirmed": false' in text
 
 
@@ -357,11 +360,19 @@ def test_summaries_survive_unexpected_shapes() -> None:
     )
 
 
-def test_shape_hides_values() -> None:
-    assert discovery.shape({"a": "secret", "b": [1, 2], "c": {"d": True}}) == {
-        "a": "text",
-        "b": ["list", 2, "number"],
-        "c": {"d": "bool"},
+def test_shape_hides_values_and_unknown_names() -> None:
+    assert discovery.shape(
+        {
+            "status": "secret",
+            "channels": [1, 2],
+            "config": {"connected": True},
+            "zzz": 1,
+        }
+    ) == {
+        "status": "text",
+        "channels": ["list", 2, "number"],
+        "config": {"connected": "bool"},
+        f"{discovery.HIDDEN_KEY} 1": "number",
     }
 
 
@@ -435,3 +446,79 @@ def test_the_real_transport_turns_network_errors_into_unreachable(
     monkeypatch.setattr(http.client, "HTTPSConnection", Broken)
     with pytest.raises(Unreachable):
         gw.HttpsTransport("192.168.178.1").request("GET", "/system/localization")
+
+
+# -- field names can be identifiers of the household ------------------------------
+
+KEYED = {
+    "AA:BB:CC:DD:EE:FF": {"x": 1},
+    "192.168.178.23": [1],
+    "MijnWifiNaam": {"ssid": "MijnWifiNaam"},
+    "Woonkamer-TV": "tv",
+    "woonkamer": True,
+    "2001:db8::1": None,
+}
+
+
+def keyed_routes() -> dict[tuple[str, str], Reply]:
+    routes = good_routes()
+    routes[("GET", "/network/portforwarding")] = Reply(
+        200, {"portforwarding": KEYED, **KEYED}
+    )
+    routes[("GET", "/network/ipv4/firewall")] = Reply(
+        200, {"firewall": {"rules": [], **KEYED}}
+    )
+    routes[("GET", "/cablemodem/state")] = Reply(
+        200, {"cablemodem": {"status": "ok", **KEYED}}
+    )
+    routes[("GET", "/network/hosts?connectedOnly=true")] = Reply(
+        200,
+        {
+            "hosts": {
+                "hosts": [
+                    {"macAddress": "x", "config": {"interface": "wifi", **KEYED}}
+                ],
+                **KEYED,
+            }
+        },
+    )
+    return routes
+
+
+def test_unknown_field_names_are_hidden_but_their_types_stay() -> None:
+    structure: Any = discovery.shape({"cablemodem": {"status": "x", **KEYED}})
+    assert structure["cablemodem"]["status"] == "text"
+    hidden = [k for k in structure["cablemodem"] if k.startswith(discovery.HIDDEN_KEY)]
+    assert len(hidden) == len(KEYED)
+
+
+def test_no_identifier_used_as_a_field_name_reaches_any_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = Fake(keyed_routes())
+    one = discovery.step_one(Gateway(fake))
+    text = discovery.report("h", one, run_two(fake))
+    monkeypatch.setenv(discovery.PASSWORD_ENV, PASSWORD)
+    out = tmp_path / "r.json"
+    assert (
+        discovery.main(
+            ["--login", "--yes", "--output", str(out)], transport=Fake(keyed_routes())
+        )
+        == 0
+    )
+    files = text + out.read_text() + capsys.readouterr().out
+    for identifier in KEYED:
+        assert identifier not in files, identifier
+
+
+def test_error_paths_do_not_print_identifiers() -> None:
+    class Leaky(Fake):
+        def request(self, method: str, path: str, **kwargs: Any) -> Reply:
+            if path == "/cablemodem/upstream":
+                raise Unreachable("AA:BB:CC:DD:EE:FF 192.168.178.23 MijnWifiNaam")
+            return super().request(method, path, **kwargs)
+
+    result = json.dumps(run_two(Leaky()))
+    for identifier in ("AA:BB", "192.168.178.23", "MijnWifiNaam"):
+        assert identifier not in result
+    assert "Unreachable" in result
