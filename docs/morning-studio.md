@@ -486,8 +486,11 @@ appears at the right time without another snapshot:
 - the bin names are Habiwise's for GFT, restafval and papier, and HVC's own (cut at the first
   comma) for other streams. The card shows each kind by
   shape and colour: apple core and green for GFT, cardboard box and blue for paper, bottle and can
-  in orange for plastic and cans (PMD; bottle and can), a knotted bag and grey for residual, the plain bin and grey for
-  any other stream. Two kinds on one day
+  in orange for plastic and cans (PMD; bottle and can), a knotted bag and grey for residual, a T-shirt and violet for
+  textile, the plain bin and grey for any other stream. A stream Habiwise does not recognise keeps
+  HVC's own name, never becomes "restafval", and gets no "Zet vanavond buiten": the card says it is in
+  the calendar, because it may be dropped off or collected on appointment. Recognised kinds and their
+  evidence are listed in [the HVC guide](integrations/hvc.md#waste-kinds). Two kinds on one day
   show both icons. The colours follow what people commonly know; HVC's own bin colours could not be
   confirmed (the host is not reachable from the development environment) and vary by municipality, so the
   kind is never conveyed by colour alone. A calendar that cannot be trusted uses a calm pale-yellow warning

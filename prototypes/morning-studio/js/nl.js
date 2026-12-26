@@ -533,6 +533,15 @@
     var many = p.names.length > 1;
     var staleNote = p.staleDays ? ", volgens een schema van " + p.staleDays + (p.staleDays === 1 ? " dag" : " dagen") + " oud" : "";
     var when = p.when === "tonight" ? "morgen" : "vandaag";
+    // A stream Habiwise does not recognise may be collected at the door, dropped off or on appointment:
+    // the calendar only says it is listed, so the card does not tell anyone to put anything out.
+    if ((p.kinds || []).indexOf("other") >= 0) {
+      return {
+        title: cap(list(p.names)) + " " + when + " in de kalender",
+        detail: "Niet elke soort wordt aan huis opgehaald. Kijk bij HVC hoe dit wordt opgehaald" + staleNote + ".",
+        why: "In de afvalkalender van HVC staat " + wasteDate(p.date) + ": " + list(p.names) + ". Habiwise kent deze soort niet en weet dus niet of hij aan huis wordt opgehaald of op afspraak.",
+      };
+    }
     return {
       title: cap(list(p.names)) + " buiten zetten",
       detail: (many ? "Worden " : "Wordt ") + when + " opgehaald" + staleNote + ".",

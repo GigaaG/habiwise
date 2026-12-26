@@ -586,12 +586,14 @@
     var d = w.current;
     var many = d.names.length > 1;
     var one = d.kinds.every(function (k) { return k === d.kinds[0]; });
+    // Only streams Habiwise knows are put out at the door; anything else is merely listed.
+    var known = d.kinds.indexOf("other") < 0;
     var when = d.out === "tonight" ? "morgen" : "vandaag";
     var stale = w.provenance.status === "stale";
     return '<div class="card waste-card tone-caution' + (stale ? " is-stale" : "") + '">' + binBadges(d.kinds) +
       '<div class="waste-copy"><h3>' + esc(nl.cap(nl.list(d.names))) + "</h3>" +
-      "<p>" + (many ? "Worden " : "Wordt ") + when + " opgehaald.</p>" +
-      (d.out === "tonight" ? '<p class="waste-do' + (one ? " bin-" + d.kinds[0] : "") + '">Zet vanavond buiten.</p>' : "") +
+      "<p>" + (known ? (many ? "Worden " : "Wordt ") + when + " opgehaald." : "Staat " + when + " in de afvalkalender.") + "</p>" +
+      (d.out === "tonight" && known ? '<p class="waste-do' + (one ? " bin-" + d.kinds[0] : "") + '">Zet vanavond buiten.</p>' : "") +
       (stale ? '<p class="waste-age">' + icon("clock") + "Schema " + w.ageDays + " dagen oud</p>" : "") + "</div></div>";
   }
 
