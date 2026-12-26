@@ -690,7 +690,7 @@ button:focus { outline: none; }
 .bin-other { --bin: #c7ccd6; }
 .bin-badges { display: inline-flex; gap: 14px; flex: none; }
 .bin-badges .badge-icon { color: var(--bin, var(--tone-caution)); background: color-mix(in srgb, var(--bin, var(--tone-caution)) 22%, transparent); }
-.waste-card .badge-icon { width: 84px; height: 84px; border-radius: 26px; display: grid; place-items: center; font-size: 46px; }
+.waste-card .badge-icon { width: 84px; height: 84px; border-radius: 26px; display: grid; place-items: center; font-size: 58px; }
 /* A calendar that cannot be trusted: a calm warning triangle in yellow-grey, never PMD orange; red is for serious faults. */
 .waste-unknown .badge-icon { color: #e8d98a; background: color-mix(in srgb, #e8d98a 18%, transparent); }
 .waste-copy { display: grid; gap: 6px; }
