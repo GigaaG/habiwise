@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Habiwise · Telefoon koppelen</title>
+  <link rel="stylesheet" href="/controls.css">
+  <link rel="stylesheet" href="/pair.css">
+</head>
+<body>
+  <main class="pair screen">
+    <h1>Telefoon koppelen</h1>
+    <p class="lead secondary">Open het adres van Habiwise op je telefoon en vul deze code in.</p>
+    <p id="digits" class="digits" aria-live="polite" aria-label="Code">······</p>
+    <p id="left" class="secondary" role="timer"></p>
+    <button id="again" class="link" type="button">Nieuwe code</button>
+    <p id="message" class="hint" role="status"></p>
+  </main>
+  <script src="/pair.js"></script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <title>Habiwise · Koppelen</title>
+  <link rel="stylesheet" href="/controls.css">
+  <link rel="stylesheet" href="/pair.css">
+</head>
+<body>
+  <main class="pair">
+    <h1>Koppel deze telefoon</h1>
+    <p class="lead secondary">Open Habiwise op het scherm in huis. Daar staat een code van zes cijfers.</p>
+    <form id="form" autocomplete="off">
+      <div class="list">
+        <label class="row">
+          <span>Code</span>
+          <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" aria-describedby="message" autofocus>
+        </label>
+      </div>
+      <p id="message" class="hint" role="status" aria-live="polite"></p>
+      <button id="go" class="primary" type="submit" disabled>Koppel</button>
+    </form>
+    <p class="hint">Je koppelt één keer. Deze telefoon blijft daarna gekoppeld, alleen op dit netwerk.</p>
+  </main>
+  <script src="/pair.js"></script>
+</body>
+</html>

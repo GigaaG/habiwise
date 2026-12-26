@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Habiwise runs as a service (#99, first increment). `python -m habiwise.serve`
+  refreshes weather, news, radar, Zonneplan and Growatt on their own rhythms (commute
+  only after an explicit opt-in and inside the routine window), serves Morning Studio
+  to the home network and reloads the snapshot in the open studio every minute. A
+  phone pairs once with a six-digit code shown only on the host's screen (valid five
+  minutes, one use, locked after five wrong guesses); devices outside the private
+  network are refused. New files: `runtime.py`, `home_jobs.py`, `pairing.py`,
+  `serve.py`, `prototypes/pair/`. No new dependency. See
+  [Run it at home](docs/running-at-home.md).
+
 - Appliance advice marks a washer, dryer or robot run that quiet hours (before 07:00) kept
   out of a cheaper night with `daytimeOnly`; the studio then says "Goedkoopst overdag"
   instead of "Goedkoopste stroom". The map attribution no longer overlaps the scale bar.

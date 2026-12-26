@@ -1263,16 +1263,44 @@
       b.mobility && b.mobility.provenance ? b.mobility.provenance.status : null,
       b.news && b.news.live ? [b.news.provenance.status, b.news.stories.map(function (x) { return x.id + x.provenance; })] : null]);
   }
+  // When the studio is served by `python -m habiwise.serve`, the snapshot is rewritten
+  // every few minutes. Load it again as a script (the page allows no other request) and
+  // keep the old data when that fails, so one bad read never empties the screen.
+  var served = /^https?:$/.test(window.location.protocol);
+  function dataKey(value) {
+    return JSON.stringify(value, function (key, item) { return key === "generatedAt" ? undefined : item; });
+  }
+  var shownKey = dataKey(live);
+  function reloadLive(done) {
+    if (!served) { done(); return; }
+    var previous = window.HABIWISE_LIVE;
+    var script = document.createElement("script");
+    function finish(ok) {
+      if (!ok) window.HABIWISE_LIVE = previous;
+      else if (window.HABIWISE_LIVE) live = window.HABIWISE_LIVE;
+      script.remove();
+      done();
+    }
+    script.onload = function () { finish(true); };
+    script.onerror = function () { finish(false); };
+    script.src = "data/live.local.js?t=" + Date.now();
+    document.head.appendChild(script);
+  }
   setInterval(function () {
     if (state.scenarioId !== "today" || state.sheet) return;
-    var next = H.briefing.buildLive(scenario("workday"), live, { now: new Date(), today: localToday() });
-    if (signature(next) === signature(state.briefing)) return;
-    var sceneId = state.briefing.scenes[state.scene];
-    var focusId = state.focus && state.focus.dataset.focusId;
-    load("today");
-    var index = state.briefing.scenes.indexOf(sceneId);
-    state.scene = index >= 0 ? index : 0;
-    render();
-    setFocus((focusId && document.querySelector('[data-focus-id="' + focusId + '"]')) || currentTab());
+    reloadLive(function () {
+      if (state.sheet) return;
+      var next = H.briefing.buildLive(scenario("workday"), live, { now: new Date(), today: localToday() });
+      var key = dataKey(live);
+      if (signature(next) === signature(state.briefing) && key === shownKey) return;
+      shownKey = key;
+      var sceneId = state.briefing.scenes[state.scene];
+      var focusId = state.focus && state.focus.dataset.focusId;
+      load("today");
+      var index = state.briefing.scenes.indexOf(sceneId);
+      state.scene = index >= 0 ? index : 0;
+      render();
+      setFocus((focusId && document.querySelector('[data-focus-id="' + focusId + '"]')) || currentTab());
+    });
   }, 60 * 1000);
 })((window.Habiwise = window.Habiwise || {}));

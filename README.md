@@ -9,6 +9,12 @@ privacy-focused home intelligence.
 
 ## Available today
 
+- **Habiwise as a home service (early):** `python -m habiwise.serve` keeps every
+  configured source fresh on its own rhythm, shows Morning Studio on the home
+  network and updates it without a reload. A phone is paired once with a code that
+  appears only on the host's own screen. Tested offline and in a cloud container,
+  not yet on a Raspberry Pi or by a live smoke test at home.
+  [Run it at home](docs/running-at-home.md)
 - **Solar Intelligence:** Calculate solar position, sunrise, sunset, twilight,
   golden and blue hours, daylight duration and daily solar paths entirely
   offline. [Explore solar geometry](docs/solar-geometry.md)
