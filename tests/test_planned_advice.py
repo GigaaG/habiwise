@@ -519,3 +519,62 @@ def test_a_night_run_does_not_keep_the_price_only_deadline_of_the_baseline() -> 
     assert params["readyBefore"] == "07:00"
     assert params["readyBeforeDay"] == "tomorrow"
     assert params["beforeDinner"] is False
+
+
+HABITS: dict[str, dict[str, object]] = {
+    "default": {},
+    "daytime": {"start_after": "09:00", "finish_by": "17:00"},
+    "evening": {"start_after": "19:00", "finish_by": "23:30"},
+    "night": {"start_after": "21:00", "finish_by": "07:00", "finish_next_day": True},
+    "fixed": {"start_after": "13:00", "finish_by": "15:45"},
+}
+
+
+@pytest.mark.parametrize("habit", HABITS)
+@pytest.mark.parametrize("hour", [8, 14, 20])
+@pytest.mark.parametrize("tomorrow", [False, True])
+def test_every_planned_state_describes_the_same_run(
+    habit: str, hour: int, tomorrow: bool
+) -> None:
+    """Title kind, start, end, deadline and "now" all come from the one planned run."""
+    now = local(TODAY, hour)
+    settings = parse_settings(
+        {"appliances": {"dishwasher": HABITS[habit], "washer": {}, "dryer": {}}}
+    )
+
+    def prices(t: datetime) -> float:
+        return 0.12 if 11 <= t.hour < 15 or 2 <= t.hour < 5 else 0.33
+
+    tariffs = quarters(TODAY, prices)
+    if tomorrow:
+        tariffs += quarters(TODAY + timedelta(days=1), prices)
+    cache = market_known(state(*tariffs, fetched_at=now - timedelta(minutes=5)))
+    block = household_block(
+        cache,
+        now.astimezone(UTC),
+        AMS,
+        production=production(sun(9, 15), day=TODAY),
+        settings=settings,
+    )
+    durations = {spec.id: spec.duration for spec in settings.enabled()}
+
+    for item in advice(block).values():
+        params = item["params"]
+        assert isinstance(params, dict)
+        if "startAt" not in params or "finishAt" not in params:
+            continue
+        start, end = window(item)
+        kind = str(item["kind"])
+        appliance = str(item["id"])
+        if appliance in durations and not kind.endswith("postpone"):
+            assert end - start == durations[appliance], (appliance, kind)
+        if kind.endswith("-anytime"):
+            # "kan nu aan" is only true when the run starts now.
+            assert start <= now + timedelta(minutes=15), (appliance, kind, start)
+        if appliance == "dishwasher":
+            ready = time.fromisoformat(str(params["readyBefore"]))
+            day = TODAY + timedelta(
+                days=1 if params.get("readyBeforeDay") == "tomorrow" else 0
+            )
+            if params.get("beforeDinner") is not False:
+                assert end <= datetime.combine(day, ready, AMS), (habit, kind, end)
