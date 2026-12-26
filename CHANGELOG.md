@@ -18,6 +18,22 @@
   relative URLs now and leave back to the settings page. No new dependency. See
   [Run it at home](docs/running-at-home.md).
 
+- Waste collection in Morning Studio. `python -m habiwise.morning_studio CONFIG
+  --refresh-waste` asks HVC for the household's calendar (address lookup, one calendar
+  year, the next one only from November, and the stream names), at most every 12 hours
+  (2 hours after a failure), and stores dates, kinds and names in the snapshot's new
+  `waste` block, never the address. The block lists the upcoming collection days with the
+  windows in which a bin card belongs (the evening before from the start of dinner, and
+  the morning of the collection until midday, taken from the routines), says how far
+  HVC's calendar is known to reach (`coveredUntil`, `endsSoon`) and is `real` for seven
+  days, `stale` until five weeks and not shown after that. The studio shows one card per
+  day ("GFT en papier buiten zetten", "Worden morgen opgehaald") in the first scene
+  during those windows and the next collection days on *Thuis*, with honest notes when
+  the calendar is old, unreachable, ends at New Year or belongs to another address. New
+  `habiwise.hvc.fetch_schedule` reports the end of the published calendar instead of
+  failing or implying completeness; `fetch_collections` and the CLI are unchanged.
+  Recurring automated use still waits for HVC's confirmation (#29); nothing requests
+  the calendar unless asked.
 - Appliance advice marks a washer, dryer or robot run that quiet hours (before 07:00) kept
   out of a cheaper night with `daytimeOnly`; the studio then says "Goedkoopst overdag"
   instead of "Goedkoopste stroom". The map attribution no longer overlaps the scale bar.

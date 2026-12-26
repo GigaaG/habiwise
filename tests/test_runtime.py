@@ -142,6 +142,14 @@ def test_commute_needs_explicit_opt_in_and_a_key(
     assert "commute" not in names(tmp_path)
 
 
+def test_waste_is_off_until_chosen_and_runs_twice_a_day(tmp_path: Path) -> None:
+    (tmp_path / home_jobs.HOUSEHOLD).write_text("[home]\n")
+    assert "waste" not in names(tmp_path)
+    (tmp_path / home_jobs.SETTINGS).write_text("[sources]\nwaste = true\n")
+    assert "waste" in names(tmp_path)
+    assert home_jobs.EVERY["waste"] >= timedelta(hours=12)
+
+
 def test_a_source_can_be_switched_off(tmp_path: Path) -> None:
     (tmp_path / home_jobs.HOUSEHOLD).write_text("[home]\n")
     (tmp_path / home_jobs.SETTINGS).write_text("[sources]\nweather = false\n")

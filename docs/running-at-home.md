@@ -25,6 +25,7 @@ exists:
 | Zonneplan | a finished `zonneplan login` | every 5 minutes, the command decides what is due |
 | Growatt | `HABIWISE_GROWATT_TOKEN` in `.local.env` | every 15 minutes; the command keeps its own gaps and one hour pause after a refusal |
 | Commute | `commute.local.toml`, `HABIWISE_HERE_API_KEY`, and `commute = true` below | every 10 minutes, only inside the commute window of `routines.local.toml` |
+| Waste calendar | a Dutch address in `household.local.toml`, and `waste = true` below | every 12 hours (the command allows one request set per 12 hours); off by default until HVC's terms for automatic lookups are confirmed |
 | Studio snapshot | always | every 5 minutes, offline |
 
 `planning.local.toml`, `solar.local.toml`, `routines.local.toml` and `radar.local.toml`
@@ -35,6 +36,7 @@ add to `runtime.local.toml`:
 [sources]
 weather = true
 commute = true   # off by default: every refresh makes paid HERE requests
+waste = true     # off by default: HVC's terms for automatic lookups are not confirmed
 ```
 
 A source that fails never stops another. It is retried with a growing pause up to one

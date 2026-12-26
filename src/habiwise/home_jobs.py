@@ -46,8 +46,11 @@ DEFAULT_SOURCES = {
     "zonneplan": True,
     "growatt": True,
     "commute": False,
+    "waste": False,
 }
-"""Commute stays off until the household turns it on in `runtime.local.toml`."""
+"""Commute and waste stay off until the household turns them on in
+`runtime.local.toml`: commute makes paid HERE requests, and whether HVC allows an
+automatic recurring lookup is not confirmed."""
 
 EVERY = {
     "zonneplan": timedelta(minutes=5),
@@ -56,6 +59,7 @@ EVERY = {
     "radar": timedelta(minutes=5),
     "news": timedelta(minutes=30),
     "commute": timedelta(minutes=10),
+    "waste": timedelta(hours=12),
     "snapshot": timedelta(minutes=5),
 }
 """The slowest rhythm the providers' own limits allow, or slower; never faster."""
@@ -145,6 +149,8 @@ def build_jobs(home: Path) -> list[Job]:
                 when=lambda now: _commute_relevant(home, now),
             )
         )
+    if choose["waste"]:
+        jobs.append(Job("waste", EVERY["waste"], studio("--refresh-waste")))
     jobs.append(Job("snapshot", EVERY["snapshot"], studio()))
     return jobs
 
@@ -177,7 +183,7 @@ def _timezone(home: Path) -> tzinfo:
     return profile.timezone if profile else ZoneInfo("Europe/Amsterdam")
 
 
-SOURCES = ("weather", "news", "radar", "zonneplan", "growatt", "commute")
+SOURCES = ("weather", "news", "radar", "zonneplan", "growatt", "commute", "waste")
 
 
 def write_enabled(home: Path, name: str, enabled: bool) -> None:
@@ -235,6 +241,7 @@ _BLOCKS = {
     "news": "news",
     "radar": "precipitation",
     "commute": "commute",
+    "waste": "waste",
 }
 
 

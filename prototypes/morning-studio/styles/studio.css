@@ -676,3 +676,20 @@ button:focus { outline: none; }
 .plan-card .badge-icon { width: 44px; height: 44px; border-radius: 14px; font-size: 26px; flex: none; }
 .plan-card .plan-time { color: var(--label-primary, #fff); font-weight: 600; }
 .plan-card .plan-sun { color: var(--solar); font: var(--caption-1); }
+
+/* Thuis: the waste calendar as a row of collection days. */
+.waste-card { padding: 22px 34px 24px; display: grid; gap: 16px; align-content: start; }
+.waste-card header { display: flex; justify-content: space-between; align-items: center; gap: 24px; }
+.waste-card header .eyebrow { text-transform: none; letter-spacing: 0; }
+.waste-status { display: flex; align-items: center; gap: 24px; font: var(--caption-1); color: var(--label-tertiary); }
+.waste-age { display: inline-flex; align-items: center; gap: 10px; color: var(--color-orange); }
+.waste-days { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.waste-days li { display: grid; gap: 4px; padding: 14px 22px 16px; border-radius: 20px; background: rgba(255, 255, 255, 0.07); align-content: start; }
+.waste-days .when { font: var(--caption-1); color: var(--label-secondary); }
+.waste-days .what { font: var(--headline); color: var(--label-primary); }
+.waste-days li.is-out { background: color-mix(in srgb, var(--tone-caution) 22%, transparent); }
+.waste-days li.is-out .when { color: var(--tone-caution); }
+.waste-days .tag { font: var(--caption-2); color: var(--tone-caution); }
+.waste-note { margin: 0; display: flex; align-items: center; gap: 12px; font: var(--caption-1); color: var(--label-tertiary); }
+.waste-note .sym { font-size: 26px; flex: none; }
+.waste-card.is-unavailable .waste-note { color: var(--label-secondary); }
