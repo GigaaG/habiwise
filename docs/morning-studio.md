@@ -425,7 +425,7 @@ days need no special case. In **Vandaag** the studio uses it, and re-checks ever
 - greet a free day (*Fijn weekend*, *Fijne Koningsdag*, *Fijne vrije dag*) once the weather
   has nothing more urgent to say;
 - from 20:00 summarise tomorrow from the stored hourly forecast (*Morgen regen vanaf
-  14:00, −2° tot 5°. Morgen is het Koningsdag.*; an ordinary weekend is not mentioned). Without a forecast that covers tomorrow's
+  14:00, −2° tot 5°. Dan is het Koningsdag.*; an ordinary weekend is not mentioned). Without a forecast that covers tomorrow's
   daytime it says there is none, and it never guesses.
 
 Advice whose own deadline has passed is dropped as before. A snapshot from another

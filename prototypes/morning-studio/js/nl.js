@@ -88,7 +88,7 @@
 
   // The evening headline looks at tomorrow; only a covered forecast is described.
   function tomorrow(p) {
-    var free = !p.free ? "" : HOLIDAY[p.reason] ? " Morgen is het " + HOLIDAY[p.reason] + "." : p.reason === "day-off" ? " Morgen ben je vrij." : " Morgen is het " + (WEEKDAY[p.weekday] || "een vrije dag") + ".";
+    var free = !p.free ? "" : HOLIDAY[p.reason] ? " Dan is het " + HOLIDAY[p.reason] + "." : p.reason === "day-off" ? " Morgen ben je vrij." : " Dan is het " + (WEEKDAY[p.weekday] || "een vrije dag") + ".";
     if (!p.known) return "Voor morgen is nog geen weersverwachting." + free;
     var sky = p.rain ? "regen" + (p.rainFrom ? " vanaf " + p.rainFrom : "") : (CONDITION[p.condition] || "Rustig").toLowerCase();
     return "Morgen " + sky + ", " + (whole(p.minC) === whole(p.maxC) ? whole(p.maxC) : whole(p.minC) + " tot " + whole(p.maxC)) + "." + free;
