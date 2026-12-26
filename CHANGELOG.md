@@ -9,6 +9,54 @@
   recovery, once each. A failed check is unknown, never healthy. Addresses and registered
   secrets are redacted before anything is stored. No modem or router adapter yet;
   see `docs/integrations/network-health.md`.
+- Habiwise runs as a service (#99, first increment). `python -m habiwise.serve`
+  refreshes weather, news, radar, Zonneplan and Growatt on their own rhythms (commute
+  only after an explicit opt-in and inside the routine window), serves Morning Studio
+  to the home network and reloads the snapshot in the open studio every minute. A
+  phone pairs once with a six-digit code shown only on the host's screen (valid five
+  minutes, one use, locked after five wrong guesses); devices outside the private
+  network are refused. New files: `runtime.py`, `home_jobs.py`, `pairing.py`,
+  `serve.py`, `qr.py`, `prototypes/pair/`, `prototypes/settings/`. The pairing screen is
+  a dark Studio screen with a QR code (own encoder, checked once with OpenCV) and the
+  address, reachable from Studio's settings sheet; a paired phone lands on a settings
+  page with the solar and appliance wizards under `/setup/`, per-source status in plain
+  language (judged on the snapshot, not the exit status), source switches and the list
+  of paired devices with removal. Keys cannot be entered from a phone. The wizards use
+  relative URLs now and leave back to the settings page. The settings page is laid
+  out like iOS Settings and also sets the home address (confirmed before saving), work
+  address, work days, commute window, days off and news feeds (`setup_config.py`,
+  `config_edit.py`: line-level edits that keep unknown settings, checked by the real
+  loaders, previous file kept). The HVC waste calendar is on by default (twice a day,
+  needs a Dutch address). `scripts/install_service.py` installs a systemd service
+  (Linux, Raspberry Pi) or a scheduled task (Windows); `scripts/measure_service.py`
+  measures the service; `serve --import-from FOLDER` copies an existing checkout's settings
+  files (names only, nothing overwritten). No new dependency. See
+  [Run it at home](docs/running-at-home.md).
+
+- Fix: a dishwasher run moved to the household's own habit window (for example a night run
+  ending 23:45) no longer carries the price-only baseline's "klaar vóór 18:00" and
+  "before dinner" claim; the habit's own deadline replaces it (`readyBefore`,
+  `readyBeforeDay: "tomorrow"`).
+- Waste collection in Morning Studio. `python -m habiwise.morning_studio CONFIG
+  --refresh-waste` asks HVC for the household's calendar (address lookup, one calendar
+  year, the next one only from November, and the stream names), at most every 12 hours
+  (2 hours after a failure), and stores dates, kinds and names in the snapshot's new
+  `waste` block, never the address. The block lists the upcoming collection days with the
+  windows in which a bin card belongs (the evening before from the start of dinner, and
+  the morning of the collection until midday, taken from the routines), says how far
+  HVC's calendar is known to reach (`coveredUntil`, `endsSoon`) and is `real` for seven
+  days, `stale` until five weeks and not shown after that. The studio shows one card per
+  day ("GFT en papier buiten zetten", "Worden morgen opgehaald") in the first scene
+  during those windows and, on *Thuis*, one bin card beside narrower price and solar charts during
+  those windows only (full-width charts and nothing about waste on other days). When the
+  calendar is expired, unreachable, from another address or has ended, the same card
+  reads "Ophaaldagen onbekend" with one line on the problem, so a missed collection cannot go
+  unnoticed (a short outage with a still-valid stored calendar stays silent). The card is one appliance
+  column wide, so its edges line up with the third appliance card above it. New
+  `habiwise.hvc.fetch_schedule` reports the end of the published calendar instead of
+  failing or implying completeness; `fetch_collections` and the CLI are unchanged.
+  The maintainer allowed Habiwise to fetch the calendar automatically; HVC's own
+  conditions remain unconfirmed (#29), and the home service asks twice a day (a manual run stays opt-in).
 - Appliance advice marks a washer, dryer or robot run that quiet hours (before 07:00) kept
   out of a cheaper night with `daytimeOnly`; the studio then says "Goedkoopst overdag"
   instead of "Goedkoopste stroom". The map attribution no longer overlaps the scale bar.
@@ -58,6 +106,16 @@
   23 pt except map labels, the sunset line wraps inside its panel, the "Fictieve route"
   label no longer covers the route attribution. Breaking: the wizards load
   `/controls.css` and `/controls.js` (served from `prototypes/shared`).
+- Add measured solar production from Growatt (early, command line, read-only):
+  `python -m habiwise.growatt check | fetch | compare`. The token
+  (`HABIWISE_GROWATT_TOKEN`, optional `HABIWISE_GROWATT_SERVER` from a fixed list) lives
+  in the credential file. `fetch` stores daily energy and five-minute power in
+  `growatt.local.sqlite` with spaced, never-retried requests, a five-minute minimum
+  between runs and a one-hour pause after a rate-limit or API error; `compare` sets
+  measured against forecast hours. Offline tests only; the V1 response shapes are
+  unverified against a live account, and household consumption is not available
+  from this data. See [docs/integrations/growatt.md](docs/integrations/growatt.md).
+
 - Planner tie-break: between equally cheap starts that the sun fully covers, the run now
   sits where the sun has the most spare (not simply the earliest start); without sun the
   earliest start stays.

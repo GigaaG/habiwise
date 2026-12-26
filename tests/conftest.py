@@ -71,6 +71,7 @@ def _allow_socketpair(
 
 _ISOLATION = Path(__file__).parent / "_isolation"
 _KNMI_KEYS = ("HABIWISE_KNMI_EDR_API_KEY", "HABIWISE_KNMI_NOTIFICATION_API_KEY")
+_GROWATT_KEYS = ("HABIWISE_GROWATT_TOKEN", "HABIWISE_GROWATT_SERVER")
 _ZONNEPLAN_KEYS = (
     "HABIWISE_ZONNEPLAN_ACCESS_TOKEN",
     "HABIWISE_ZONNEPLAN_REFRESH_TOKEN",
@@ -98,7 +99,7 @@ def pytest_configure(config: pytest.Config) -> None:
     # key set an obviously fake one themselves. Children also start isolated:
     # tests/_isolation/sitecustomize.py runs in every Python child that inherits
     # this environment and blocks DNS, sockets and new processes there.
-    for name in _KNMI_KEYS + _ZONNEPLAN_KEYS:
+    for name in _KNMI_KEYS + _ZONNEPLAN_KEYS + _GROWATT_KEYS:
         patch.delenv(name, raising=False)
     # An empty path disables the optional credential file, so a developer's real
     # `.local.env` can never be read. Tests that exercise the file pass a path.

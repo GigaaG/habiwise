@@ -126,6 +126,7 @@
     var b = state.briefing;
     var has = function (list) { return list.some(function (x) { return x.id === a.id; }); };
     if (has(b.household.advice)) return b.household.provenance;
+    if (a.kind === "waste-out" && b.household.waste) return b.household.waste.provenance;
     if (b.mobility && b.mobility.advice && b.mobility.advice.id === a.id) return b.mobility.provenance;
     return b.weather.provenance;
   }
@@ -556,6 +557,26 @@
     return "Vanaf " + until + " nog niet bekend, verwacht rond " + h.tariffs.tomorrow.publishedAround;
   }
 
+  // The waste card: only on the evening before and on the morning of a collection, and only
+  // that collection. On every other day Thuis says nothing about waste.
+  function wasteCard(w) {
+    var d = w.current;
+    var many = d.names.length > 1;
+    var when = d.out === "tonight" ? "morgen" : "vandaag";
+    var stale = w.provenance.status === "stale";
+    return '<div class="card waste-card tone-caution' + (stale ? " is-stale" : "") + '"><span class="badge-icon">' + icon("waste") + "</span>" +
+      '<div class="waste-copy"><h3>' + esc(nl.cap(nl.list(d.names))) + "</h3>" +
+      "<p>" + (many ? "Worden " : "Wordt ") + when + " opgehaald.</p>" +
+      (d.out === "tonight" ? '<p class="waste-do">Zet vanavond buiten.</p>' : "") +
+      (stale ? '<p class="waste-age">' + icon("clock") + "Schema " + w.ageDays + " dagen oud</p>" : "") + "</div></div>";
+  }
+
+  // The same card when the calendar cannot be relied on: no collection days are shown, only what is wrong.
+  function wasteUnknownCard(w) {
+    return '<div class="card waste-card tone-caution"><span class="badge-icon">' + icon("waste") + "</span>" +
+      '<div class="waste-copy"><h3>Ophaaldagen onbekend</h3><p>' + esc(nl.wasteProblem(w.attention, w.coveredUntil)) + "</p></div></div>";
+  }
+
   // Thuis lays itself out from what exists: advice cards, the price chart and the solar
   // chart are independent, and an unavailable source is one compact line.
   function renderHousehold(b) {
@@ -576,6 +597,15 @@
       add(solarOn ? (roomy ? "276px" : "232px") : "280px", '<div class="h-actions" style="--n:' + (cards.length + (plan ? 1 : 0)) + '">' + cards.join("") + "</div>");
     }
 
+    // With a bin card due, price and solar charts share the row with it; otherwise they run full width.
+    var wasteSide = h.waste && h.waste.current ? wasteCard(h.waste) : h.waste && h.waste.attention ? wasteUnknownCard(h.waste) : "";
+    var split = !!wasteSide;
+    var outer = add;
+    if (split) {
+      var chartRows = [];
+      var chartHtml = "";
+      add = function (row, markup) { chartRows.push(row); chartHtml += markup; };
+    }
     // One 24-hour window for both charts: the price chart's when it exists.
     var c = h.chart;
     if (!c) {
@@ -614,13 +644,17 @@
       var range = lo === null ? "" : " · " + esc(nl.money(lo)) + " tot " + esc(nl.money(hi)) + " per kWh";
       var gap = c.knownUntilMs !== null && c.knownUntilMs < c.endMs;
       // With a solar chart below, its axis serves both charts.
-      add(solarOn ? "minmax(0, 1.2fr)" : "minmax(0, 1fr)", '<div class="card chart"><header><h3>Stroomprijs komende 24 uur' + range + "</h3>" +
+      add(solarOn ? (h.waste ? "minmax(0, 1fr)" : "minmax(0, 1.2fr)") : "minmax(0, 1fr)", '<div class="card chart"><header><h3>Stroomprijs komende 24 uur' + range + "</h3>" +
         '<div class="chart-legend">' + provChip(h.provenance) + "</div></header>" +
         '<div class="bars">' + (solarOn ? ticks : "") + dividers + bars + marker + "</div>" +
         (solarOn ? "" : '<div class="axis">' + axis + "</div>") +
         (gap ? '<div class="tariff-status"><span class="estimated">' + icon("clock") + esc(gapNote(h, c)) + "</span></div>" : "") + "</div>");
     }
     if (prod) add(solarOn ? "minmax(0, 1fr)" : "auto", solarChart(prod, c));
+    if (split) {
+      add = outer;
+      add("minmax(0, 1fr)", '<div class="h-split"><div class="h-charts" style="grid-template-rows:' + chartRows.join(" ") + '">' + chartHtml + "</div>" + wasteSide + "</div>");
+    }
     return '<div class="h-layout' + (solarOn ? " has-solar" : "") + '" style="grid-template-rows:' + rows.join(" ") + '">' + html + "</div>";
   }
 
@@ -1010,6 +1044,7 @@
       case "radar": H.rain.activate(); break;
       case "link": el.click(); break;
       case "close": closeSheet(); break;
+      case "pair": window.location.href = "/pair"; break;
       case "scenario": closeSheet(); switchScenario(arg); break;
       case "audio-play": state.audio.playing = !state.audio.playing; refreshAudio(); break;
       case "audio-vol": state.audio.volume = Math.max(0, Math.min(100, state.audio.volume + Number(arg))); refreshAudio(); break;
@@ -1175,6 +1210,8 @@
           return '<button type="button" tabindex="-1" class="option' + (selected ? " is-selected" : "") + '" data-focus data-focus-id="sc-' + o.id + '" data-action="scenario:' + o.id + '"' + (selected ? " data-autofocus" : "") + ">" +
             "<span><b>" + esc(o.label) + "</b><span>" + esc(o.description) + "</span></span>" + icon("check") + "</button>";
         }).join("") + '</div><div class="actions">' +
+        (/^https?:$/.test(window.location.protocol)
+          ? '<button type="button" tabindex="-1" class="pill" data-focus data-focus-id="sc-pair" data-action="pair">' + icon("info") + "Telefoon koppelen</button>" : "") +
         '<button type="button" tabindex="-1" class="pill" data-focus data-focus-id="sc-sources" data-action="sheet:sources">' + icon("info") + "Bronnen &amp; licenties</button>" +
         closeButton() + "</div></div>";
     }
@@ -1263,16 +1300,44 @@
       b.mobility && b.mobility.provenance ? b.mobility.provenance.status : null,
       b.news && b.news.live ? [b.news.provenance.status, b.news.stories.map(function (x) { return x.id + x.provenance; })] : null]);
   }
+  // When the studio is served by `python -m habiwise.serve`, the snapshot is rewritten
+  // every few minutes. Load it again as a script (the page allows no other request) and
+  // keep the old data when that fails, so one bad read never empties the screen.
+  var served = /^https?:$/.test(window.location.protocol);
+  function dataKey(value) {
+    return JSON.stringify(value, function (key, item) { return key === "generatedAt" ? undefined : item; });
+  }
+  var shownKey = dataKey(live);
+  function reloadLive(done) {
+    if (!served) { done(); return; }
+    var previous = window.HABIWISE_LIVE;
+    var script = document.createElement("script");
+    function finish(ok) {
+      if (!ok) window.HABIWISE_LIVE = previous;
+      else if (window.HABIWISE_LIVE) live = window.HABIWISE_LIVE;
+      script.remove();
+      done();
+    }
+    script.onload = function () { finish(true); };
+    script.onerror = function () { finish(false); };
+    script.src = "data/live.local.js?t=" + Date.now();
+    document.head.appendChild(script);
+  }
   setInterval(function () {
     if (state.scenarioId !== "today" || state.sheet) return;
-    var next = H.briefing.buildLive(scenario("workday"), live, { now: new Date(), today: localToday() });
-    if (signature(next) === signature(state.briefing)) return;
-    var sceneId = state.briefing.scenes[state.scene];
-    var focusId = state.focus && state.focus.dataset.focusId;
-    load("today");
-    var index = state.briefing.scenes.indexOf(sceneId);
-    state.scene = index >= 0 ? index : 0;
-    render();
-    setFocus((focusId && document.querySelector('[data-focus-id="' + focusId + '"]')) || currentTab());
+    reloadLive(function () {
+      if (state.sheet) return;
+      var next = H.briefing.buildLive(scenario("workday"), live, { now: new Date(), today: localToday() });
+      var key = dataKey(live);
+      if (signature(next) === signature(state.briefing) && key === shownKey) return;
+      shownKey = key;
+      var sceneId = state.briefing.scenes[state.scene];
+      var focusId = state.focus && state.focus.dataset.focusId;
+      load("today");
+      var index = state.briefing.scenes.indexOf(sceneId);
+      state.scene = index >= 0 ? index : 0;
+      render();
+      setFocus((focusId && document.querySelector('[data-focus-id="' + focusId + '"]')) || currentTab());
+    });
   }, 60 * 1000);
 })((window.Habiwise = window.Habiwise || {}));

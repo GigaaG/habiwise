@@ -1,6 +1,8 @@
 "use strict";
 (() => {
   const token = location.hash.slice(1);
+  // Opened from the settings page of `habiwise.serve`: leaving returns there.
+  const MOUNTED = location.pathname.startsWith("/setup/");
   const $ = (id) => document.getElementById(id);
   const panel = $("panel"), next = $("next"), back = $("back"), message = $("message"), bar = $("bar");
   const KEY = "habiwise-appliance-draft";
@@ -86,13 +88,13 @@
   function render() {
     message.textContent = ""; retry = null; $("retry").hidden = true;
     const screen = screens[index];
-    back.hidden = !index || !!result;
+    back.hidden = !!result || (!index && !MOUNTED);
     back.textContent = T.back;
     bar.style.width = `${result ? 100 : ((index + 1) / screens.length) * 100}%`;
     $("progress").setAttribute("aria-label", fill(T.step, { n: index + 1, m: screens.length }));
-    next.hidden = !!result;
+    next.hidden = !!result && !MOUNTED;
     next.disabled = screen.kind === "apps" && !chosen().length;
-    next.textContent = screen.kind === "day" ? T.save : T.next;
+    next.textContent = result ? T.done : screen.kind === "day" ? T.save : T.next;
     const content = result ? SCREENS.done() : SCREENS[screen.kind](screen);
     panel.replaceChildren(h("div", { class: `enter ${direction < 0 ? "from-left" : ""}` }, ...content));
     panel.scrollTop = 0;
@@ -173,7 +175,7 @@
       const box = h("div", {}, h("p", { class: "secondary" }, T.dayLoading));
       const load = () => {
         box.replaceChildren(h("p", { class: "secondary" }, T.dayLoading));
-        api("/api/preview", { draft }).then(({ preview }) => { box.replaceChildren(...dayView(preview)); next.disabled = false; })
+        api("api/preview", { draft }).then(({ preview }) => { box.replaceChildren(...dayView(preview)); next.disabled = false; })
           .catch((error) => { message.textContent = error.message; box.replaceChildren(); next.disabled = true; showRetry(load); });
       };
       next.disabled = true; load();
@@ -257,25 +259,26 @@
 
   next.addEventListener("click", async () => {
     if (busy) return;
+    if (result && MOUNTED) { location.assign("/"); return; }
     const screen = screens[index];
     if (screen.kind !== "day") { direction = 1; index += 1; render(); return; }
     const attempt = async () => {
       busy = true; next.disabled = true; next.textContent = T.saving; message.textContent = ""; $("retry").hidden = true;
       try {
-        result = await api("/api/save", { draft, base: context.base, confirm: true });
+        result = await api("api/save", { draft, base: context.base, confirm: true });
         try { sessionStorage.removeItem(KEY); } catch { /* ignore */ }
       } catch (error) { message.textContent = error.message; showRetry(attempt); }
       busy = false; if (result) render(); else { next.disabled = false; next.textContent = T.save; }
     };
     await attempt();
   });
-  back.addEventListener("click", () => { if (index) { direction = -1; index -= 1; render(); } });
+  back.addEventListener("click", () => { if (!index && MOUNTED) { location.assign("/"); return; } if (index) { direction = -1; index -= 1; render(); } });
 
   async function start() {
     $("retry").textContent = T.retry;
     document.documentElement.lang = NL ? "nl" : "en";
     back.textContent = ""; back.hidden = true;
-    try { context = await api("/api/context"); } catch (error) {
+    try { context = await api("api/context"); } catch (error) {
       panel.replaceChildren(h("p", { class: "message" }, error.message)); next.hidden = true; showRetry(start); return;
     }
     context.draft_habits = context.draft.habits;

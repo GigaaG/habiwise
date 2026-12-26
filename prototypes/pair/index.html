@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <title>Habiwise · Koppelen</title>
+  <link rel="stylesheet" href="/controls.css">
+  <link rel="stylesheet" href="/pair.css">
+</head>
+<body>
+  <main class="pair">
+    <h1>Koppel deze telefoon</h1>
+    <p class="lead secondary">Op het scherm van Habiwise staat een code van zes cijfers. Typ die hier over.</p>
+    <form id="form" autocomplete="off">
+      <input id="code" class="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" placeholder="······" aria-label="Code van zes cijfers" aria-describedby="message" autofocus>
+      <p id="message" class="hint" role="status" aria-live="polite"></p>
+      <button id="go" class="primary" type="submit" disabled>Koppel</button>
+    </form>
+    <p class="hint">Je koppelt één keer. Daarna blijft deze telefoon gekoppeld, alleen op dit netwerk.</p>
+    <p class="hint"><a id="help" href="#" role="button">Waar vind ik de code?</a></p>
+    <p id="helptext" class="hint" hidden>Open Morning Studio op het scherm in huis, kies het instellingen-icoon en dan "Telefoon koppelen". Zonder scherm: voer <b>python -m habiwise.serve --pair</b> uit op de computer waar Habiwise draait.</p>
+  </main>
+  <script src="/pair.js"></script>
+</body>
+</html>

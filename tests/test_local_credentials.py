@@ -42,6 +42,8 @@ def test_the_example_file_has_only_empty_placeholders() -> None:
         "HABIWISE_ZONNEPLAN_ACCESS_TOKEN",
         "HABIWISE_ZONNEPLAN_REFRESH_TOKEN",
         "HABIWISE_ZONNEPLAN_TOKEN_EXPIRES_AT",
+        "HABIWISE_GROWATT_TOKEN",
+        "HABIWISE_GROWATT_SERVER",
     }
     assert not any(values.values())
 

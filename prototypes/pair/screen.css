@@ -1,0 +1,25 @@
+/* The pairing screen belongs to Morning Studio: dark, large, readable from the sofa. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body.tv { background: radial-gradient(1200px 700px at 20% 10%, #25304a, #0c0f18 70%); color: var(--label-primary, #fff); font-family: var(--font-system); -webkit-font-smoothing: antialiased; }
+.stage { min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 28px; padding: 40px 6vw; }
+.brand { position: absolute; top: 40px; left: 6vw; margin: 0; font: 600 clamp(18px, 1.7vw, 26px) var(--font-system); color: var(--label-secondary, #c8d0e6); }
+.brand b { color: var(--color-cyan, #64d2ff); } .brand span { color: var(--label-tertiary, #99a); font-weight: 500; }
+.card { display: flex; align-items: center; gap: clamp(32px, 5vw, 96px); width: min(1500px, 100%); padding: clamp(32px, 4vw, 72px); border-radius: 44px; background: rgba(255, 255, 255, 0.10); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 30px 80px rgba(0, 0, 0, 0.45); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); }
+.steps { flex: 1; min-width: 0; }
+h1 { margin: 0 0 clamp(20px, 2.4vw, 40px); font: 600 clamp(34px, 4.2vw, 76px) / 1.08 var(--font-system); }
+ol { margin: 0; padding: 0; list-style: none; display: grid; gap: clamp(14px, 1.6vw, 26px); }
+li { display: flex; align-items: center; gap: 20px; }
+li b { display: block; font: 600 clamp(22px, 2.4vw, 42px) / 1.15 var(--font-system); }
+li small { display: block; margin-top: 4px; font: 500 clamp(16px, 1.7vw, 30px) / 1.25 var(--font-system); color: var(--label-secondary, #c8d0e6); word-break: break-all; }
+.n { flex: none; display: grid; place-items: center; width: clamp(36px, 3.2vw, 56px); height: clamp(36px, 3.2vw, 56px); border-radius: 50%; background: rgba(255, 255, 255, 0.18); font: 600 clamp(18px, 1.8vw, 30px) var(--font-system); }
+.digits { margin: clamp(24px, 3vw, 52px) 0 0; font: 600 clamp(72px, 9.5vw, 170px) / 1 var(--font-system); letter-spacing: 0.1em; font-variant-numeric: tabular-nums; }
+.scan { flex: none; }
+.qr { width: clamp(220px, 24vw, 420px); aspect-ratio: 1; padding: clamp(12px, 1.2vw, 22px); border-radius: 28px; background: #fff; }
+.qr svg { display: block; width: 100%; height: 100%; }
+.note { min-height: 1.4em; margin: 0; font: 500 clamp(16px, 1.6vw, 28px) var(--font-system); color: var(--color-orange, #ff9f0a); }
+.actions { display: flex; gap: 20px; }
+.actions button, .actions a { display: inline-flex; align-items: center; min-height: 60px; padding: 0 32px; border: 0; border-radius: 30px; background: rgba(255, 255, 255, 0.16); color: inherit; font: 600 clamp(18px, 1.7vw, 28px) var(--font-system); text-decoration: none; cursor: pointer; }
+.actions button:focus-visible, .actions a:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
+.actions button:hover, .actions a:hover { background: rgba(255, 255, 255, 0.26); }
+@media (max-width: 900px) { .card { flex-direction: column; } .brand { position: static; } }

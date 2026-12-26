@@ -217,7 +217,8 @@ and a certainty. The rules are deliberately simple and explain themselves.
   overlapping the dishwasher.
 - Both appliances follow [solar-aware timing](#solar-aware-appliance-timing) when
   a fresh solar forecast exists.
-- **Waste** reminders appear only on collection day, before the put-out time.
+- **Waste** reminders (demonstration): on collection day, before the put-out time. With a real
+  HVC calendar the card follows [the waste block](#waste-block) instead.
 
 ## Actual household mode
 
@@ -234,7 +235,7 @@ weather and appliance advice come from Habiwise's Python application layer.
 | Opening line and background | The same forecast | A neutral sky and *Er is nu geen actuele weersverwachting.* |
 | Price chart, dishwasher and washing machine | [Zonneplan](integrations/zonneplan.md) cache via the snapshot | *Niet beschikbaar* with the reason |
 | Two-hour precipitation, KNMI radar | [KNMI rain radar](integrations/knmi-radar.md) via the snapshot after `--refresh-radar` (own Open Data API key) | *Radar niet beschikbaar* with the reason; missing data never becomes dry weather |
-| Waste reminders | No source connected | Not shown |
+| Waste: bin card on the evening before and the morning of a collection | [HVC calendar](integrations/hvc.md) via the snapshot after `--refresh-waste` | Nothing without a stored calendar; otherwise, when the calendar cannot be trusted, an "Ophaaldagen onbekend" card on *Thuis* with the reason (unreachable, too old, other address, schedule ended). Never a made-up date |
 | Departure advice and traffic screen | [Commute](commute.md#morning-studio) via the snapshot (HERE Routing, NDW) after `--refresh-commute` | *Reistijd niet beschikbaar* with the reason. Without any commute configured, the labelled demonstration traffic stays |
 | News | [RSS feeds](integrations/news-rss.md) you configure (`--news`, `--refresh-news`); headlines and links only unless you allow introductions; no images | Per source *Niet beschikbaar*; with no usable source *Geen nieuws beschikbaar* and the reason, never fictional news. Without any news file the labelled fictional examples stay |
 | Audio | Demonstration data | Labelled *Concept*; never on the morning cards |
@@ -367,6 +368,7 @@ forecast into the weather block and its advice without any I/O, and
 | --- | --- |
 | `python -m habiwise.morning_studio household.local.toml` | None. Solar times are calculated; the stored forecast is re-evaluated. |
 | `… --refresh` | At most one Open-Meteo forecast request, and none when the previous attempt, successful or not, was less than 15 minutes ago. |
+| `… --refresh-waste` | HVC calendar: address lookup, one calendar year (two from November), the stream names. At most every 12 hours, 2 hours after a failure; opt-in; the maintainer allows it, HVC's own conditions are unconfirmed (#29). |
 | `… --simulate` | None. Stores a fixed demonstration forecast, labelled `simulated`. The refresh cooldown is kept, so switching between simulated and real weather never adds a request. |
 | `… --output-dir DIR` | Writes to `DIR` instead of `prototypes/morning-studio/data`. |
 | `… --zonneplan-cache PATH` | None. Reads prices from another Zonneplan cache file. |
@@ -452,6 +454,37 @@ commute_until = "10:00"
 
 Times are `HH:MM` on the household's clock and must rise in the order above. An
 invalid file is refused with exit status 2 before anything is written.
+
+### Waste block
+
+The `waste` block holds the stored HVC calendar (`stored`: dates, kinds, short names, the
+fingerprint of the address, `coveredUntil`) and what the studio needs to show it
+(`days`). Each day lists its items and two windows computed from the routines: the
+*evening before* (from `dinner_from` until midnight) and the *same morning* (until
+`midday_from`). The studio only compares the clock with these windows, so the card
+appears at the right time without another snapshot:
+
+- one card per collection day in the first scene, pinned and ahead of the other cautions:
+  "GFT buiten zetten / Wordt morgen opgehaald." the evening before, "Wordt vandaag
+  opgehaald." in the morning; two bins on one day share one card
+  ("GFT en papier buiten zetten"). HVC publishes days, not times, so none is shown. At night and
+  from midday the card is not offered (`day_context.CARDS_BY_PHASE`);
+- *Thuis* shows one bin card, only in the same two windows and only for that collection (names
+  large, "Wordt morgen opgehaald" below, "Zet vanavond buiten" the evening before). The price and
+  solar charts then share the row with it and get narrower; on every other day they run full width
+  and nothing about waste is shown;
+- the calendar is `real` for seven days after it was fetched, `stale` until five weeks (the
+  card says how old the schedule is) and not shown after that, because a date may have
+  moved. A calendar for another address is never shown;
+- `coveredUntil` is the end of the calendar HVC has published. When it is less than 21 days
+  away (typically around New Year, before the next year's schedule exists) the calendar still
+  works until then, and once it has passed no collection can be announced. For that case, and
+  for an expired, unreachable or other-address calendar, the bin card on *Thuis* reads
+  "Ophaaldagen onbekend" with one line on the problem, because silence would hide a missed
+  collection. A short outage while the stored calendar is still valid stays silent. The next
+  year is requested only from November, so an empty January never reads as "no collections";
+- the bin names are Habiwise's for GFT, restafval and papier, and HVC's own (cut at the first
+  comma) for other streams. Bin colours are regional and not shown.
 
 ### Weather block
 
@@ -658,8 +691,9 @@ The first row and the demonstration traffic screen use simulated scenarios. The 
 
 ## Limitations
 
-- Calendar and waste have no real source in the studio yet; waste reminders are
-  hidden in **Vandaag (lokaal)**. News is real only for feeds you configure and
+- Calendar has no real source in the studio yet. Waste comes from HVC only after
+  `--refresh-waste`, and checking it against the official calendar around holidays is
+  still open (#29). News is real only for feeds you configure and
   has no photographs unless a source sets `photos = true`, and no publisher
   logos unless you supply a logo you may use, because reuse rights beyond
   headlines are not established; see the

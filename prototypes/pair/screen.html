@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>Habiwise · Telefoon koppelen</title>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/pair-screen.css">
+</head>
+<body class="tv">
+  <main class="stage">
+    <p class="brand">habiwise<b>.</b> <span>koppelen</span></p>
+    <section class="card glass">
+      <div class="steps">
+        <h1>Koppel je telefoon</h1>
+        <ol>
+          <li><span class="n">1</span><div><b>Scan met de camera</b><small>of open in Safari: <span id="url">…</span></small></div></li>
+          <li><span class="n">2</span><div><b>Typ deze code</b><small id="left" role="timer"></small></div></li>
+        </ol>
+        <p id="digits" class="digits" aria-live="polite" aria-label="Code">······</p>
+      </div>
+      <div class="scan"><div id="qr" class="qr" role="img" aria-label="QR-code met het adres van Habiwise"></div></div>
+    </section>
+    <p id="message" class="note" role="status"></p>
+    <nav class="actions"><button id="again" type="button">Nieuwe code</button><a id="done" href="/studio/">Klaar</a></nav>
+  </main>
+  <script src="/pair.js"></script>
+</body>
+</html>

@@ -7,8 +7,10 @@ on the maintainer's capture of the [official HVC website](https://www.hvcgroep.n
 
 Standalone access was verified by the maintainer on Windows on 2026-12-13
 for one Dutch household, retrieving collections for 2026 and 2027.
-**Acceptable automated use remains unconfirmed.** Confirm usage conditions
-with HVC before enabling recurring household use. Broader verification,
+The maintainer allows Habiwise to fetch the calendar for their own household
+(2026-12-26), but **HVC's own conditions for automated use remain unconfirmed.**
+Keep requests rare (see the cooldown below) and check HVC's terms before
+relying on it. Broader verification,
 including address suffixes, holiday dates and unpublished calendar years,
 remains tracked in [issue #29](https://github.com/GigaaG/habiwise/issues/29).
 The captured routes are website endpoints with no published API guarantees
@@ -39,6 +41,27 @@ responses and an injected reference date, run:
 ```sh
 uv run --locked pytest tests/test_hvc.py -k cli_uses_shared_profile_and_prints_collections
 ```
+
+### In Morning Studio
+
+```sh
+uv run --locked python -m habiwise.morning_studio household.local.toml --refresh-waste
+```
+
+stores the calendar in the studio snapshot (see [the waste block](../morning-studio.md#waste-block)).
+It makes the address lookup, one calendar request for the current year, a second one only from
+1 November (so a published next year is picked up) and the stream names. It asks at most every
+12 hours, and 2 hours after a failed attempt, whatever other refresh options run alongside; a
+plain run without the option makes no request and re-evaluates the stored calendar. It is
+meant for a service to call; the service decides how often, and this cooldown is a lower bound.
+The maintainer allowed Habiwise to fetch the calendar itself (2026-12-26). HVC's own
+conditions for automated use are still unconfirmed (#29), so keep to the cooldown and do not
+fetch more than needed. Unlike the CLI
+above, an unpublished next year is not an error: the schedule is stored as covered until the
+end of the current year and the studio says so, and a later result that covers less never
+replaces a longer stored calendar of the same address. The snapshot keeps dates, stream numbers
+and names plus a short fingerprint of the address (to avoid showing another home's calendar);
+the address and HVC's identifier are not stored.
 
 ## Captured HVC website contract
 
@@ -76,8 +99,8 @@ Running the command sends the normalized postcode and house number to HVC
 over HTTPS. The calendar requests send the matched HVC identifier and a
 year. The waste streams request carries no household fields. The country
 setting, timezone, address suffixes, coordinates and PDOK identifiers
-stay local. Habiwise does not cache calendars or contact HVC when loading
-the Home Profile.
+stay local. The CLI above does not cache calendars; only the Morning Studio option stores one
+(see above). Habiwise never contacts HVC when loading the Home Profile.
 
 Each request uses a five-second socket timeout and a one MiB response limit.
 The adapter does not follow redirects or retry failed requests. It sends

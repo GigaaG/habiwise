@@ -9,6 +9,15 @@ privacy-focused home intelligence.
 
 ## Available today
 
+- **Habiwise as a home service (early):** `python -m habiwise.serve` keeps every
+  configured source fresh on its own rhythm, shows Morning Studio on the home
+  network and updates it without a reload. A phone is paired once with a code and QR
+  code on the screen in the house, then opens a settings page with the solar and
+  appliance wizards, home, work and news setup and the state of every source; keys
+  are never entered on the phone. One install script starts it at boot on Linux
+  (Raspberry Pi) or at sign-in on Windows. Tested offline and in a cloud container,
+  not yet on a Raspberry Pi or by a live smoke test at home.
+  [Run it at home](docs/running-at-home.md)
 - **Solar Intelligence:** Calculate solar position, sunrise, sunset, twilight,
   golden and blue hours, daylight duration and daily solar paths entirely
   offline. [Explore solar geometry](docs/solar-geometry.md)
@@ -55,6 +64,11 @@ privacy-focused home intelligence.
   pvlib reference calculations and offline tests only: accuracy has not been
   checked against measured production, shading is not modelled, and
   advice that uses it is planned. [Solar forecast guide](docs/solar-forecast.md)
+- **Measured solar production (early, command line):** Store what your Growatt
+  plant produced (daily energy and the five-minute curve) locally and compare it
+  with the forecast, hour by hour. Read-only, careful with the provider's request
+  limits. Offline tests only: not yet tried on a real account, and it says nothing
+  about household consumption. [Growatt guide](docs/integrations/growatt.md)
 - **Home Profile:** Configure your home's location and timezone, or resolve a
   Dutch address through PDOK for offline reuse. Address lookups stay on the
   documented PDOK endpoint. [Address setup](docs/integrations/pdok.md)
@@ -74,6 +88,14 @@ privacy-focused home intelligence.
   whether name lookups work, keeps a small local history and prints a note only when a
   problem lasts or recovers. Verified with simulated measurements only; no modem or
   router data yet. [Network health guide](docs/integrations/network-health.md)
+  dates. Morning Studio shows them as a card the evening before and the morning
+  of a collection ("GFT buiten zetten") and, on *Thuis*, one card
+  beside the charts on those two moments (nothing about waste on other days). A calendar that is out of date, from another
+  address or has ended shows the same card as "Ophaaldagen onbekend" with one line on what is wrong. Standalone
+  connectivity was verified for one household; automated retrieval is allowed by the
+  maintainer, HVC's own conditions remain unconfirmed, the home service asks twice a day and a manual run stays opt-in
+  (`--refresh-waste`, at most every 12 hours).
+  [HVC integration](docs/integrations/hvc.md)
 - **Morning Studio prototype:** A calm, TV-style Dutch morning briefing in
   Edge. Its **Vandaag** mode shows your actual forecast, sunrise and sunset and
   Zonneplan electricity prices with clothing, umbrella, frost, dishwasher and

@@ -676,3 +676,17 @@ button:focus { outline: none; }
 .plan-card .badge-icon { width: 44px; height: 44px; border-radius: 14px; font-size: 26px; flex: none; }
 .plan-card .plan-time { color: var(--label-primary, #fff); font-weight: 600; }
 .plan-card .plan-sun { color: var(--solar); font: var(--caption-1); }
+
+/* Thuis: one bin card beside the charts on the evening before and the morning of a collection. */
+.h-split { display: grid; grid-template-columns: minmax(0, 1fr) calc((100% - 80px) / 3); gap: 40px; min-height: 0; }
+/* The card is one action column wide: its edges line up with the third appliance card above. */
+.h-charts { display: grid; gap: 24px; min-height: 0; min-width: 0; }
+.waste-card { padding: 34px; display: grid; align-content: center; justify-items: start; gap: 28px; }
+.waste-card .badge-icon { width: 84px; height: 84px; border-radius: 26px; display: grid; place-items: center; font-size: 46px; color: var(--tone-caution); background: color-mix(in srgb, var(--tone-caution) 22%, transparent); }
+.waste-copy { display: grid; gap: 6px; }
+.waste-copy .eyebrow { text-transform: none; letter-spacing: 0; }
+.waste-copy h3 { font: var(--title-3); margin: 0; }
+.waste-copy p { margin: 0; font: var(--callout); color: var(--label-secondary); }
+.waste-copy .waste-age { display: flex; align-items: center; gap: 10px; margin-top: 8px; font: var(--caption-1); color: var(--color-orange); }
+.h-split .chart { min-width: 0; }
+.waste-copy .waste-do { color: var(--tone-caution); font-weight: 600; margin-top: 8px; }
