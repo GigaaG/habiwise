@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fix: a dishwasher run moved to the household's own habit window (for example a night run
+  ending 23:45) no longer carries the price-only baseline's "klaar vóór 18:00" and
+  "before dinner" claim; the habit's own deadline replaces it (`readyBefore`,
+  `readyBeforeDay: "tomorrow"`).
 - Waste collection in Morning Studio. `python -m habiwise.morning_studio CONFIG
   --refresh-waste` asks HVC for the household's calendar (address lookup, one calendar
   year, the next one only from November, and the stream names), at most every 12 hours
