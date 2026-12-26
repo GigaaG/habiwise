@@ -519,7 +519,7 @@
   // ---- network health: what Thuis says about a lasting problem or a solved one ----
   var NETWORK_PROBLEM = {
     "internet-unreachable": function () { return { title: "Geen internet", detail: "Controleer de modem en de kabel." }; },
-    "dns-failing": function () { return { title: "Websites worden niet gevonden", detail: "Internet werkt wel. Herstart de router." }; },
+    "dns-failing": function () { return { title: "Websites worden niet gevonden", detail: "Internet werkt wel. Probeer de router opnieuw te starten." }; },
     "latency-high": function (n) { return { title: "Internet is traag", detail: n.latencyMs ? "Verbindingen starten na " + n.latencyMs + " ms." : "Verbindingen starten traag." }; },
     "connections-unstable": function (n) { return { title: "Het netwerk is onrustig", detail: (n.failurePct ? n.failurePct + "% van de verbindingen mislukt. " : "") + "Controleer wifi en kabels." }; },
   };
@@ -530,10 +530,10 @@
     "connections-unstable": "Het netwerk is weer rustig",
   };
   function networkCard(n) {
-    if (n.kind === "solved") return { title: NETWORK_SOLVED[n.key] || "Het netwerk is weer in orde", detail: "Opgelost om " + n.since + "." };
+    if (n.kind === "solved") return { title: NETWORK_SOLVED[n.key] || "Het netwerk is weer in orde", detail: "Opgelost rond " + n.since + "." };
     var f = NETWORK_PROBLEM[n.key];
     var text = f ? f(n) : { title: "Probleem met het netwerk", detail: "" };
-    return { title: text.title, detail: text.detail, since: "Vastgesteld om " + n.since, more: n.more ? "En nog " + n.more + (n.more === 1 ? " ander probleem" : " andere problemen") + "." : "" };
+    return { title: text.title, detail: text.detail, since: "Sinds ongeveer " + n.since, more: n.more ? "En nog " + n.more + (n.more === 1 ? " ander probleem" : " andere problemen") + "." : "" };
   }
 
   var NEWS_REASON = {

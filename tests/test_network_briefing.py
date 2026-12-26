@@ -169,3 +169,37 @@ def test_settings_describe_what_is_measured_and_found(tmp_path: Path) -> None:
     detail: dict[str, object] = entry["network"]  # type: ignore[assignment]
     assert detail["targets"] == list(NetworkConfig().targets)
     assert detail["problems"] == ["dns-failing"]
+
+
+def test_no_internet_is_one_message_not_one_alarm_per_source(tmp_path: Path) -> None:
+    (tmp_path / home_jobs.HOUSEHOLD).write_text("[home]\n")
+    home_jobs.write_enabled(tmp_path, "network", True)
+    down: dict[str, object] = {"up": False, "dns": False}
+    state, now = state_after(down, down)
+    save_state(state, tmp_path / home_jobs.DATA / network_briefing.STATE_NAME)
+    failing = [
+        {
+            "name": "weather",
+            "lastRun": now.isoformat(),
+            "ok": False,
+            "failures": 2,
+            "next": now.isoformat(),
+            "message": "Open-Meteo could not be reached.",
+        },
+        {
+            "name": "network",
+            "lastRun": now.isoformat(),
+            "ok": True,
+            "failures": 0,
+            "next": now.isoformat(),
+            "message": "",
+        },
+    ]
+    entries = {e["id"]: e for e in home_jobs.describe(tmp_path, failing, now)}
+    assert entries["weather"]["state"] == "offline"
+    assert "reason" not in entries["weather"]
+    # With a working internet the same failure stays a real problem of that source.
+    state_ok, now_ok = state_after({}, {})
+    save_state(state_ok, tmp_path / home_jobs.DATA / network_briefing.STATE_NAME)
+    entries = {e["id"]: e for e in home_jobs.describe(tmp_path, failing, now_ok)}
+    assert entries["weather"]["state"] == "problem"

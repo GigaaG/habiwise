@@ -9,16 +9,18 @@ docs/integrations/network-health.md.
 
 import argparse
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from habiwise.network_health import (
+    DEFAULT_INTERVAL_HOURS,
     NetworkConfig,
     Notification,
     Probe,
     is_due,
     load_config,
     load_state,
+    next_interval,
     record_run,
     redact,
     save_state,
@@ -42,6 +44,15 @@ def run(
     due = record_run(state, probe.measure(config, now), now, config)
     save_state(state, state_path)
     return due
+
+
+def service_interval(config_path: Path | None, state_path: Path) -> timedelta:
+    """Time to the next run for the home service; the normal interval on any damage."""
+    try:
+        config = load_config(config_path) if config_path else NetworkConfig()
+        return next_interval(load_state(state_path), config)
+    except (OSError, ValueError):
+        return timedelta(hours=DEFAULT_INTERVAL_HOURS)
 
 
 def format_notification(item: Notification) -> str:

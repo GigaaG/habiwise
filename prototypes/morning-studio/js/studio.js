@@ -579,13 +579,13 @@
 
   // A lasting network problem, or one that was just solved. It takes the slot of the bin card
   // only when no bin card is due: a collection day passes, a network problem waits.
-  function networkCard(n) {
+  function networkCard(n, compact) {
     var t = nl.networkCard(n);
     var tone = n.kind === "solved" ? "tone-good" : n.severity === "critical" ? "tone-alert" : "tone-caution";
-    return '<div class="card waste-card net-card ' + tone + '"><span class="badge-icon">' + icon(n.key === "internet-unreachable" && n.kind === "problem" ? "network-off" : "network") + "</span>" +
+    return '<div class="card waste-card net-card ' + tone + (compact ? " is-compact" : "") + '"><span class="badge-icon">' + icon(n.key === "internet-unreachable" && n.kind === "problem" ? "network-off" : "network") + "</span>" +
       '<div class="waste-copy"><h3>' + esc(t.title) + "</h3><p>" + esc(t.detail) + "</p>" +
-      (t.since ? '<p class="waste-age net-since">' + icon("clock") + esc(t.since) + "</p>" : "") +
-      (t.more ? "<p>" + esc(t.more) + "</p>" : "") + "</div></div>";
+      (t.since && !compact ? '<p class="waste-age net-since">' + icon("clock") + esc(t.since) + "</p>" : "") +
+      (t.more && !compact ? "<p>" + esc(t.more) + "</p>" : "") + "</div></div>";
   }
 
   // Thuis lays itself out from what exists: advice cards, the price chart and the solar
@@ -609,9 +609,18 @@
     }
 
     // With a bin card due, price and solar charts share the row with it; otherwise they run full width.
-    // One card beside the charts. A due bin card first (a collection moment is lost if missed), then
-    // a network problem or its solution, then the quiet "pick-up days unknown" flag.
-    var wasteSide = h.waste && h.waste.current ? wasteCard(h.waste) : h.network ? networkCard(h.network) : h.waste && h.waste.attention ? wasteUnknownCard(h.waste) : "";
+    // One slot beside the charts. No internet outranks everything: other data cannot be right
+    // without it. When a bin card is due as well, both show in the slot, the network card compact
+    // above it. Otherwise a due bin card goes first (a collection moment is lost if missed), then any
+    // network card, then the quiet "pick-up days unknown" flag.
+    var net = h.network || null;
+    var binNow = h.waste && h.waste.current;
+    var down = net && net.kind === "problem" && net.severity === "critical";
+    var wasteSide = down && binNow ? '<div class="h-side-stack">' + networkCard(net, true) + wasteCard(h.waste) + "</div>"
+      : down ? networkCard(net)
+      : binNow ? wasteCard(h.waste)
+      : net ? networkCard(net)
+      : h.waste && h.waste.attention ? wasteUnknownCard(h.waste) : "";
     var split = !!wasteSide;
     var outer = add;
     if (split) {

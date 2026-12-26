@@ -34,6 +34,15 @@ Connect failures are **not** ICMP packet loss and are labelled that way.
   are removed from everything stored or printed. No traffic content is read.
 - Messages go to standard output; delivery to a phone is not built yet.
 
+## Pace
+
+Every 6 hours (or the configured 3) while everything is fine. After a run with a failed
+check, a slow or unstable connection or an open problem, the next run follows in 5 minutes,
+so a fault is confirmed after about 5 minutes and a recovery is noticed just as fast. After an
+hour of trouble the rhythm relaxes to 30 minutes. History is kept 14 days and at most 400
+runs. The CLI decides by the state file, so a scheduler that calls it every few minutes only
+measures when a run is due.
+
 ## In the home service
 
 Network is a source like the others, **off by default**. Switch *Netwerk* on in the
@@ -47,9 +56,15 @@ check every 6 hours, with the built-in settings or `network.local.toml` when it 
 - **Studio:** *Thuis* shows one card, only when a problem has lasted (two runs) or was solved
   in the last 6 hours. A healthy, unknown or old reading shows nothing. The snapshot's
   `network` block carries codes, never addresses.
-- **One slot:** the card sits beside the charts, where the bin card appears. A due bin card
-  always wins (a collection moment is lost if missed); a network problem waits and shows when
-  the bin card is gone. The quiet "pick-up days unknown" flag yields to a network card.
+- **One slot:** the card sits beside the charts, where the bin card appears. "Geen internet"
+  goes first, because other data cannot be right without it; when a bin card is due as well,
+  both show, the network card compact above the bin card. Lighter problems and the "solved"
+  card yield to a due bin card. The quiet "pick-up days unknown" flag yields to any network card.
+- **One cause, one message:** while there is no internet, the phone shows every failing source
+  as "Wacht op internet" instead of a separate problem. Studio's own freshness labels are not
+  changed by this.
+- **Dates:** "Sinds ongeveer" is the time of the first bad measurement; "Opgelost rond" the
+  first good one.
 
 ## Not built yet (issue #106 stays open)
 

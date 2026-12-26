@@ -1,6 +1,7 @@
 """Network health: evaluation, deduplication, recovery, state, probe and redaction."""
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -262,3 +263,81 @@ def test_cli_fails_cleanly_without_opt_in(
     cfg.write_text("")
     assert main([str(cfg), "--state", str(tmp_path / "s.json")]) == 2
     assert "opt-in" in capsys.readouterr().err
+
+
+# -- pace and the start of a problem ---------------------------------------------
+
+
+def minutes(n: int) -> datetime:
+    return T0 + timedelta(minutes=n)
+
+
+def feed_at(steps: list[tuple[int, list[Measurement]]]) -> State:
+    state = State()
+    for minute, items in steps:
+        stamped = [replace(m, time=minutes(minute)) for m in items]
+        record_run(state, stamped, minutes(minute), CONFIG)
+    return state
+
+
+def test_a_bad_run_is_rechecked_soon_and_good_runs_keep_the_normal_rhythm() -> None:
+    from habiwise.network_health import RECHECK, next_interval
+
+    healthy = feed_at([(0, run_of(0))])
+    assert next_interval(healthy, CONFIG) == timedelta(hours=6)
+    glitch = feed_at([(0, run_of(0)), (360, down(0))])
+    assert next_interval(glitch, CONFIG) == RECHECK
+    assert is_due(glitch, minutes(360 + 3), CONFIG)  # within the grace of 5 minutes
+    assert not is_due(glitch, minutes(360 + 2), CONFIG)
+
+
+def test_a_fault_is_confirmed_in_minutes_and_recovery_noticed_in_minutes() -> None:
+    state = State()
+    heard: list[str] = []
+    for minute, ok in ((0, True), (360, False), (365, False), (370, True)):
+        items = run_of(0) if ok else down(0)
+        stamped = [replace(m, time=minutes(minute)) for m in items]
+        heard += [
+            f"{d.kind}@{minute}"
+            for d in record_run(state, stamped, minutes(minute), CONFIG)
+        ]
+    assert heard == ["opened@365", "recovered@370"]
+
+
+def test_the_problem_is_dated_by_its_first_bad_measurement() -> None:
+    state = feed_at([(0, run_of(0)), (360, down(0)), (365, down(0)), (370, down(0))])
+    finding = state.findings["internet-unreachable"]
+    assert finding.since == minutes(360)
+    assert finding.first_seen == minutes(365)
+
+
+def test_a_long_outage_relaxes_to_a_slower_check_and_history_is_capped() -> None:
+    from habiwise.network_health import MAX_RUNS, RECHECK_SLOW, next_interval
+
+    steps = [(360 + 5 * i, down(0)) for i in range(20)]  # 95 minutes of trouble
+    state = feed_at([(0, run_of(0)), *steps])
+    assert next_interval(state, CONFIG) == RECHECK_SLOW
+    long_run = State()
+    for i in range(MAX_RUNS + 50):
+        record_run(
+            long_run,
+            [replace(m, time=minutes(i)) for m in run_of(0)],
+            minutes(i),
+            CONFIG,
+        )
+    assert len(long_run.runs) == MAX_RUNS
+
+
+def test_a_scheduler_uses_the_pace_the_run_asked_for() -> None:
+    from habiwise.runtime import Job, Scheduler
+
+    now = [T0]
+    asked = [timedelta(minutes=5)]
+    job = Job("n", timedelta(hours=6), lambda: (0, ""), after_success=lambda: asked[0])
+    scheduler = Scheduler([job], clock=lambda: now[0])
+    scheduler.run_due()
+    assert scheduler.states["n"].due - T0 == timedelta(minutes=5)
+    asked[0] = timedelta(hours=6)
+    now[0] = T0 + timedelta(minutes=5)
+    scheduler.run_due()
+    assert scheduler.states["n"].due - now[0] == timedelta(hours=6)

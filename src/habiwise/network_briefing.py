@@ -41,9 +41,7 @@ def _problems(state: State) -> list[Finding]:
         for f in state.findings.values()
         if f.recovered is None and f.severity is not Severity.INFO
     ]
-    return sorted(
-        open_, key=lambda f: (f.severity is not Severity.CRITICAL, f.first_seen)
-    )
+    return sorted(open_, key=lambda f: (f.severity is not Severity.CRITICAL, f.since))
 
 
 def _unknown_checks(state: State) -> list[str]:
@@ -86,7 +84,7 @@ def build(state: State, now: datetime) -> Block:
             "kind": "problem",
             "key": top.key,
             "severity": str(top.severity),
-            "since": top.first_seen.isoformat(),
+            "since": top.since.isoformat(),
             "more": len(problems) - 1,
             "latencyMs": numbers["latencyMs"],
             "failureRatio": numbers["failureRatio"],

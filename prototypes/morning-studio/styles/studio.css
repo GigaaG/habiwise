@@ -687,6 +687,13 @@ button:focus { outline: none; }
 .waste-copy .eyebrow { text-transform: none; letter-spacing: 0; }
 .waste-copy h3 { font: var(--title-3); margin: 0; }
 .waste-copy p { margin: 0; font: var(--callout); color: var(--label-secondary); }
+.h-side-stack { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 24px; min-height: 0; min-width: 0; }
+.h-side-stack .waste-card { padding: 28px 34px; gap: 18px; }
+.h-side-stack .waste-card .badge-icon { width: 68px; height: 68px; border-radius: 22px; font-size: 38px; }
+.net-card.is-compact { grid-template-columns: auto minmax(0, 1fr); align-content: center; justify-items: stretch; align-items: center; gap: 22px; padding: 22px 28px; }
+.net-card.is-compact .badge-icon { width: 64px; height: 64px; border-radius: 20px; font-size: 34px; }
+.net-card.is-compact p { font-size: 24px; line-height: 1.25; }
+.net-card.is-compact h3 { font: var(--headline, var(--title-3)); }
 .net-card .badge-icon { color: var(--tone); background: color-mix(in srgb, var(--tone) 22%, transparent); }
 .waste-copy .net-since { color: var(--label-tertiary, var(--label-secondary)); }
 .waste-copy .waste-age { display: flex; align-items: center; gap: 10px; margin-top: 8px; font: var(--caption-1); color: var(--color-orange); }

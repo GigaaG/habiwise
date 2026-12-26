@@ -35,6 +35,8 @@ class Job:
     run: Callable[[], tuple[int, str]]
     when: Callable[[datetime], bool] = always
     """A window in which the job is relevant, such as the commute hours."""
+    after_success: Callable[[], timedelta] | None = None
+    """Time to the next run after a success, when it depends on what the run found."""
 
 
 @dataclass(slots=True)
@@ -84,7 +86,7 @@ class Scheduler:
             state.message = _short(message)
             if status == 0:
                 state.failures = 0
-                state.due = finished + job.every
+                state.due = finished + _after_success(job)
             else:
                 state.failures += 1
                 state.due = finished + _backoff(job, status, state.failures)
@@ -103,6 +105,15 @@ class Scheduler:
             }
             for job in self.jobs
         ]
+
+
+def _after_success(job: Job) -> timedelta:
+    if job.after_success is None:
+        return job.every
+    try:
+        return max(timedelta(minutes=1), job.after_success())
+    except Exception:  # a broken hook falls back to the normal rhythm
+        return job.every
 
 
 def _inside(job: Job, now: datetime) -> bool:

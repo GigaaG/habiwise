@@ -21,9 +21,11 @@
       "about.growatt": "Wat je zonnepanelen werkelijk opwekken, uit je Growatt-account. Alleen lezen.", "every.growatt": "Elke 15 minuten.",
       "about.commute": "Reistijd en verkeer onderweg naar je werk. Elke keer worden er betaalde routeverzoeken gedaan, daarom staat dit standaard uit.", "every.commute": "Elke 10 minuten, alleen in het ochtendvenster van je routines.",
       "about.waste": "De ophaaldagen van HVC voor jouw adres. Habiwise vraagt dit hooguit twee keer per dag.", "every.waste": "Twee keer per dag.",
-      "about.network": "Habiwise kijkt of je internet bereikbaar, snel en stabiel is en of namen worden opgezocht. Er wordt geen verkeer van je netwerk bekeken. In Morning Studio zie je alleen iets als een probleem blijft of net is opgelost.", "every.network": "Elke 6 uur.",
+      "about.network": "Habiwise kijkt elke 6 uur of je internet werkt, snel is en stabiel blijft. Het bekijkt geen verkeer van je netwerk en toont in Studio alleen iets bij een probleem.", "every.network": "Elke 6 uur.",
       sAllGood: "Alles in orde", sPartial: "Niet alles gemeten", problemOne: "1 probleem", problemMany: " problemen", measuredTo: "Meet naar", measuredNote: "Dit zijn de enige adressen waar Habiwise naartoe meet.", problemsTitle: "Wat Habiwise ziet", unknownNote: "Een controle kon niet worden uitgevoerd. Dat telt niet als in orde.",
-      "net.internet-unreachable": "Internet niet bereikbaar", "net.dns-failing": "Namen worden niet gevonden", "net.latency-high": "Verbindingen starten traag", "net.connections-unstable": "Veel verbindingen mislukken",
+      "net.internet-unreachable": "Geen internet", "net.dns-failing": "Websites worden niet gevonden", "net.latency-high": "Internet is traag", "net.connections-unstable": "Het netwerk is onrustig",
+      "act.internet-unreachable": "Controleer de modem en de kabel.", "act.dns-failing": "Internet werkt wel. Probeer de router opnieuw te starten.", "act.latency-high": "Verbindingen starten traag. Kijk of iemand veel downloadt of het wifi-signaal zwak is.", "act.connections-unstable": "Veel verbindingen mislukken. Controleer wifi en kabels.",
+      sOffline: "Wacht op internet", offlineLong: "Er is nu geen internet. Dit herstelt vanzelf zodra het internet terug is.", problemsHead: "Probleem", host_cf: "Cloudflare", host_gg: "Google",
       "net.unknown.reachability": "bereikbaarheid", "net.unknown.latency": "snelheid", "net.unknown.connect_failures": "stabiliteit", "net.unknown.dns": "namen opzoeken",
       stepFile: "Open de map van Habiwise op de computer waar Habiwise draait en maak dit bestand:", stepKeyOpen: "Open op de computer waar Habiwise draait het bestand .local.env in de map van Habiwise.", stepKeyAdd: "Voeg een regel toe met je eigen sleutel:", stepKeyDone: "Binnen een minuut pakt Habiwise het zelf op. De sleutel gaat nooit via je telefoon.", stepPkg: "Installeer het ontbrekende pakket op de computer:",
       stepLogin1: "Open een terminal op de computer waar Habiwise draait, in de map .habiwise in je gebruikersmap.", stepLogin2: "Voer dit uit en vul de code in die Zonneplan per e-mail stuurt:", stepLoginWhy: "Inloggen gaat bewust niet via je telefoon: de verbinding is niet versleuteld.",
@@ -54,9 +56,11 @@
       "about.growatt": "What your solar panels actually produce, from your Growatt account. Read only.", "every.growatt": "Every 15 minutes.",
       "about.commute": "Travel time and traffic on the way to work. Each fetch makes paid route requests, so this is off by default.", "every.commute": "Every 10 minutes, only in the morning window of your routines.",
       "about.waste": "HVC collection days for your address. Habiwise asks at most twice a day.", "every.waste": "Twice a day.",
-      "about.network": "Habiwise checks whether your internet is reachable, fast and stable and whether names are found. No traffic from your network is looked at. Morning Studio only shows something when a problem lasts or has just been solved.", "every.network": "Every 6 hours.",
+      "about.network": "Habiwise checks every 6 hours that your internet works, is fast and stays stable. It looks at no traffic from your network and only shows something in Studio when there is a problem.", "every.network": "Every 6 hours.",
       sAllGood: "All good", sPartial: "Not everything measured", problemOne: "1 problem", problemMany: " problems", measuredTo: "Measures to", measuredNote: "These are the only addresses Habiwise measures to.", problemsTitle: "What Habiwise sees", unknownNote: "A check could not run. That does not count as fine.",
-      "net.internet-unreachable": "Internet not reachable", "net.dns-failing": "Names are not found", "net.latency-high": "Connections are slow to start", "net.connections-unstable": "Many connections fail",
+      "net.internet-unreachable": "No internet", "net.dns-failing": "Websites are not found", "net.latency-high": "Internet is slow", "net.connections-unstable": "The network is unsteady",
+      "act.internet-unreachable": "Check the modem and the cable.", "act.dns-failing": "The internet works. Try restarting the router.", "act.latency-high": "Connections are slow to start. Check for heavy downloads or a weak Wi-Fi signal.", "act.connections-unstable": "Many connections fail. Check Wi-Fi and cables.",
+      sOffline: "Waiting for internet", offlineLong: "There is no internet right now. This recovers by itself once the internet is back.", problemsHead: "Problem", host_cf: "Cloudflare", host_gg: "Google",
       "net.unknown.reachability": "reachability", "net.unknown.latency": "speed", "net.unknown.connect_failures": "stability", "net.unknown.dns": "name lookups",
       stepFile: "Open Habiwise's folder on the computer where Habiwise runs and create this file:", stepKeyOpen: "On the computer where Habiwise runs, open the file .local.env in Habiwise's folder.", stepKeyAdd: "Add a line with your own key:", stepKeyDone: "Habiwise picks it up within a minute. The key never travels through your phone.", stepPkg: "Install the missing package on the computer:",
       stepLogin1: "Open a terminal on the computer where Habiwise runs, in the .habiwise folder in your user folder.", stepLogin2: "Run this and enter the code Zonneplan emails you:", stepLoginWhy: "Logging in deliberately does not happen on your phone: the connection is not encrypted.",
@@ -148,6 +152,7 @@
           return T.sAllGood + " · " + clock(src.lastRun);
         }
         return T.sUpdated + " " + clock(src.lastRun);
+      case "offline": return T.sOffline;
       case "nodata": return T.sNoData;
       case "problem": return T.sProblem;
       case "off": return T.sOff;
@@ -213,12 +218,22 @@
     var s = model.s, src = s.sources.filter(function (x) { return x.id === id; })[0];
     if (!src) return location.replace("#/");
     var nodes = nav(name(id));
-    var longText = { off: T.offLong, starting: T.firstLong, "outside-window": T.windowLong }[src.state] || "";
+    var longText = { off: T.offLong, starting: T.firstLong, "outside-window": T.windowLong, offline: T.offlineLong }[src.state] || "";
     var wait = src.next ? " " + T.nextTry + " " + inTime(src.next, s.now) + "." : "";
     if (src.state === "problem") longText = T.problemLong + " " + (T[src.reason] || T.other) + wait;
     if (src.state === "nodata") longText = T.noDataLong + wait;
+    var net = src.network && src.state !== "setup" && src.state !== "off" ? src.network : null;
+    var seen = net ? net.problems : [];
+    if (seen.length) {
+      // The problem and what to do about it come first, in the words Morning Studio uses.
+      nodes.push(heading(T.problemsHead));
+      nodes.push(list.apply(null, seen.map(function (k) {
+        return h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { class: "title", text: T["net." + k] || k }), h("small", { text: T["act." + k] || "" })), h("i", { class: "dot problem", "aria-hidden": "true" }));
+      })));
+    } else {
     nodes.push(heading(T.status));
     nodes.push(list(h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { class: "title", text: brief(src, s.now) }), longText && src.state !== "setup" ? h("small", { text: longText }) : null), dot(src))));
+    }
     if (src.state !== "setup") {
       nodes.push(list(C.switchRow({ label: T.useSource, checked: src.enabled, onChange: function (on) {
         call("/api/sources", { name: id, enabled: on }).then(load).then(function () { route(); }).catch(function () { load().then(route); });
@@ -227,16 +242,12 @@
       nodes.push(heading(T.steps));
       nodes.push(setupSteps(src, s));
     }
-    if (src.network && src.state !== "setup" && src.state !== "off") {
-      var seen = src.network.problems.map(function (k) { return T["net." + k] || k; });
-      var unknown = src.network.unknown.map(function (k) { return T["net.unknown." + k] || k; });
-      if (seen.length || unknown.length) {
-        nodes.push(heading(T.problemsTitle));
-        nodes.push(list.apply(null, seen.map(function (t) { return h("div", { class: "row" }, h("span", { class: "title", text: t })); })
-          .concat(unknown.length ? [h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { class: "title", text: unknown.join(", ") }), h("small", { text: T.unknownNote })))] : [])));
-      }
+    if (net) {
+      var unknown = net.unknown.map(function (k) { return T["net.unknown." + k] || k; });
+      if (unknown.length) nodes.push(list(h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { class: "title", text: unknown.join(", ") }), h("small", { text: T.unknownNote })))));
+      var named = { "one.one.one.one": T.host_cf, "dns.google": T.host_gg };
       nodes.push(heading(T.measuredTo));
-      nodes.push(list(h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { class: "title", text: src.network.targets.join(", ") }), h("small", { text: T.measuredNote })))));
+      nodes.push(list(h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { class: "title", text: net.targets.map(function (t) { return named[t] ? named[t] + " (" + t + ")" : t; }).join(", ") }), h("small", { text: T.measuredNote })))));
     }
     nodes.push(heading(T.about));
     nodes.push(list(h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { text: T["about." + id] }), h("small", { text: T.howOften + ": " + T["every." + id] })))));

@@ -13,7 +13,10 @@
   check every 6 hours. The phone shows what it measures to, the current problems and checks
   that could not run; Studio *Thuis* shows one card only for a lasting problem or one just
   solved, and yields the slot to a due bin card. New `--network-state` option of
-  `morning_studio` and `--defaults` of `network_check`.
+  `morning_studio` and `--defaults` of `network_check`. A bad run is re-measured after 5
+  minutes (30 minutes after an hour of trouble); problems are dated by their first bad
+  measurement; "no internet" outranks the bin card (both show when due) and silences the
+  per-source problems on the phone ("Wacht op internet").
 - Habiwise runs as a service (#99, first increment). `python -m habiwise.serve`
   refreshes weather, news, radar, Zonneplan and Growatt on their own rhythms (commute
   only after an explicit opt-in and inside the routine window), serves Morning Studio

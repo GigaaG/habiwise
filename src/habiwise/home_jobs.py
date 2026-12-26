@@ -164,15 +164,17 @@ def build_jobs(home: Path) -> list[Job]:
     if choose["waste"] and _has_dutch_address(home / HOUSEHOLD):
         jobs.append(Job("waste", EVERY["waste"], studio("--refresh-waste")))
     if choose["network"]:
-        settings = (
-            [str(home / NETWORK)] if (home / NETWORK).is_file() else ["--defaults"]
-        )
+        config_file = home / NETWORK if (home / NETWORK).is_file() else None
+        settings = [str(config_file)] if config_file else ["--defaults"]
         jobs.append(
             Job(
                 "network",
                 EVERY["network"],
                 lambda: invoke(
                     network_check.main, [*settings, "--state", str(network_state)]
+                ),
+                after_success=lambda: network_check.service_interval(
+                    config_file, network_state
                 ),
             )
         )
@@ -236,6 +238,8 @@ def describe(
     """What the settings screen says about each source, as codes the screen words."""
     chosen = enabled_sources(home)
     ran = {str(item["name"]): item for item in report}
+    detail = _network_detail(home, now) if chosen["network"] else None
+    internet_down = bool(detail and "internet-unreachable" in detail["problems"])  # type: ignore[operator]
     result: list[dict[str, object]] = []
     for name in SOURCES:
         entry: dict[str, object] = {"id": name, "enabled": chosen[name]}
@@ -264,9 +268,13 @@ def describe(
                 entry["next"] = job["next"]
                 if not job["ok"]:
                     entry["reason"] = _reason(str(job["message"]))
+        if internet_down and name != "network" and state in ("problem", "nodata"):
+            # One cause, one message: the network source says there is no internet.
+            state = "offline"
+            entry.pop("reason", None)
         entry["state"] = state
-        if name == "network":
-            entry["network"] = _network_detail(home, now)
+        if name == "network" and detail is not None:
+            entry["network"] = detail
         result.append(entry)
     return result
 

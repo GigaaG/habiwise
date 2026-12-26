@@ -18,7 +18,7 @@ import re
 import statistics
 import tempfile
 import tomllib
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -104,6 +104,8 @@ class Finding:
     action: str
     evidence: tuple[str, ...]
     first_seen: datetime
+    since: datetime
+    """When the first bad measurement of this problem was taken (`first_seen` is when it was recognised)."""
     last_seen: datetime
     recovered: datetime | None = None
     notified_severity: Severity | None = None
@@ -197,11 +199,52 @@ class State:
         return self.runs[-1][0].time if self.runs and self.runs[-1] else None
 
 
+RECHECK: Final = timedelta(minutes=5)
+RECHECK_SLOW: Final = timedelta(minutes=30)
+RECHECK_SLOW_AFTER: Final = timedelta(hours=1)
+MAX_RUNS: Final = 400
+"""History cap, so a long outage measured every few minutes cannot grow the file."""
+SCHEDULE_GRACE: Final = timedelta(minutes=2)
+"""A scheduler that fires a moment early must not skip a whole interval."""
+
+
+def _needs_recheck(run: list[Measurement], thresholds: Thresholds) -> bool:
+    latency = _latency(run)
+    ratio = _failure_ratio(run)
+    return (
+        any(m.outcome is Outcome.FAILED for m in run)
+        or (ratio is not None and ratio >= thresholds.failure_ratio)
+        or (latency is not None and latency > thresholds.latency_ms)
+    )
+
+
+def next_interval(state: State, config: NetworkConfig) -> timedelta:
+    """Time to the next run: the configured interval when all is well, a short one while
+    something looks wrong, so a fault is confirmed and a recovery noticed within minutes.
+
+    After an hour of trouble the rhythm relaxes to half an hour, so a long outage does
+    not mean hundreds of measurements a day. Nothing wrong at all keeps the interval.
+    """
+    normal = timedelta(hours=config.interval_hours)
+    if not state.runs or not state.runs[-1]:
+        return normal
+    open_ = [
+        f
+        for f in state.findings.values()
+        if f.recovered is None and f.severity is not Severity.INFO
+    ]
+    if not open_ and not _needs_recheck(state.runs[-1], config.thresholds):
+        return normal
+    last = state.runs[-1][0].time
+    trouble_since = min((f.since for f in open_), default=last)
+    return RECHECK_SLOW if last - trouble_since > RECHECK_SLOW_AFTER else RECHECK
+
+
 def is_due(state: State, now: datetime, config: NetworkConfig) -> bool:
     last = state.last_run
     return (
         last is None
-        or now - last >= timedelta(hours=config.interval_hours)
+        or now - last >= next_interval(state, config) - SCHEDULE_GRACE
         or now < last
     )
 
@@ -240,6 +283,7 @@ def save_state(state: State, path: Path) -> None:
                 "action": f.action,
                 "evidence": [redact(e) for e in f.evidence],
                 "first_seen": f.first_seen.isoformat(),
+                "since": f.since.isoformat(),
                 "last_seen": f.last_seen.isoformat(),
                 "recovered": _iso(f.recovered),
                 "notified_severity": f.notified_severity,
@@ -291,6 +335,7 @@ def load_state(path: Path) -> State:
                 f["action"],
                 tuple(f["evidence"]),
                 datetime.fromisoformat(f["first_seen"]),
+                datetime.fromisoformat(f["since"]),
                 datetime.fromisoformat(f["last_seen"]),
                 _when(f["recovered"]),
                 Severity(f["notified_severity"]) if f["notified_severity"] else None,
@@ -354,9 +399,29 @@ def summary(run: list[Measurement]) -> dict[str, float | None]:
     return {"latencyMs": _latency(run), "failureRatio": _failure_ratio(run)}
 
 
+type Problem = tuple[Severity, Confidence, str, str, tuple[str, ...], datetime]
+
+
+def _since(
+    runs: list[list[Measurement]], bad: Callable[[list[Measurement]], bool | None]
+) -> datetime:
+    """Time of the first bad run in the unbroken streak that ends with the latest run.
+
+    A run that could not judge (None) neither breaks nor extends the streak.
+    """
+    first = runs[-1][0].time
+    for run in reversed(runs):
+        verdict = bad(run)
+        if verdict is False:
+            break
+        if verdict is True and run:
+            first = run[0].time
+    return first
+
+
 def evaluate(
     runs: list[list[Measurement]], thresholds: Thresholds
-) -> dict[str, tuple[Severity, Confidence, str, str, tuple[str, ...]]]:
+) -> dict[str, Problem]:
     """Judge the history. Returns the problems that exist now, keyed for deduplication.
 
     Needs `consecutive_runs` bad runs in a row, so one glitch is not a finding, and
@@ -367,7 +432,7 @@ def evaluate(
     n = thresholds.consecutive_runs
     latest = runs[-1]
     time = latest[0].time.isoformat(timespec="minutes") if latest else "unknown time"
-    found: dict[str, tuple[Severity, Confidence, str, str, tuple[str, ...]]] = {}
+    found: dict[str, Problem] = {}
 
     offline = [None if (r := _reachable(run)) is None else not r for run in runs[-n:]]
     if _persisting(offline, n):
@@ -378,6 +443,7 @@ def evaluate(
             "Check the modem, cable and power. If the modem shows no fault, "
             "contact the provider.",
             (f"Every reachability check failed in the last {n} runs, up to {time}.",),
+            _since(runs, lambda r: None if (x := _reachable(r)) is None else not x),
         )
     reachable = _reachable(latest)
 
@@ -387,10 +453,11 @@ def evaluate(
             Severity.WARNING,
             Confidence.CONFIRMED,
             "Name lookups fail while the internet is reachable",
-            "Try another DNS server on the router or modem, or restart the router.",
+            "Try restarting the router, or choose another DNS server on the router or modem.",
             (
                 f"DNS lookups failed in the last {n} runs while hosts stayed reachable, up to {time}.",
             ),
+            _since(runs, lambda r: _dns_failed(r) if _reachable(r) else None),
         )
 
     slow = [
@@ -406,6 +473,12 @@ def evaluate(
             "Check for heavy use, Wi-Fi congestion or distance to the access point.",
             (
                 f"Median connect time {value:.0f} ms, above {thresholds.latency_ms:.0f} ms in the last {n} runs, up to {time}.",
+            ),
+            _since(
+                runs,
+                lambda r: (
+                    None if (v := _latency(r)) is None else v > thresholds.latency_ms
+                ),
             ),
         )
     elif len(runs) >= 6:
@@ -423,6 +496,7 @@ def evaluate(
                     (
                         f"Median connect time {now:.0f} ms over the last 3 runs against {base:.0f} ms before, up to {time}.",
                     ),
+                    runs[-3][0].time,
                 )
 
     lossy = [
@@ -440,6 +514,14 @@ def evaluate(
                 f"{ratio:.0%} of connection attempts failed in the last {n} runs, up to {time}. "
                 "This counts TCP connections, not ICMP packet loss.",
             ),
+            _since(
+                runs,
+                lambda r: (
+                    None
+                    if (v := _failure_ratio(r)) is None
+                    else v >= thresholds.failure_ratio
+                ),
+            ),
         )
     return found
 
@@ -447,52 +529,29 @@ def evaluate(
 def update_findings(state: State, now: datetime, thresholds: Thresholds) -> None:
     """Open, refresh or recover findings from the history."""
     current = evaluate(state.runs, thresholds)
-    for key, (severity, confidence, title, action, evidence) in current.items():
+    for key, (severity, confidence, title, action, evidence, since) in current.items():
         old = state.findings.get(key)
-        if old and old.recovered is None:
-            state.findings[key] = Finding(
-                key,
-                severity,
-                confidence,
-                title,
-                action,
-                tuple(redact(e) for e in evidence),
-                old.first_seen,
-                now,
-                None,
-                old.notified_severity,
-                False,
-            )
-        else:  # new, or back after a recovery
-            state.findings[key] = Finding(
-                key,
-                severity,
-                confidence,
-                title,
-                action,
-                tuple(redact(e) for e in evidence),
-                now,
-                now,
-            )
+        keep = old is not None and old.recovered is None
+        state.findings[key] = Finding(
+            key,
+            severity,
+            confidence,
+            title,
+            action,
+            tuple(redact(e) for e in evidence),
+            first_seen=old.first_seen if old and keep else now,
+            since=min(old.since, since) if old and keep else since,
+            last_seen=now,
+            notified_severity=old.notified_severity if old and keep else None,
+        )
     # Recover only on a clean, known run; an unknown run leaves the finding open.
     latest = state.runs[-1] if state.runs else []
+    solved_at = latest[0].time if latest else now
     for key, old in list(state.findings.items()):
         if key in current or old.recovered is not None:
             continue
         if _can_judge(key, latest):
-            state.findings[key] = Finding(
-                key,
-                old.severity,
-                old.confidence,
-                old.title,
-                old.action,
-                old.evidence,
-                old.first_seen,
-                old.last_seen,
-                now,
-                old.notified_severity,
-                False,
-            )
+            state.findings[key] = replace(old, recovered=solved_at)
 
 
 _CHECK_FOR = {
@@ -545,7 +604,7 @@ def record_run(
     """Add one run, update findings, prune old history and return due notifications."""
     state.runs.append(measurements)
     cutoff = now - timedelta(days=HISTORY_DAYS)
-    state.runs[:] = [r for r in state.runs if r and r[0].time >= cutoff]
+    state.runs[:] = [r for r in state.runs if r and r[0].time >= cutoff][-MAX_RUNS:]
     update_findings(state, now, config.thresholds)
     state.findings = {
         k: f
