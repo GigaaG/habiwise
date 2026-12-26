@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from habiwise.network_health import (
+    NetworkConfig,
     Notification,
     Probe,
     is_due,
@@ -26,9 +27,15 @@ from habiwise.network_probe import StandardProbe
 
 
 def run(
-    config_path: Path, state_path: Path, *, force: bool, probe: Probe, now: datetime
+    config_path: Path | None,
+    state_path: Path,
+    *,
+    force: bool,
+    probe: Probe,
+    now: datetime,
 ) -> list[Notification]:
-    config = load_config(config_path)
+    """`config_path` None means the built-in settings (the home service's switch opts in)."""
+    config = load_config(config_path) if config_path else NetworkConfig()
     state = load_state(state_path)
     if not force and not is_due(state, now, config):
         return []
@@ -53,10 +60,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__.splitlines()[0] if __doc__ else None
     )
-    parser.add_argument("config", type=Path)
+    parser.add_argument("config", type=Path, nargs="?", default=None)
+    parser.add_argument(
+        "--defaults",
+        action="store_true",
+        help="use the built-in settings instead of a file (the home service uses this)",
+    )
     parser.add_argument("--state", type=Path, default=Path("network-state.local.json"))
     parser.add_argument("--force", action="store_true", help="run even if not yet due")
     args = parser.parse_args(argv)
+    if (args.config is None) == (not args.defaults):
+        parser.error("give either a configuration file or --defaults")
     try:
         due = run(
             args.config,

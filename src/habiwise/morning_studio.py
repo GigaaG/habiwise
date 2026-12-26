@@ -30,6 +30,7 @@ from habiwise import (
     here_routing,
     knmi_radar,
     local_credentials,
+    network_briefing,
     news_briefing,
     pdok_brt,
     precipitation_briefing,
@@ -101,6 +102,7 @@ def build_snapshot(
     waste: Mapping[str, object] | None = None,
     waste_last_refresh: Mapping[str, object] | None = None,
     waste_missing: str = "not-configured",
+    network: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """Describe the solar day, stored weather and cached prices at `now`."""
     profile = load_home_profile(config)
@@ -152,6 +154,8 @@ def build_snapshot(
     snapshot["waste"] = waste_briefing.build(
         waste, waste_last_refresh, now, timezone, routines, missing=waste_missing
     )
+    if network is not None:
+        snapshot["network"] = dict(network)
     return snapshot
 
 
@@ -447,6 +451,14 @@ def main(
         "docs/integrations/hvc.md",
     )
     parser.add_argument(
+        "--network-state",
+        type=Path,
+        default=None,
+        help="Network health state file written by habiwise.network_check: adds a "
+        "network block (only a lasting problem or a solved one becomes a card); "
+        "nothing is measured here",
+    )
+    parser.add_argument(
         "--refresh-radar",
         action="store_true",
         help="Request the KNMI two-hour radar nowcast once (a file listing and one "
@@ -694,6 +706,11 @@ def main(
         waste=waste_record,
         waste_last_refresh=waste_last,
         waste_missing=waste_missing,
+        network=(
+            network_briefing.from_file(args.network_state, evaluated)
+            if args.network_state
+            else None
+        ),
     )
     try:
         write_snapshot(args.output_dir, snapshot)

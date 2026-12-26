@@ -864,6 +864,22 @@
   var DAY_MS = 86400000;
   function dayNumber(date) { return Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) / DAY_MS; }
 
+  // ---- network health (habiwise.network_briefing) ------------------------------------
+  // The snapshot says only whether a lasting problem exists or one was just solved;
+  // a healthy, unknown or old reading yields null and Thuis shows nothing.
+  function liveNetwork(ln, timeZone) {
+    if (!ln || ln.provenance !== "real" || !ln.card) return null;
+    var c = ln.card;
+    var at = function (iso) {
+      return new Intl.DateTimeFormat("nl-NL", { timeZone: timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+    };
+    return {
+      kind: c.kind, key: c.key, severity: c.severity || null, since: at(c.since), more: c.more || 0,
+      latencyMs: c.latencyMs == null ? null : Math.round(c.latencyMs),
+      failurePct: c.failureRatio == null ? null : Math.round(c.failureRatio * 100),
+    };
+  }
+
   /** null when no calendar is configured: Thuis then says nothing about waste. */
   function liveWaste(lw, now, today) {
     if (!lw || (lw.provenance === "unavailable" && lw.reason === "not-configured")) return null;
@@ -1121,6 +1137,7 @@
     var commuteStale = commuteLive && commuteLive.provenance.status === "stale" ? [commuteLive.advice] : [];
     var wasteLive = liveWaste(live.waste, now, local.date);
     household.waste = wasteLive;
+    household.network = liveNetwork(live.network, zone.timeZone);
     // A bin card is time-critical (the collection is tonight or this morning), so it leads the other cautions.
     var morningAdvice = (wasteLive ? wasteLive.cards : []).concat(weather.advice, household.advice, commuteStale)
       .map(function (a, i) { return { advice: a, i: i }; })

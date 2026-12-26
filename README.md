@@ -81,13 +81,6 @@ privacy-focused home intelligence.
   provider's API is unofficial. No background collection or control.
   [Zonneplan guide](docs/integrations/zonneplan.md)
 - **Household Information:** Retrieve address-specific HVC waste collection
-  dates. Standalone connectivity was verified for one household; recurring
-  automated use remains pending provider clarification. [HVC integration](docs/integrations/hvc.md)
-- **Network health (early, opt-in):** A scheduled command checks every 3 or 6 hours
-  that the internet is reachable, how fast connections start, how many attempts fail and
-  whether name lookups work, keeps a small local history and prints a note only when a
-  problem lasts or recovers. Verified with simulated measurements only; no modem or
-  router data yet. [Network health guide](docs/integrations/network-health.md)
   dates. Morning Studio shows them as a card the evening before and the morning
   of a collection ("GFT buiten zetten") and, on *Thuis*, one card
   beside the charts on those two moments (nothing about waste on other days). A calendar that is out of date, from another
@@ -96,6 +89,11 @@ privacy-focused home intelligence.
   maintainer, HVC's own conditions remain unconfirmed, the home service asks twice a day and a manual run stays opt-in
   (`--refresh-waste`, at most every 12 hours).
   [HVC integration](docs/integrations/hvc.md)
+- **Network health (early, opt-in):** Every 6 hours (or 3, with the command) Habiwise
+  checks that the internet is reachable, how fast connections start, how many attempts fail
+  and whether name lookups work. The home service has a *Netwerk* switch (off by default) on
+  the phone; Morning Studio *Thuis* shows a card only for a problem that lasts or was just
+  solved. Verified with simulated measurements only; no modem or router data yet. [Network health guide](docs/integrations/network-health.md)
 - **Morning Studio prototype:** A calm, TV-style Dutch morning briefing in
   Edge. Its **Vandaag** mode shows your actual forecast, sunrise and sunset and
   Zonneplan electricity prices with clothing, umbrella, frost, dishwasher and

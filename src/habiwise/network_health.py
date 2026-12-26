@@ -349,6 +349,11 @@ def _persisting(flags: list[bool | None], count: int) -> bool:
     return len(flags) >= count and all(flag is True for flag in flags[-count:])
 
 
+def summary(run: list[Measurement]) -> dict[str, float | None]:
+    """The two numbers a screen may quote from a run; None when it has no such value."""
+    return {"latencyMs": _latency(run), "failureRatio": _failure_ratio(run)}
+
+
 def evaluate(
     runs: list[list[Measurement]], thresholds: Thresholds
 ) -> dict[str, tuple[Severity, Confidence, str, str, tuple[str, ...]]]:

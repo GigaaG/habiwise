@@ -9,6 +9,11 @@
   recovery, once each. A failed check is unknown, never healthy. Addresses and registered
   secrets are redacted before anything is stored. No modem or router adapter yet;
   see `docs/integrations/network-health.md`.
+- Network health in the home service (#106): a *Netwerk* source, off by default, runs the
+  check every 6 hours. The phone shows what it measures to, the current problems and checks
+  that could not run; Studio *Thuis* shows one card only for a lasting problem or one just
+  solved, and yields the slot to a due bin card. New `--network-state` option of
+  `morning_studio` and `--defaults` of `network_check`.
 - Habiwise runs as a service (#99, first increment). `python -m habiwise.serve`
   refreshes weather, news, radar, Zonneplan and Growatt on their own rhythms (commute
   only after an explicit opt-in and inside the routine window), serves Morning Studio

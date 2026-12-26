@@ -687,6 +687,8 @@ button:focus { outline: none; }
 .waste-copy .eyebrow { text-transform: none; letter-spacing: 0; }
 .waste-copy h3 { font: var(--title-3); margin: 0; }
 .waste-copy p { margin: 0; font: var(--callout); color: var(--label-secondary); }
+.net-card .badge-icon { color: var(--tone); background: color-mix(in srgb, var(--tone) 22%, transparent); }
+.waste-copy .net-since { color: var(--label-tertiary, var(--label-secondary)); }
 .waste-copy .waste-age { display: flex; align-items: center; gap: 10px; margin-top: 8px; font: var(--caption-1); color: var(--color-orange); }
 .h-split .chart { min-width: 0; }
 .waste-copy .waste-do { color: var(--tone-caution); font-weight: 600; margin-top: 8px; }

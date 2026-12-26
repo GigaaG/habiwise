@@ -8,7 +8,7 @@
       welcome: "Welkom bij Habiwise", welcomeSub: "Begin met het adres van je huis. Daarna haalt Habiwise zelf het weer, nieuws en de stroomprijzen op.", start: "Stel je huis in",
       myHome: "Mijn huis", homeAddress: "Thuisadres", workRoutines: "Werk en routines", news: "Nieuws", solar: "Zonnepanelen", solarSub: "Daken en dakrichting", appliances: "Apparaten", appliancesSub: "Wasmachine, droger, vaatwasser en meer",
       data: "Gegevens", devices: "Gekoppelde apparaten", studio: "Morning Studio bekijken", noDevices: "Nog geen gekoppelde apparaten.", notSet: "Niet ingesteld", isSet: "Ingesteld", needHomeFirst: "Stel eerst je huis in",
-      weather: "Weer", newsSource: "Nieuws", radar: "Regenradar", zonneplan: "Zonneplan", growatt: "Growatt", commute: "Woon-werk", waste: "Afvalkalender",
+      weather: "Weer", newsSource: "Nieuws", radar: "Regenradar", zonneplan: "Zonneplan", growatt: "Growatt", commute: "Woon-werk", waste: "Afvalkalender", network: "Netwerk",
       sUpdated: "Bijgewerkt", sFirst: "Wordt opgehaald", sNoData: "Nog geen gegevens", sProblem: "Lukt nu niet", sOff: "Uit", sKey: "Sleutel nodig", sFile: "Nog niet ingesteld", sLogin: "Inloggen nodig", sPackage: "Pakket nodig", sHome: "Stel je huis in", sWindow: "Wacht op de ochtend", sWork: "Werkadres nodig",
       today: "vandaag", useSource: "Gebruik deze bron", about: "Wat is dit?", howOften: "Hoe vaak", steps: "Zo zet je het aan", status: "Status",
       noDataLong: "Habiwise heeft nog geen actuele gegevens van deze bron.", problemLong: "Het ophalen lukt nu niet.", offLong: "Deze bron staat uit. Er worden geen gegevens opgehaald.", firstLong: "Habiwise haalt deze bron voor het eerst op.", windowLong: "Woon-werkadvies wordt alleen opgehaald in het ochtendvenster van je routines.",
@@ -21,6 +21,10 @@
       "about.growatt": "Wat je zonnepanelen werkelijk opwekken, uit je Growatt-account. Alleen lezen.", "every.growatt": "Elke 15 minuten.",
       "about.commute": "Reistijd en verkeer onderweg naar je werk. Elke keer worden er betaalde routeverzoeken gedaan, daarom staat dit standaard uit.", "every.commute": "Elke 10 minuten, alleen in het ochtendvenster van je routines.",
       "about.waste": "De ophaaldagen van HVC voor jouw adres. Habiwise vraagt dit hooguit twee keer per dag.", "every.waste": "Twee keer per dag.",
+      "about.network": "Habiwise kijkt of je internet bereikbaar, snel en stabiel is en of namen worden opgezocht. Er wordt geen verkeer van je netwerk bekeken. In Morning Studio zie je alleen iets als een probleem blijft of net is opgelost.", "every.network": "Elke 6 uur.",
+      sAllGood: "Alles in orde", sPartial: "Niet alles gemeten", problemOne: "1 probleem", problemMany: " problemen", measuredTo: "Meet naar", measuredNote: "Dit zijn de enige adressen waar Habiwise naartoe meet.", problemsTitle: "Wat Habiwise ziet", unknownNote: "Een controle kon niet worden uitgevoerd. Dat telt niet als in orde.",
+      "net.internet-unreachable": "Internet niet bereikbaar", "net.dns-failing": "Namen worden niet gevonden", "net.latency-high": "Verbindingen starten traag", "net.connections-unstable": "Veel verbindingen mislukken",
+      "net.unknown.reachability": "bereikbaarheid", "net.unknown.latency": "snelheid", "net.unknown.connect_failures": "stabiliteit", "net.unknown.dns": "namen opzoeken",
       stepFile: "Open de map van Habiwise op de computer waar Habiwise draait en maak dit bestand:", stepKeyOpen: "Open op de computer waar Habiwise draait het bestand .local.env in de map van Habiwise.", stepKeyAdd: "Voeg een regel toe met je eigen sleutel:", stepKeyDone: "Binnen een minuut pakt Habiwise het zelf op. De sleutel gaat nooit via je telefoon.", stepPkg: "Installeer het ontbrekende pakket op de computer:",
       stepLogin1: "Open een terminal op de computer waar Habiwise draait, in de map .habiwise in je gebruikersmap.", stepLogin2: "Voer dit uit en vul de code in die Zonneplan per e-mail stuurt:", stepLoginWhy: "Inloggen gaat bewust niet via je telefoon: de verbinding is niet versleuteld.",
       toHome: "Stel je huis in", toWork: "Stel je werkadres in", toNews: "Kies je nieuwsbronnen",
@@ -37,7 +41,7 @@
       welcome: "Welcome to Habiwise", welcomeSub: "Start with your home address. Habiwise then fetches the weather, news and electricity prices by itself.", start: "Set up your home",
       myHome: "My home", homeAddress: "Home address", workRoutines: "Work and routines", news: "News", solar: "Solar panels", solarSub: "Roofs and their direction", appliances: "Appliances", appliancesSub: "Washer, dryer, dishwasher and more",
       data: "Data", devices: "Paired devices", studio: "View Morning Studio", noDevices: "No paired devices yet.", notSet: "Not set", isSet: "Set", needHomeFirst: "Set up your home first",
-      weather: "Weather", newsSource: "News", radar: "Rain radar", zonneplan: "Zonneplan", growatt: "Growatt", commute: "Commute", waste: "Waste calendar",
+      weather: "Weather", newsSource: "News", radar: "Rain radar", zonneplan: "Zonneplan", growatt: "Growatt", commute: "Commute", waste: "Waste calendar", network: "Network",
       sUpdated: "Updated", sFirst: "Fetching", sNoData: "No data yet", sProblem: "Not working now", sOff: "Off", sKey: "Key needed", sFile: "Not set up", sLogin: "Login needed", sPackage: "Package needed", sHome: "Set up your home", sWindow: "Waiting for the morning", sWork: "Work address needed",
       today: "today", useSource: "Use this source", about: "What is this?", howOften: "How often", steps: "How to turn it on", status: "Status",
       noDataLong: "Habiwise has no current data from this source yet.", problemLong: "Fetching does not work right now.", offLong: "This source is off. Nothing is fetched.", firstLong: "Habiwise is fetching this source for the first time.", windowLong: "Commute advice is only fetched in the morning window of your routines.",
@@ -50,6 +54,10 @@
       "about.growatt": "What your solar panels actually produce, from your Growatt account. Read only.", "every.growatt": "Every 15 minutes.",
       "about.commute": "Travel time and traffic on the way to work. Each fetch makes paid route requests, so this is off by default.", "every.commute": "Every 10 minutes, only in the morning window of your routines.",
       "about.waste": "HVC collection days for your address. Habiwise asks at most twice a day.", "every.waste": "Twice a day.",
+      "about.network": "Habiwise checks whether your internet is reachable, fast and stable and whether names are found. No traffic from your network is looked at. Morning Studio only shows something when a problem lasts or has just been solved.", "every.network": "Every 6 hours.",
+      sAllGood: "All good", sPartial: "Not everything measured", problemOne: "1 problem", problemMany: " problems", measuredTo: "Measures to", measuredNote: "These are the only addresses Habiwise measures to.", problemsTitle: "What Habiwise sees", unknownNote: "A check could not run. That does not count as fine.",
+      "net.internet-unreachable": "Internet not reachable", "net.dns-failing": "Names are not found", "net.latency-high": "Connections are slow to start", "net.connections-unstable": "Many connections fail",
+      "net.unknown.reachability": "reachability", "net.unknown.latency": "speed", "net.unknown.connect_failures": "stability", "net.unknown.dns": "name lookups",
       stepFile: "Open Habiwise's folder on the computer where Habiwise runs and create this file:", stepKeyOpen: "On the computer where Habiwise runs, open the file .local.env in Habiwise's folder.", stepKeyAdd: "Add a line with your own key:", stepKeyDone: "Habiwise picks it up within a minute. The key never travels through your phone.", stepPkg: "Install the missing package on the computer:",
       stepLogin1: "Open a terminal on the computer where Habiwise runs, in the .habiwise folder in your user folder.", stepLogin2: "Run this and enter the code Zonneplan emails you:", stepLoginWhy: "Logging in deliberately does not happen on your phone: the connection is not encrypted.",
       toHome: "Set up your home", toWork: "Set up your work address", toNews: "Choose your news sources",
@@ -132,7 +140,14 @@
   // ---- source status --------------------------------------------------------
   function brief(src, now) {
     switch (src.state) {
-      case "ok": return T.sUpdated + " " + clock(src.lastRun);
+      case "ok":
+        if (src.network) {
+          var n = src.network.problems.length;
+          if (n) return n === 1 ? T.problemOne : n + T.problemMany;
+          if (src.network.unknown.length) return T.sPartial;
+          return T.sAllGood + " · " + clock(src.lastRun);
+        }
+        return T.sUpdated + " " + clock(src.lastRun);
       case "nodata": return T.sNoData;
       case "problem": return T.sProblem;
       case "off": return T.sOff;
@@ -148,7 +163,7 @@
   }
   function dot(src) {
     // Only what needs attention gets a mark; a working source stays quiet.
-    return src.state === "problem" ? h("i", { class: "dot problem", "aria-hidden": "true" }) : null;
+    return src.state === "problem" || (src.network && src.network.problems.length) ? h("i", { class: "dot problem", "aria-hidden": "true" }) : null;
   }
 
   // ---- pages ----------------------------------------------------------------
@@ -211,6 +226,17 @@
     } else {
       nodes.push(heading(T.steps));
       nodes.push(setupSteps(src, s));
+    }
+    if (src.network && src.state !== "setup" && src.state !== "off") {
+      var seen = src.network.problems.map(function (k) { return T["net." + k] || k; });
+      var unknown = src.network.unknown.map(function (k) { return T["net.unknown." + k] || k; });
+      if (seen.length || unknown.length) {
+        nodes.push(heading(T.problemsTitle));
+        nodes.push(list.apply(null, seen.map(function (t) { return h("div", { class: "row" }, h("span", { class: "title", text: t })); })
+          .concat(unknown.length ? [h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { class: "title", text: unknown.join(", ") }), h("small", { text: T.unknownNote })))] : [])));
+      }
+      nodes.push(heading(T.measuredTo));
+      nodes.push(list(h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { class: "title", text: src.network.targets.join(", ") }), h("small", { text: T.measuredNote })))));
     }
     nodes.push(heading(T.about));
     nodes.push(list(h("div", { class: "row" }, h("span", { class: "grow" }, h("span", { text: T["about." + id] }), h("small", { text: T.howOften + ": " + T["every." + id] })))));

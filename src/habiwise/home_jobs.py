@@ -23,6 +23,9 @@ from habiwise import (
     knmi_radar,
     local_credentials,
     morning_studio,
+    network_briefing,
+    network_check,
+    network_health,
     zonneplan,
     zonneplan_cache,
 )
@@ -36,6 +39,8 @@ SOLAR = "solar.local.toml"
 NEWS = "news.local.toml"
 COMMUTE = "commute.local.toml"
 ROUTINES = "routines.local.toml"
+NETWORK = "network.local.toml"
+"""Optional: targets and thresholds. Without it the built-in settings apply."""
 RADAR = "radar.local.toml"
 SETTINGS = "runtime.local.toml"
 DATA = "data"
@@ -48,9 +53,11 @@ DEFAULT_SOURCES = {
     "growatt": True,
     "commute": False,
     "waste": True,
+    "network": False,
 }
 """Commute stays off until the household turns it on in `runtime.local.toml`: it
-makes paid HERE requests. The maintainer allowed the automatic HVC waste lookup
+makes paid HERE requests. Network checks are opt-in as well: they contact public hosts
+(see `network_health.NetworkConfig`). The maintainer allowed the automatic HVC waste lookup
 (2026-12-26); it runs twice a day and the phone can switch it off."""
 
 EVERY = {
@@ -61,6 +68,7 @@ EVERY = {
     "news": timedelta(minutes=30),
     "commute": timedelta(minutes=10),
     "waste": timedelta(hours=12),
+    "network": timedelta(hours=network_health.DEFAULT_INTERVAL_HOURS),
     "snapshot": timedelta(minutes=5),
 }
 """The slowest rhythm the providers' own limits allow, or slower; never faster."""
@@ -111,6 +119,9 @@ def build_jobs(home: Path) -> list[Job]:
     ):
         if (home / name).is_file():
             common += [flag, str(home / name)]
+    network_state = data / network_briefing.STATE_NAME
+    if choose["network"]:
+        common += ["--network-state", str(network_state)]
     commute_on = choose["commute"] and (home / COMMUTE).is_file()
     if commute_on:
         common += ["--commute", str(home / COMMUTE)]
@@ -152,6 +163,19 @@ def build_jobs(home: Path) -> list[Job]:
         )
     if choose["waste"] and _has_dutch_address(home / HOUSEHOLD):
         jobs.append(Job("waste", EVERY["waste"], studio("--refresh-waste")))
+    if choose["network"]:
+        settings = (
+            [str(home / NETWORK)] if (home / NETWORK).is_file() else ["--defaults"]
+        )
+        jobs.append(
+            Job(
+                "network",
+                EVERY["network"],
+                lambda: invoke(
+                    network_check.main, [*settings, "--state", str(network_state)]
+                ),
+            )
+        )
     jobs.append(Job("snapshot", EVERY["snapshot"], studio()))
     return jobs
 
@@ -184,7 +208,16 @@ def _timezone(home: Path) -> tzinfo:
     return profile.timezone if profile else ZoneInfo("Europe/Amsterdam")
 
 
-SOURCES = ("weather", "news", "radar", "zonneplan", "growatt", "commute", "waste")
+SOURCES = (
+    "weather",
+    "news",
+    "radar",
+    "zonneplan",
+    "growatt",
+    "commute",
+    "waste",
+    "network",
+)
 
 
 def write_enabled(home: Path, name: str, enabled: bool) -> None:
@@ -232,8 +265,28 @@ def describe(
                 if not job["ok"]:
                     entry["reason"] = _reason(str(job["message"]))
         entry["state"] = state
+        if name == "network":
+            entry["network"] = _network_detail(home, now)
         result.append(entry)
     return result
+
+
+def _network_detail(home: Path, now: datetime) -> dict[str, object]:
+    """What the network source measures and what it currently finds, as codes."""
+    try:
+        config = (
+            network_health.load_config(home / NETWORK)
+            if (home / NETWORK).is_file()
+            else network_health.NetworkConfig()
+        )
+    except (OSError, ValueError, tomllib.TOMLDecodeError):
+        config = network_health.NetworkConfig()
+    block = network_briefing.from_file(home / DATA / network_briefing.STATE_NAME, now)
+    return {
+        "targets": list(config.targets),
+        "problems": block.get("problems", []) if block["provenance"] == "real" else [],
+        "unknown": block.get("unknown", []),
+    }
 
 
 _BLOCKS = {
@@ -243,6 +296,7 @@ _BLOCKS = {
     "radar": "precipitation",
     "commute": "commute",
     "waste": "waste",
+    "network": "network",
 }
 
 

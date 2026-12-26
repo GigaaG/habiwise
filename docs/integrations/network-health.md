@@ -34,6 +34,23 @@ Connect failures are **not** ICMP packet loss and are labelled that way.
   are removed from everything stored or printed. No traffic content is read.
 - Messages go to standard output; delivery to a phone is not built yet.
 
+## In the home service
+
+Network is a source like the others, **off by default**. Switch *Netwerk* on in the
+phone's settings (or `network = true` in `runtime.local.toml`). The service then runs the
+check every 6 hours, with the built-in settings or `network.local.toml` when it exists
+(the same `[network]` table as above), and keeps the state in `data/network-state.json`.
+
+- **Phone:** the source page names the hosts it measures to, the current problems in plain
+  words and checks that could not run. The overview shows "Alles in orde", "1 probleem" or
+  "Niet alles gemeten". No hosts other than those listed are contacted.
+- **Studio:** *Thuis* shows one card, only when a problem has lasted (two runs) or was solved
+  in the last 6 hours. A healthy, unknown or old reading shows nothing. The snapshot's
+  `network` block carries codes, never addresses.
+- **One slot:** the card sits beside the charts, where the bin card appears. A due bin card
+  always wins (a collection moment is lost if missed); a network problem waits and shows when
+  the bin card is gone. The quiet "pick-up days unknown" flag yields to a network card.
+
 ## Not built yet (issue #106 stays open)
 
 Modem and router data (model, firmware, DOCSIS signal, devices, Wi-Fi, exposure,

@@ -516,6 +516,26 @@
     return WASTE_REASON[reason] || "De afvalkalender is niet beschikbaar.";
   }
 
+  // ---- network health: what Thuis says about a lasting problem or a solved one ----
+  var NETWORK_PROBLEM = {
+    "internet-unreachable": function () { return { title: "Geen internet", detail: "Controleer de modem en de kabel." }; },
+    "dns-failing": function () { return { title: "Websites worden niet gevonden", detail: "Internet werkt wel. Herstart de router." }; },
+    "latency-high": function (n) { return { title: "Internet is traag", detail: n.latencyMs ? "Verbindingen starten na " + n.latencyMs + " ms." : "Verbindingen starten traag." }; },
+    "connections-unstable": function (n) { return { title: "Het netwerk is onrustig", detail: (n.failurePct ? n.failurePct + "% van de verbindingen mislukt. " : "") + "Controleer wifi en kabels." }; },
+  };
+  var NETWORK_SOLVED = {
+    "internet-unreachable": "Internet werkt weer",
+    "dns-failing": "Websites worden weer gevonden",
+    "latency-high": "Internet is weer snel",
+    "connections-unstable": "Het netwerk is weer rustig",
+  };
+  function networkCard(n) {
+    if (n.kind === "solved") return { title: NETWORK_SOLVED[n.key] || "Het netwerk is weer in orde", detail: "Opgelost om " + n.since + "." };
+    var f = NETWORK_PROBLEM[n.key];
+    var text = f ? f(n) : { title: "Probleem met het netwerk", detail: "" };
+    return { title: text.title, detail: text.detail, since: "Vastgesteld om " + n.since, more: n.more ? "En nog " + n.more + (n.more === 1 ? " ander probleem" : " andere problemen") + "." : "" };
+  }
+
   var NEWS_REASON = {
     default: "Het nieuws is nu niet beschikbaar. Er worden geen voorbeeldberichten getoond.",
     "not-refreshed": "Er is nog geen nieuws opgehaald.",
@@ -576,6 +596,7 @@
     newsReason: NEWS_REASON,
     wasteReason: WASTE_REASON,
     wasteProblem: wasteProblem,
+    networkCard: networkCard,
     wasteDay: wasteDay,
     wasteDate: wasteDate,
     scenes: SCENES,
