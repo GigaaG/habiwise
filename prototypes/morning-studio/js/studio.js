@@ -126,6 +126,7 @@
     var b = state.briefing;
     var has = function (list) { return list.some(function (x) { return x.id === a.id; }); };
     if (has(b.household.advice)) return b.household.provenance;
+    if (a.kind === "waste-out" && b.household.waste) return b.household.waste.provenance;
     if (b.mobility && b.mobility.advice && b.mobility.advice.id === a.id) return b.mobility.provenance;
     return b.weather.provenance;
   }
@@ -556,6 +557,31 @@
     return "Vanaf " + until + " nog niet bekend, verwacht rond " + h.tariffs.tomorrow.publishedAround;
   }
 
+  // The waste calendar: the next collection days as tiles, honest about its age and its end.
+  // Nothing is drawn when no calendar is configured.
+  function wasteStrip(w) {
+    var head = '<header><div class="eyebrow">' + icon("waste") + "Afval</div>" + '<div class="waste-status">';
+    var note = "";
+    if (w.provenance.status === "unavailable") {
+      return '<div class="card waste-card is-unavailable">' + head + provChip(w.provenance) + "</div></header>" +
+        '<p class="waste-note">' + icon("info") + esc(nl.wasteReason[w.provenance.reason] || nl.wasteReason["not-refreshed"]) + "</p></div>";
+    }
+    if (w.provenance.status === "stale") note = "Opgehaald " + w.ageDays + " dagen geleden";
+    var tiles = w.days.slice(0, 4).map(function (d) {
+      var tag = d.out === "tonight" ? "Zet vanavond buiten" : d.out === "this-morning" ? "Zet nu buiten" : "";
+      return '<li class="' + (d.out ? "is-out" : "") + '"><span class="when">' + esc(nl.wasteDay(d.date, d.diff)) + "</span>" +
+        '<span class="what">' + esc(nl.cap(nl.list(d.names))) + "</span>" + (tag ? '<span class="tag">' + esc(tag) + "</span>" : "") + "</li>";
+    }).join("");
+    var foot = [];
+    var past = Date.parse(w.coveredUntil + "T23:59:59") < now().getTime();
+    if (past) foot.push("Het opgeslagen schema liep tot " + nl.wasteDate(w.coveredUntil) + ". Een nieuw schema is nog niet opgehaald of nog niet gepubliceerd.");
+    else if (w.endsSoon) foot.push((w.days.length ? "" : "Geen ophaaldagen meer in het bekende schema. ") + "HVC heeft het schema gepubliceerd tot " + nl.wasteDate(w.coveredUntil) + ". Daarna is nog niets bekend.");
+    return '<div class="card waste-card' + (w.provenance.status === "stale" ? " is-stale" : "") + '">' + head +
+      (note ? '<span class="waste-age">' + icon("clock") + esc(note) + "</span>" : provChip(w.provenance)) + "</div></header>" +
+      (tiles ? '<ul class="waste-days">' + tiles + "</ul>" : "") +
+      (foot.length ? '<p class="waste-note">' + icon("info") + esc(foot.join(" ")) + "</p>" : "") + "</div>";
+  }
+
   // Thuis lays itself out from what exists: advice cards, the price chart and the solar
   // chart are independent, and an unavailable source is one compact line.
   function renderHousehold(b) {
@@ -575,6 +601,8 @@
       var roomy = plan || h.advice.some(function (a) { return a.kind === "washer-postpone"; });
       add(solarOn ? (roomy ? "276px" : "232px") : "280px", '<div class="h-actions" style="--n:' + (cards.length + (plan ? 1 : 0)) + '">' + cards.join("") + "</div>");
     }
+
+    if (h.waste) add("auto", wasteStrip(h.waste));
 
     // One 24-hour window for both charts: the price chart's when it exists.
     var c = h.chart;

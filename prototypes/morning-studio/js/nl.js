@@ -201,8 +201,10 @@
             ? "De luchttemperatuur zakt tot " + deg(p.minC) + ". Wegdektemperaturen zijn niet beschikbaar, dus gladheid is mogelijk maar niet gemeten."
             : "Een wegdek onder nul maakt vooral niet-gestrooide wegen en fietspaden glad. De temperatuur komt vandaag nauwelijks boven nul.",
         };
-      case "waste":
       case "waste-out":
+        if (p.when) return wasteCard(p);
+      // falls through: the demonstration card
+      case "waste":
         return {
           title: "Zet de " + p.container + " buiten",
           detail: p.label + " wordt vandaag opgehaald. Vóór " + p.outBy + " aan de straat.",
@@ -467,6 +469,43 @@
     }
   }
 
+  // ---- waste calendar ---------------------------------------------------------
+  var DAY = ["zondag", "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag"];
+  var MONTH = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+  function dateParts(date) {
+    var d = new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))));
+    return { weekday: DAY[d.getUTCDay()], day: d.getUTCDate(), month: MONTH[d.getUTCMonth()] };
+  }
+  /** "Vandaag", "Morgen", else "di 5 jan": the label of a collection day. */
+  function wasteDay(date, diff) {
+    if (diff === 0) return "Vandaag";
+    if (diff === 1) return "Morgen";
+    var d = dateParts(date);
+    return cap(d.weekday.slice(0, 2)) + " " + d.day + " " + d.month.slice(0, 3);
+  }
+  function wasteDate(date) {
+    var d = dateParts(date);
+    return d.weekday + " " + d.day + " " + d.month;
+  }
+  function wasteCard(p) {
+    var many = p.names.length > 1;
+    var staleNote = p.staleDays ? ", volgens een schema van " + p.staleDays + (p.staleDays === 1 ? " dag" : " dagen") + " oud" : "";
+    var when = p.when === "tonight" ? "morgen" : "vandaag";
+    return {
+      title: cap(list(p.names)) + " buiten zetten",
+      detail: (many ? "Worden " : "Wordt ") + when + " opgehaald" + staleNote + "." + (p.when === "tonight" ? "" : " Ophaaltijd onbekend."),
+      why: "In de afvalkalender van HVC staat " + wasteDate(p.date) + ": " + list(p.names) + ". HVC publiceert de dag, niet het tijdstip van ophalen." +
+        (p.staleDays ? " Het schema is " + p.staleDays + " dagen geleden opgehaald; verschuivingen sindsdien zie je hier niet." : ""),
+    };
+  }
+  var WASTE_REASON = {
+    "not-refreshed": "De afvalkalender is nog niet opgehaald.",
+    unreachable: "De afvalkalender is niet op te halen. HVC reageert niet.",
+    expired: "De opgeslagen afvalkalender is te oud om te tonen. Een datum kan zijn verschoven.",
+    "home-changed": "De opgeslagen afvalkalender hoort bij een ander adres.",
+    clock: "De klok staat vóór het tijdstip van de opgeslagen afvalkalender.",
+  };
+
   var NEWS_REASON = {
     default: "Het nieuws is nu niet beschikbaar. Er worden geen voorbeeldberichten getoond.",
     "not-refreshed": "Er is nog geen nieuws opgehaald.",
@@ -525,6 +564,9 @@
     rain: rain,
     mobilityReason: MOBILITY_REASON,
     newsReason: NEWS_REASON,
+    wasteReason: WASTE_REASON,
+    wasteDay: wasteDay,
+    wasteDate: wasteDate,
     scenes: SCENES,
     sceneName: function (id, dayPart) { return id === "morning" && dayPart ? DAY_PART[dayPart] || SCENES.morning : SCENES[id]; },
     driver: DRIVER,

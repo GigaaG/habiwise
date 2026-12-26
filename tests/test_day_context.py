@@ -285,6 +285,23 @@ def test_clothing_and_commute_never_appear_after_the_morning(phase: str) -> None
     assert not kinds & {"clothing", "commute-leave-now"}
 
 
+@pytest.mark.parametrize(
+    ("phase", "shown"),
+    [
+        ("night", False),  # nobody puts a bin out at three o'clock
+        ("morning", True),  # the morning of the collection
+        ("midday", False),  # too late to advise; nothing is said about what happened
+        ("dinner", True),  # the evening before starts at dinner
+        ("evening", True),
+    ],
+)
+def test_the_bin_card_belongs_to_the_morning_and_the_evening_before(
+    phase: str, shown: bool
+) -> None:
+    chosen = day_context.select_cards(phase, [_card("waste-out", "caution")])
+    assert bool(chosen) is shown
+
+
 def test_cards_that_are_not_offered_are_not_invented() -> None:
     assert day_context.select_cards("evening", [_card("clothing")]) == []
     assert day_context.select_cards("morning", []) == []
@@ -309,6 +326,6 @@ def test_advice_kinds_fall_into_groups(kind: str, tone: str, group: str) -> None
 def test_snapshot_publishes_the_card_policy_it_applies() -> None:
     policy = build(at(14, 14), AMSTERDAM)["cards"]
     assert policy["max"] == 3
-    assert policy["phases"]["evening"] == ["weather-alert", "appliance"]
+    assert policy["phases"]["evening"] == ["weather-alert", "waste", "appliance"]
     assert set(policy["phases"]) == set(day_context.PHASES)
     assert set(policy["groups"]) == set(day_context.CARD_GROUPS)

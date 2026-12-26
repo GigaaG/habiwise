@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from habiwise.home import DutchAddress, InvalidAddress
-from habiwise.waste import WasteCollection
+from habiwise.waste import WasteCollection, WasteSchedule
 
 _BASE_URL = "https://www.hvcgroep.nl"
 _LOOKUP = "/proxy/api/app/v1/addresses/find"
@@ -83,6 +83,50 @@ def fetch_collections(
             stream_id,
         )
         for day, stream_id in sorted(upcoming)
+    )
+
+
+NEXT_YEAR_FROM_MONTH = 11
+"""The next year's calendar is only requested from this month on."""
+
+
+def fetch_schedule(address: DutchAddress, reference_date: date) -> WasteSchedule:
+    """Fetch the upcoming dates and say how far HVC's calendar is known to reach.
+
+    The reference year must succeed. The next year is requested only from November
+    on, and when it is unpublished or unavailable the schedule is reported as
+    covered until the end of the reference year instead of failing or pretending
+    to be complete.
+    """
+    bag_id = _lookup_address(address)
+    year = reference_date.year
+    entries = set(_calendar(bag_id, year))
+    covered_until = date(year, 12, 31)
+    if reference_date.month >= NEXT_YEAR_FROM_MONTH:
+        try:
+            following = set(_calendar(bag_id, year + 1))
+        except ServiceUnavailable:
+            following = set()
+        if any(day.year == year + 1 for day, _ in following):
+            entries |= following
+            covered_until = date(year + 1, 12, 31)
+    upcoming = sorted(
+        (day, stream)
+        for day, stream in entries
+        if reference_date <= day <= covered_until
+    )
+    titles = _stream_titles() if upcoming else {}
+    return WasteSchedule(
+        tuple(
+            WasteCollection(
+                day,
+                titles.get(stream, f"Unknown waste stream ({stream})"),
+                "hvc",
+                stream,
+            )
+            for day, stream in upcoming
+        ),
+        covered_until,
     )
 
 
