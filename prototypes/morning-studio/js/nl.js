@@ -249,6 +249,8 @@
           detail: "Goedkoopste stroom, klaar om " + p.finishAt + "." + (brief ? "" : " Bespaart " + money(p.savingsEur) + "."),
           why: (p.beforeDinner
             ? "Dit is het goedkoopste moment van vandaag waarop hij voor " + p.readyBefore + " klaar is."
+            : p.readyBeforeDay === "tomorrow"
+            ? "Volgens jullie gewoonte moet hij morgen om " + p.readyBefore + " klaar zijn. Dit is het goedkoopste moment daarvoor."
             : "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. Dit is het goedkoopste moment waarop hij vandaag nog klaar is.") +
             " Op basis van de gepubliceerde tarieven van vandaag." + " Gebruik de uitgestelde start.",
         };
@@ -256,7 +258,7 @@
         return {
           title: "Vaatwasser kan nu aan",
           detail: "Prijzen liggen dicht bij elkaar, klaar om " + p.finishAt + ".",
-          why: (p.beforeDinner === false ? "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. " : "") +
+          why: (p.beforeDinner === false && p.readyBeforeDay !== "tomorrow" ? "Vóór " + p.readyBefore + " klaar zijn lukt niet meer. " : "") +
             "De gepubliceerde tarieven van vandaag liggen dicht bij elkaar.",
         };
       case "washer-postpone":

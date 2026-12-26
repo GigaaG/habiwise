@@ -203,6 +203,14 @@ def _baseline(
         savings = 0.0 if now_cost is None or cost is None else max(now_cost - cost, 0.0)
         params["savingsEur"] = round(savings, 2)
         params["energyKwh"] = round(spec.energy_kwh, 3)
+        ready = spec.finish_by.strftime("%H:%M")
+        if params.get("readyBefore") != ready:
+            # The household's own habit (for example a night run) replaces the price-only
+            # "ready before dinner" assumption of the baseline; do not keep its deadline.
+            params["readyBefore"] = ready
+            params["beforeDinner"] = False
+            if spec.finish_next_day:
+                params["readyBeforeDay"] = "tomorrow"
         if changed:
             kind = (
                 "dishwasher-delay"
