@@ -18,11 +18,10 @@ p { margin: 0 0 12px; }
 .secondary { color: var(--label-2); }
 
 .nav { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: max(4px, env(safe-area-inset-top)) 16px 0; }
-.nav .link { width: 96px; text-align: left; padding-left: 0; }
-.progress { flex: 1; max-width: 200px; margin: 0 auto; display: flex; gap: 6px; }
-.progress i { flex: 1; height: 4px; border-radius: 2px; background: var(--fill-2); }
+.progress { flex: 1; max-width: 200px; margin: 0 auto; display: flex; height: 4px; border-radius: 2px; background: var(--fill-2); overflow: hidden; }
+.progress i { flex: 1; height: 100%; }
 .progress i.done { background: var(--accent); }
-.nav::after { content: ""; width: 96px; }
+.nav::after { content: ""; flex: none; width: 44px; }
 
 .layout { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .map { flex: 1 1 52%; min-height: 0; display: flex; flex-direction: column; }
@@ -35,7 +34,7 @@ p { margin: 0 0 12px; }
 .credit a { color: inherit; }
 
 .sheet { flex: 1 1 48%; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: 560px; margin: 0 auto; }
-.panel { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 20px 4px; }
+.panel { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 20px 24px; }
 .actions { padding: 4px 20px max(12px, env(safe-area-inset-bottom)); text-align: center; }
 .message { margin: 0 0 6px; font-size: 0.8824rem; color: var(--orange); }
 .message:empty { display: none; }
@@ -95,6 +94,8 @@ input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--accent)
   .layout[data-screen].with-map .sheet { flex: 0 0 420px; }
 }
 .chart { width: 100%; height: auto; font-size: 0.7647rem; fill: var(--label-2); }
+.chart .sunline { stroke: var(--orange); }
+.chart .sunfill { fill: color-mix(in srgb, var(--orange) 24%, transparent); }
 
 .dim { fill: rgba(0, 0, 0, .28); pointer-events: none; }
 .dim.house { fill: rgba(0, 0, 0, .55); }
@@ -144,9 +145,6 @@ h1:focus { outline: none; }
 html.large .layout.with-map .map { flex-basis: 30%; }
 html.large .layout.with-map .sheet { flex-basis: 70%; }
 @media (prefers-reduced-motion: reduce) { .tick, .arrive, .frame.waiting { animation: none !important; } }
-/* Back stays on one line at any text size, with the progress centred. */
-.nav .link { width: auto; min-width: 96px; white-space: nowrap; }
-.nav::after { min-width: 96px; width: auto; }
 /* A small phone, or large text: the words need the room more than the map. */
 @media (max-height: 700px) and (orientation: portrait) {
   .layout[data-screen].with-map:not([data-screen="review"]) .map { flex-basis: 34%; }

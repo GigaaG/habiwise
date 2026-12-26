@@ -820,9 +820,10 @@
       if (hour % 6 === 0) svg.append(s("text", { x: x(i), y: 94, "text-anchor": "middle" }, `${hour}:00`));
     });
     // Each value is the mean over its hour, so it sits in the middle of it.
-    const points = preview.total_w.map((w, i) => `${x(i + 0.5)},${y(w)}`).join(" ");
-    svg.append(s("polygon", { points: `${x(0.5)},${y(0)} ${points} ${x(preview.hours.length - 0.5)},${y(0)}`, fill: "rgba(255,179,64,.25)" }));
-    svg.append(s("polyline", { points, fill: "none", stroke: "#ffb340", "stroke-width": 3, "stroke-linejoin": "round" }));
+    const pts = preview.total_w.map((w, i) => [x(i + 0.5), y(w)]);
+    const curve = Controls.smoothPath(pts);
+    svg.append(s("path", { d: `${curve}L${x(preview.hours.length - 0.5)},${y(0)}L${x(0.5)},${y(0)}Z`, class: "sunfill" }));
+    svg.append(s("path", { d: curve, fill: "none", class: "sunline", "stroke-width": 2, "stroke-linejoin": "round" }));
     return svg;
   }
 

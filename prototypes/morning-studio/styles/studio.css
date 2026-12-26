@@ -143,10 +143,8 @@ button:focus { outline: none; }
 .tab.is-current { color: var(--label-on-focus); background: #fff; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3); }
 .tab.is-focused { color: var(--label-primary); outline: 3px solid rgba(255, 255, 255, 0.9); outline-offset: 3px; }
 .tab.is-current.is-focused { color: var(--label-on-focus); }
-.tab .progress { position: absolute; left: 34px; right: 34px; bottom: 10px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); overflow: hidden; opacity: 0; }
-.tab.is-current .progress { opacity: 1; }
-.tab .progress i { display: block; height: 100%; width: 0; background: currentColor; border-radius: 2px; }
-.tab.is-current .progress { background: rgba(0, 0, 0, 0.15); }
+/* tvOS marks the current tab with the white capsule alone; no underline. */
+.tab .progress { display: none; }
 .controls { margin-left: auto; display: flex; gap: 6px; padding: 8px; border-radius: var(--radius-control); }
 .ctl { height: 72px; min-width: 72px; padding: 0 22px; border-radius: var(--radius-control); display: inline-flex; align-items: center; justify-content: center; gap: 14px; font: var(--caption-1); color: var(--label-primary); }
 .ctl .sym { font-size: 34px; }
@@ -280,7 +278,7 @@ button:focus { outline: none; }
 .rain-chart .bar.dry:not(.observed) { stroke: none; }
 .rain-chart .bar.missing { fill: rgba(255, 255, 255, 0.06); stroke: rgba(255, 255, 255, 0.45); stroke-width: 2; stroke-dasharray: 5 6; }
 .rain-chart .grid { stroke: rgba(255, 255, 255, 0.12); stroke-width: 1.5; stroke-dasharray: 3 7; }
-.rain-chart .grid-label, .rain-chart .unit-label { fill: rgba(235, 240, 255, 0.5); font: 500 23px var(--font-system); }
+.rain-chart .grid-label, .rain-chart .unit-label { white-space: pre; fill: rgba(235, 240, 255, 0.5); font: 500 23px var(--font-system); }
 .rain-chart .tick { stroke: rgba(255, 255, 255, 0.4); stroke-width: 2; }
 .rain-chart .tick-label { fill: rgba(235, 240, 255, 0.6); font: 500 23px var(--font-system); }
 .rain-chart .now { stroke: rgba(255, 255, 255, 0.9); stroke-width: 2.5; }

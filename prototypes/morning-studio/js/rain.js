@@ -75,7 +75,7 @@
     function y(v) { return base - (Math.min(v, max) / max) * (base - top); }
     var out = '<line class="axis" x1="0" x2="' + plotW + '" y1="' + base + '" y2="' + base + '"/>';
     [[2.5, "matig"], [7.5, "zwaar"]].forEach(function (g) {
-      if (g[0] < max) out += '<line class="grid" x1="0" x2="' + plotW + '" y1="' + y(g[0]).toFixed(1) + '" y2="' + y(g[0]).toFixed(1) + '"/><text class="grid-label" x="' + (plotW + 12) + '" y="' + (y(g[0]) + 6).toFixed(1) + '">' + g[1] + " · " + nl.decimal(String(g[0])) + "</text>";
+      if (g[0] < max) out += '<line class="grid" x1="0" x2="' + plotW + '" y1="' + y(g[0]).toFixed(1) + '" y2="' + y(g[0]).toFixed(1) + '"/><text class="grid-label" x="' + (plotW + 12) + '" y="' + (y(g[0]) + 6).toFixed(1) + '">' + nl.decimal(String(g[0])) + " " + g[1] + "</text>";
     });
     var bw = (plotW / steps.length) * 0.78;
     steps.forEach(function (s) {
@@ -100,7 +100,7 @@
     }
     var nowX = Math.max(0, Math.min(plotW, x(nowMs)));
     var obs = steps[0].kind === "observed";
-    out += '<text class="unit-label" x="' + (plotW + 12) + '" y="' + (base + 6) + '">mm/u</text><line class="now" x1="' + nowX.toFixed(1) + '" x2="' + nowX.toFixed(1) + '" y1="' + top + '" y2="' + (base + 7) + '"/>' +
+    out += '<text class="unit-label" x="' + (plotW + 12) + '" y="' + (top + 6) + '">mm/u</text><line class="now" x1="' + nowX.toFixed(1) + '" x2="' + nowX.toFixed(1) + '" y1="' + top + '" y2="' + (base + 7) + '"/>' +
       '<text class="now-label" x="' + nowX.toFixed(1) + '" y="' + (Hh + 26) + '" text-anchor="' + (nowX < 40 ? "start" : "middle") + '">Nu</text>';
     return '<svg class="rain-chart" viewBox="0 0 ' + W + " " + (Hh + 34) + '" role="img" aria-label="Neerslag per vijf minuten, komende uren">' + out + ticks + "</svg>" +
       '<div class="rain-key">' + (steps.some(function (s) { return s.mmPerHour !== null && s.mmPerHour < 0.1; }) ? '<span><i class="k-dry"></i>Droog (0 mm/u)</span>' : "") + (obs ? '<span><i class="k-obs"></i>Radar: analyse nu</span>' : "") + '<span><i class="k-fc"></i>Verwachting</span>' +

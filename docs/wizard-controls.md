@@ -14,7 +14,7 @@ are estimates, so nobody mistakes a guess for a rule.
 | One option from a short list (daily habit) | List rows, the chosen row ends in a checkmark | [HIG Lists and tables](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables): options in a list show a checkmark; radio buttons exist on macOS only |
 | One of two or three closely related options (Today or Tomorrow, today or summer or winter) | Segmented control | [HIG Segmented controls](https://developer.apple.com/design/human-interface-guidelines/segmented-controls): up to about five segments on iPhone |
 | One of three or four values in a form (mounting, shade) | Menu row: value plus an up-down chevron, the system picker opens | [HIG Pickers](https://developer.apple.com/design/human-interface-guidelines/pickers): a short list uses a pull-down button |
-| A clock time | Compact time picker (the system's own, grey pill) | HIG Pickers: use a picker, offer less minute granularity; the minutes here snap to a quarter hour |
+| A clock time | Grey pill that opens inline hour and minute wheels, always 24-hour (own control, so the browser language cannot switch it to AM/PM) | HIG Pickers: use a picker, offer less minute granularity; minutes step by a quarter hour |
 | A small whole number (panels) | Stepper next to a number field | [HIG Steppers](https://developer.apple.com/design/human-interface-guidelines/steppers): pair with a text field when values vary |
 | Reveal more | Row with a chevron that turns down | [HIG Disclosure controls](https://developer.apple.com/design/human-interface-guidelines/disclosure-controls) |
 
@@ -39,15 +39,15 @@ per-file address). Treat every estimate as open to correction.
 | System colours (light, dark) | blue #0088ff, #0091ff; green #34c759, #30d158; orange #ff8d28, #ff9230; red #ff383c, #ff4245; purple #cb30e0, #db34f2; teal #00c3d0, #00d2e0; cyan #00c0e8, #3cd3fe | HIG Color (RGB of the swatches) |
 | Contrast | 4.5:1 up to 17 pt, 3:1 for bold | HIG Accessibility |
 | Both appearances | follow the system light or dark setting | HIG Dark Mode |
-| Switch size 51 by 31, knob 27 | 51 x 31 pt | Estimate (measured in the render) |
+| Switch 63 by 28 capsule, knob 38 by 24 (widens while pressed) | iOS 26 proportions | Estimate; Apple publishes no numbers (WWDC25 only says UISwitch sizes changed slightly) |
 | Knob shadow, stretch while pressed, spring | as in the CSS | Estimate |
 | Row height 44, 52 with an icon, inset 16 | | Estimate (44 is the HIG minimum target) |
-| List corner radius 10 | | Estimate |
+| List corner radius 24, row 48 / 56 with icon | | Estimate; shape rule (concentric, capsule) is sourced from WWDC25 "Get to know the new design system" |
 | Label, grouped background and separator colours | black or white text, #f2f2f7 / #000 background, #fff / #1c1c1e rows | Estimate (the HIG names the colours without values) |
 | Stepper 94 by 32 with a hairline | | Estimate |
 | Segmented control 36 high, selected segment lifted | | Estimate |
 | Time field 34 high, grey pill | | Estimate |
-| Filled button 50 high, radius 14, pressed 70% | | Estimate |
+| Filled button 52 high, capsule, light top gradient (prominent glass look), pressed 75% | | Shape sourced (WWDC25: capsule buttons); size is an estimate |
 
 ## Licences
 
@@ -70,3 +70,12 @@ as the system does. Reduced motion removes the transitions.
 - The estimates above have not been compared pixel for pixel with Apple's own
   screens.
 - The iOS 26 Liquid Glass look (a capsule knob, translucent controls) is not copied.
+
+## Round 2 notes (iOS 26 shape language)
+
+- Back is a floating glass circle (blur plus hairline), the only glass in the wizards besides the soft fade above the action button; content stays on plain surfaces, as Apple advises.
+- Content scrolls under the action button through a soft edge (fade and slight blur), not a hard cut.
+- Both wizards use one continuous progress track, one button height and the same chart style (hairline grid, smooth monotone sun curve).
+- Text is centred on its cap height (`text-box: trim-both cap alphabetic`) in rows, pills and buttons; browsers without it fall back to flex centring.
+- Switch rows never show a pressed background; only rows that open something do.
+- Not verified: support.apple.com is not reachable from the build environment, so Apple's own screenshots could not be measured; sizes above stay estimates.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Restyle the wizard controls after the iOS 26 shape language: capsule buttons and segments, 24 px list corners, 63 by 28 switches, a glass back button, a soft fade above the action button, a 24-hour wheel time picker that ignores the browser language, one progress track and one chart style in both wizards, lighter chart grid lines. No pressed highlight on switch rows. Morning Studio: no tab underline, one-line rain chart labels.
 - Give both setup wizards one set of iOS-style controls (`prototypes/shared/`,
   [Wizard controls](docs/wizard-controls.md)): switches for on/off questions
   (appliances, cooking, an earliest start), a checkmark list for the daily habit,

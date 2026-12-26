@@ -98,20 +98,81 @@ window.Controls = (() => {
       span("grow", label, hint ? el("small", { class: "hint" }, hint) : null), span("menu", shown, el("i", { class: "updown", "aria-hidden": "true" }), select));
   }
 
-  /* The compact time picker. value is "HH:MM". */
-  function timeField({ name, value, onChange, step = 900 }) {
-    const input = el("input", { class: "time", type: "time", step: String(step), value, "aria-label": name, required: true });
-    // A time picker may offer every minute; the planner works in quarter hours.
-    const unit = step / 60, pad = (n) => String(n).padStart(2, "0");
-    input.addEventListener("change", () => {
-      if (!input.value) return;
-      const [hours, minutes] = input.value.split(":").map(Number);
-      const total = (Math.round((hours * 60 + minutes) / unit) * unit) % 1440;
-      input.value = `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
-      onChange(input.value);
+  /* A time row: a compact pill that opens two wheels below the row. Always 24-hour, whatever the browser
+   * language, and in steps of `step` seconds (the planner works in quarter hours). Returns [row, wheelRow]. */
+  function timeRow({ label, value, onChange, step = 900 }) {
+    const pad = (n) => String(n).padStart(2, "0"), unit = step / 60, ROW = 36;
+    let [hours, minutes] = value.split(":").map(Number);
+    const pill = el("button", { class: "time", type: "button", "aria-expanded": "false" }, "");
+    const row = el("div", { class: "row" }, span("grow", label), pill);
+    const wheelOf = (count, stepBy, name, current, set) => {
+      const items = Array.from({ length: Math.floor(count / stepBy) }, (_, i) => i * stepBy);
+      const wheel = el("div", { class: "wheel", role: "spinbutton", tabindex: "0", "aria-label": `${label}, ${name}`, "aria-valuemin": "0", "aria-valuemax": String(items[items.length - 1]) },
+        ...items.map((n) => el("div", { "aria-hidden": "true" }, pad(n))));
+      const settle = () => { wheel.setAttribute("aria-valuenow", String(current())); wheel.setAttribute("aria-valuetext", pad(current())); };
+      const go = (n, smooth) => wheel.scrollTo({ top: items.indexOf(n) * ROW, behavior: smooth ? "smooth" : "auto" });
+      let timer;
+      wheel.addEventListener("scroll", () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          const n = items[Math.max(0, Math.min(items.length - 1, Math.round(wheel.scrollTop / ROW)))];
+          if (n !== current()) { set(n); show(true); }
+          settle();
+        }, 90);
+      });
+      wheel.addEventListener("click", (event) => {
+        const index = [...wheel.children].indexOf(event.target);
+        if (index >= 0) go(items[index], true);
+      });
+      wheel.addEventListener("keydown", (event) => {
+        const move = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+        if (!move) return;
+        event.preventDefault();
+        go(items[(items.indexOf(current()) + move + items.length) % items.length], true);
+      });
+      return { wheel, go, settle };
+    };
+    const h = wheelOf(24, 1, "hours", () => hours, (n) => { hours = n; });
+    const m = wheelOf(60, unit, "minutes", () => minutes, (n) => { minutes = n; });
+    const wheelRow = el("div", { class: "row wheel-row" }, el("div", { class: "wheels" }, h.wheel, span("colon", ":"), m.wheel));
+    wheelRow.hidden = true;
+    const show = (changed) => {
+      const text = `${pad(hours)}:${pad(minutes)}`;
+      pill.textContent = text;
+      pill.setAttribute("aria-label", `${label}, ${text}`);
+      if (changed) onChange(text);
+    };
+    pill.addEventListener("click", () => {
+      const open = wheelRow.hidden;
+      wheelRow.hidden = !open;
+      pill.setAttribute("aria-expanded", String(open));
+      if (open) { h.go(hours); m.go(minutes - (minutes % unit)); h.settle(); m.settle(); }
     });
-    return input;
+    // Snap an odd stored value to the step, so the pill and the wheel agree.
+    minutes = Math.round(minutes / unit) * unit;
+    if (minutes >= 60) { minutes = 0; hours = (hours + 1) % 24; }
+    show(false);
+    return [row, wheelRow];
   }
 
-  return { switchRow, choiceList, segmented, menuRow, timeField };
+  // Fritsch-Carlson monotone cubic through the points: it passes through every point.
+  function smoothPath(pts) {
+    const n = pts.length, dx = [], m = [], t = new Array(n);
+    for (let i = 0; i < n - 1; i++) { dx.push(pts[i + 1][0] - pts[i][0]); m.push((pts[i + 1][1] - pts[i][1]) / dx[i]); }
+    t[0] = m[0]; t[n - 1] = m[n - 2];
+    for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+    for (let i = 0; i < n - 1; i++) {
+      if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+      const a = t[i] / m[i], b = t[i + 1] / m[i], r = a * a + b * b;
+      if (r > 9) { const k = 3 / Math.sqrt(r); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+    }
+    let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+    for (let i = 0; i < n - 1; i++) {
+      const h3 = dx[i] / 3;
+      d += `C${(pts[i][0] + h3).toFixed(1)},${(pts[i][1] + t[i] * h3).toFixed(1)} ${(pts[i + 1][0] - h3).toFixed(1)},${(pts[i + 1][1] - t[i + 1] * h3).toFixed(1)} ${pts[i + 1][0].toFixed(1)},${pts[i + 1][1].toFixed(1)}`;
+    }
+    return d;
+  }
+
+  return { smoothPath, switchRow, choiceList, segmented, menuRow, timeRow };
 })();

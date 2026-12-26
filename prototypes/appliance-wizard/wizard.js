@@ -16,7 +16,7 @@
       else if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
       else if (value !== null && value !== undefined && value !== false) el.setAttribute(key, value);
     }
-    el.append(...kids.filter((kid) => kid !== null && kid !== undefined));
+    el.append(...kids.flat().filter((kid) => kid !== null && kid !== undefined));
     return el;
   }
   const SVG = "http://www.w3.org/2000/svg";
@@ -129,7 +129,7 @@
         group = fresh;
         if (keepFocus) fresh.querySelector('[aria-checked="true"]').focus();
       };
-      const timeRow = (text, value, onChange) => h("label", { class: "row" }, h("span", { class: "grow" }, text), Controls.timeField({ name: text, value, onChange }));
+      const timeRow = (text, value, onChange) => Controls.timeRow({ label: text, value, onChange });
       const edited = () => { item.habit = "custom"; paint(false); save(); };
       const precise = h("details", { class: "precise" }, h("summary", {}, T.precise));
       const preciseRows = () => precise.replaceChildren(h("summary", {}, T.precise), h("div", { class: "list" },
@@ -153,7 +153,7 @@
     },
     cooking() {
       const cook = () => draft.cooking || (draft.cooking = { start: "17:30", end: "19:30" });
-      const timeRow = (text, value, onChange) => h("label", { class: "row" }, h("span", { class: "grow" }, text), Controls.timeField({ name: text, value, onChange }));
+      const timeRow = (text, value, onChange) => Controls.timeRow({ label: text, value, onChange });
       const times = h("div", { class: "list" },
         timeRow(T.cookFrom, cook().start, (v) => { cook().start = v; save(); }),
         timeRow(T.cookTo, cook().end, (v) => { cook().end = v; save(); }));
@@ -194,25 +194,6 @@
   function showRetry(action) { retry = action; $("retry").hidden = false; }
   $("retry").addEventListener("click", () => { if (retry) retry(); });
 
-  // Fritsch-Carlson monotone cubic through the points: it passes through every point.
-  function monotone(pts) {
-    const n = pts.length, dx = [], m = [], t = new Array(n);
-    for (let i = 0; i < n - 1; i++) { dx.push(pts[i + 1][0] - pts[i][0]); m.push((pts[i + 1][1] - pts[i][1]) / dx[i]); }
-    t[0] = m[0]; t[n - 1] = m[n - 2];
-    for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
-    for (let i = 0; i < n - 1; i++) {
-      if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
-      const a = t[i] / m[i], b = t[i + 1] / m[i], r = a * a + b * b;
-      if (r > 9) { const k = 3 / Math.sqrt(r); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
-    }
-    let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
-    for (let i = 0; i < n - 1; i++) {
-      const h3 = dx[i] / 3;
-      d += `C${(pts[i][0] + h3).toFixed(1)},${(pts[i][1] + t[i] * h3).toFixed(1)} ${(pts[i + 1][0] - h3).toFixed(1)},${(pts[i + 1][1] - t[i + 1] * h3).toFixed(1)} ${pts[i + 1][0].toFixed(1)},${pts[i + 1][1].toFixed(1)}`;
-    }
-    return d;
-  }
-
   function dayView(preview) {
     const compact = matchMedia("(orientation: landscape) and (max-height: 500px)").matches;
     // One viewBox unit is one pixel, so the small text stays at its real size on any phone.
@@ -235,7 +216,9 @@
     // One time axis for both strips: a line every three hours, labelled with the clock.
     for (let hour = Math.ceil(preview.from_h / 3) * 3; hour <= preview.to_h; hour += 3) {
       el.append(svg("line", { x1: x(hour), y1: skyTop, x2: x(hour), y2: axisY - 6, class: "grid" }));
-      const t = svg("text", { x: x(hour), y: axisY + 10, "text-anchor": x(hour) > W - 16 ? "end" : x(hour) < 16 ? "start" : "middle", class: "tick" }); t.textContent = pad(((hour % 24) + 24) % 24); el.append(t);
+      const t = svg("text", { x: x(hour), y: axisY + 10, "text-anchor": x(hour) > W - 16 ? "end" : x(hour) < 16 ? "start" : "middle", class: "tick" }); t.textContent = pad(((hour % 24) + 24) % 24);
+      // An edge label is pulled inward; drop its neighbour if the two would touch.
+      if (!(x(hour) < 16 + 22 && x(hour) >= 16) && !(x(hour) > W - 16 - 22 && x(hour) <= W - 16)) el.append(t); else if (x(hour) < 16 || x(hour) > W - 16) el.append(t);
     }
     if (preview.from_h < 24 && preview.to_h > 24) {
       el.append(svg("line", { x1: x(24), y1: skyTop, x2: x(24), y2: axisY - 6, class: "midnight", "stroke-dasharray": "3 3" }));
@@ -250,7 +233,7 @@
     const runs = [];
     for (const k of keys) { const pt = { h: k + 0.5, w: hourly.get(k).reduce((p, q) => p + q, 0) / hourly.get(k).length }; if (runs.length && k - runs[runs.length - 1].k === 1) runs[runs.length - 1].pts.push(pt); else runs.push({ k, pts: [pt] }); runs[runs.length - 1].k = k; }
     const yOf = (w) => skyTop + skyH - 4 - (w / peak) * (skyH - 22);
-    for (const run of runs) if (run.pts.length > 1) el.append(svg("path", { d: monotone(run.pts.map((pt) => [x(pt.h), yOf(pt.w)])), fill: "none", class: "sunline", "stroke-width": 2, "stroke-linejoin": "round" }));
+    for (const run of runs) if (run.pts.length > 1) el.append(svg("path", { d: Controls.smoothPath(run.pts.map((pt) => [x(pt.h), yOf(pt.w)])), fill: "none", class: "sunline", "stroke-width": 2, "stroke-linejoin": "round" }));
     // Appliances: one lane each on the same axis, named above the bar.
     preview.runs.forEach((run, row) => {
       const y = laneTop + row * laneH, from = x(run.start_h), width = Math.max(x(run.end_h) - from, 3);
