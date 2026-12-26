@@ -254,7 +254,8 @@ def _unwrap(data: bytes) -> Any:
         message = document.get("error_msg")
         frequent = isinstance(message, str) and "frequent" in message.lower()
         raise GrowattUnavailable(
-            "rate-limited" if frequent else "api-error", api_code=int(code)
+            "rate-limited" if frequent or int(code) == 10012 else "api-error",
+            api_code=int(code),
         )
     return document.get("data")
 
