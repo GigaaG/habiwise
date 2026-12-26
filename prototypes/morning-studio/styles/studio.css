@@ -707,3 +707,4 @@ button:focus { outline: none; }
 .advice .bin-badges.multi .badge-icon { position: absolute; top: 50%; width: 60px; height: 60px; border-radius: 19px; font-size: 34px; margin-top: -30px; box-shadow: 0 0 0 4px #262a38; }
 .advice .bin-badges.multi .badge-icon:first-child { left: 0; }
 .advice .bin-badges.multi .badge-icon:last-child { right: 0; }
+.advice .bin-badges.multi .sym { width: 44px; height: 44px; }

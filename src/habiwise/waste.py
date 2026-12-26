@@ -24,12 +24,17 @@ class WasteSchedule:
 
 KINDS = ("gft", "rest", "paper", "packaging", "other")
 _KIND_WORDS = (
-    ("gft", ("gft", "groente", "organisch")),
+    ("gft", ("gft", "groente", "organisch", "etensrest")),
     ("rest", ("rest",)),
     ("paper", ("papier", "karton")),
     ("packaging", ("plastic", "pmd", "verpakking", "drinkpak", "blik")),
 )
-_SHORT_NAMES = {"gft": "GFT", "rest": "restafval", "paper": "papier"}
+_SHORT_NAMES = {
+    "gft": "GFT",
+    "rest": "restafval",
+    "paper": "papier",
+    "packaging": "plastic en blik",
+}
 
 
 def classify(title: str) -> str:
@@ -43,7 +48,7 @@ def classify(title: str) -> str:
 
 def short_name(kind: str, title: str) -> str:
     """A name short enough for a card title: ours for common kinds, else the provider's
-    own, cut at its first comma ("Plastic, blik en drinkpakken" becomes "Plastic")."""
+    own, cut at its first comma ("Kerstbomen" stays "kerstbomen")."""
     if kind in _SHORT_NAMES:
         return _SHORT_NAMES[kind]
     first = title.split(",")[0].strip()

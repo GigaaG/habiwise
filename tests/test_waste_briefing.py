@@ -54,7 +54,13 @@ def build(
         ("Groente-, fruit- en tuinafval", "gft", "GFT"),
         ("Restafval", "rest", "restafval"),
         ("Papier en karton", "paper", "papier"),
-        ("Plastic, blik en drinkpakken", "packaging", "plastic"),
+        ("Plastic, blik en drinkpakken", "packaging", "plastic en blik"),
+        # Names as the HVC app is described to show them; the provider's data may differ (unconfirmed).
+        ("gft & etensresten", "gft", "GFT"),
+        ("restafval", "rest", "restafval"),
+        ("plastic, blik & drinkpakken", "packaging", "plastic en blik"),
+        ("papier en karton", "paper", "papier"),
+        ("Etensresten", "gft", "GFT"),
         ("Kerstbomen", "other", "kerstbomen"),
         ("Unknown waste stream (9)", "other", "unknown waste stream (9)"),
     ],
@@ -264,3 +270,29 @@ def test_the_stored_record_round_trips_and_damage_is_rejected() -> None:
         with pytest.raises(ValueError):
             waste_briefing.stored_record(broken)
     assert UTC  # the stored instants are UTC
+
+
+def test_collections_on_consecutive_days_hand_over_at_the_right_moment() -> None:
+    """Plastic on Wednesday and paper on Thursday: the morning shows Wednesday's, the evening Thursday's."""
+    stored = record({"2026-12-30": [GFT], "2026-12-31": [PAPER]}, at=NOW)
+    days: list[dict[str, object]] = build(  # type: ignore[assignment]
+        stored, datetime(2026, 12, 30, 9, tzinfo=AMSTERDAM)
+    )["days"]
+    wednesday, thursday = days
+
+    def active(day: dict[str, object], at: datetime) -> str | None:
+        for window in day["windows"]:  # type: ignore[attr-defined]
+            if (
+                datetime.fromisoformat(window["from"])
+                <= at
+                < datetime.fromisoformat(window["until"])
+            ):
+                return str(window["when"])
+        return None
+
+    morning = datetime(2026, 12, 30, 9, tzinfo=AMSTERDAM)
+    evening = datetime(2026, 12, 30, 19, tzinfo=AMSTERDAM)
+    assert active(wednesday, morning) == "same-morning"
+    assert active(thursday, morning) is None
+    assert active(wednesday, evening) is None
+    assert active(thursday, evening) == "evening-before"
