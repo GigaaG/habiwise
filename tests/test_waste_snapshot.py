@@ -163,3 +163,21 @@ def test_the_snapshot_never_contains_the_address(tmp_path: Path) -> None:
     run(tmp_path, write_config(tmp_path), "--refresh-waste", fetch=Fetcher(schedule()))
     text = (tmp_path / "live.local.js").read_text(encoding="utf-8")
     assert "1234ZX" not in text and "1234" not in text
+
+
+def test_every_bin_kind_has_its_own_symbol_and_colour_in_the_studio() -> None:
+    """The kind shows by shape and colour; an unknown kind keeps the plain bin."""
+    from pathlib import Path
+
+    from habiwise.waste import KINDS
+
+    studio = Path(__file__).parent.parent / "prototypes" / "morning-studio"
+    symbols = (studio / "js" / "symbols.js").read_text(encoding="utf-8")
+    styles = (studio / "styles" / "studio.css").read_text(encoding="utf-8")
+    for kind in KINDS:
+        assert f'"waste-{kind}"' in symbols, kind
+        assert f".bin-{kind} " in styles, kind
+    # Only the plain bin may be shared (residual and unknown streams); the others differ.
+    assert 'waste-gft": { sf: "leaf.fill"' in symbols
+    assert 'waste-paper": { sf: "doc.text.fill"' in symbols
+    assert 'waste-packaging": { sf: "waterbottle.fill"' in symbols

@@ -26,6 +26,11 @@
   files (names only, nothing overwritten). No new dependency. See
   [Run it at home](docs/running-at-home.md).
 
+- Morning Studio: the bin card (first scene and *Thuis*) shows a pictogram and colour per kind (GFT leaf green,
+  paper document blue, PMD bottle orange, residual and other the grey bin); two kinds show both icons.
+  "Ophaaldagen onbekend" is a pale-yellow triangle with a white title (calm, not PMD orange).
+  Two kinds in the first scene overlap at near full size. The greeting now follows the same day part as the
+  first tab ("Goedenavond" under "Avond"; the day part comes from the routines, not the clock).
 - Fix: a dishwasher run moved to the household's own habit window (for example a night run
   ending 23:45) no longer carries the price-only baseline's "klaar vóór 18:00" and
   "before dinner" claim; the habit's own deadline replaces it (`readyBefore`,

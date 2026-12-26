@@ -108,11 +108,20 @@
   // ---- cards ---------------------------------------------------------------
   // Certainty is not shown as a badge: the copy says "naar verwachting" or
   // "mogelijk" where it matters, and the "Waarom" sheet gives the details.
+  // Bin badges: one per distinct kind, each in the colour people know from the bin.
+  function binBadges(kinds) {
+    var seen = [];
+    kinds.forEach(function (k) { if (seen.indexOf(k) < 0) seen.push(k); });
+    return '<span class="bin-badges' + (seen.length > 1 ? " multi" : "") + '">' + seen.map(function (k) {
+      return '<span class="badge-icon bin-' + esc(k) + '">' + icon("waste-" + k) + "</span>";
+    }).join("") + "</span>";
+  }
+
   function adviceCard(a, extraClass, attrs, morning) {
     var copy = morning ? nl.morningAdvice(a) : nl.advice(a);
     return '<button type="button" tabindex="-1" class="card advice tone-' + esc(a.tone) + " " + (extraClass || "") +
       '" data-focus data-focus-id="advice-' + esc(a.id) + '" data-action="why:' + esc(a.id) + '"' + (attrs || "") + ">" +
-      '<span class="badge-icon">' + icon(a.symbol) + "</span>" +
+      (a.kind === "waste-out" && a.params.kinds ? binBadges(a.params.kinds) : '<span class="badge-icon">' + icon(a.symbol) + "</span>") +
       '<span class="copy"><h3>' + esc(copy.title) + "</h3><p>" + esc(copy.detail) + "</p></span></button>";
   }
 
@@ -563,18 +572,19 @@
   function wasteCard(w) {
     var d = w.current;
     var many = d.names.length > 1;
+    var one = d.kinds.every(function (k) { return k === d.kinds[0]; });
     var when = d.out === "tonight" ? "morgen" : "vandaag";
     var stale = w.provenance.status === "stale";
-    return '<div class="card waste-card tone-caution' + (stale ? " is-stale" : "") + '"><span class="badge-icon">' + icon("waste") + "</span>" +
+    return '<div class="card waste-card tone-caution' + (stale ? " is-stale" : "") + '">' + binBadges(d.kinds) +
       '<div class="waste-copy"><h3>' + esc(nl.cap(nl.list(d.names))) + "</h3>" +
       "<p>" + (many ? "Worden " : "Wordt ") + when + " opgehaald.</p>" +
-      (d.out === "tonight" ? '<p class="waste-do">Zet vanavond buiten.</p>' : "") +
+      (d.out === "tonight" ? '<p class="waste-do' + (one ? " bin-" + d.kinds[0] : "") + '">Zet vanavond buiten.</p>' : "") +
       (stale ? '<p class="waste-age">' + icon("clock") + "Schema " + w.ageDays + " dagen oud</p>" : "") + "</div></div>";
   }
 
   // The same card when the calendar cannot be relied on: no collection days are shown, only what is wrong.
   function wasteUnknownCard(w) {
-    return '<div class="card waste-card tone-caution"><span class="badge-icon">' + icon("waste") + "</span>" +
+    return '<div class="card waste-card waste-unknown"><span class="badge-icon">' + icon("alert") + "</span>" +
       '<div class="waste-copy"><h3>Ophaaldagen onbekend</h3><p>' + esc(nl.wasteProblem(w.attention, w.coveredUntil)) + "</p></div></div>";
   }
 
@@ -894,7 +904,7 @@
     var hour = Number(time.slice(0, 2));
     document.querySelectorAll('[data-clock="time"]').forEach(function (el) { el.textContent = time; });
     document.querySelectorAll('[data-clock="date"]').forEach(function (el) { el.textContent = nl.cap(date); });
-    var greeting = nl.greeting(hour);
+    var greeting = nl.greeting(hour, state.briefing && state.briefing.context ? state.briefing.context.dayPart : null);
     document.querySelectorAll('[data-clock="greeting"]').forEach(function (el) { el.textContent = greeting; });
   }
 
