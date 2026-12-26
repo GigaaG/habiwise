@@ -466,11 +466,10 @@ appears at the right time without another snapshot:
 
 - one card per collection day in the first scene, pinned and ahead of the other cautions:
   "GFT buiten zetten / Wordt morgen opgehaald." the evening before, "Wordt vandaag
-  opgehaald. Ophaaltijd onbekend." in the morning; two bins on one day share one card
+  opgehaald." in the morning; two bins on one day share one card
   ("GFT en papier buiten zetten"). HVC publishes days, not times, so none is shown. At night and
   from midday the card is not offered (`day_context.CARDS_BY_PHASE`);
-- *Thuis* lists the next four collection days; the day before is highlighted ("Zet vanavond
-  buiten");
+- *Thuis* lists the next four collection days; the next one is highlighted;
 - the calendar is `real` for seven days after it was fetched, `stale` until five weeks (the
   card says how old the schedule is) and not shown after that, because a date may have
   moved. A calendar for another address is never shown;
