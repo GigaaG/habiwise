@@ -57,7 +57,11 @@
     "sunset-clear": "Heldere avond",
   };
 
-  function greeting(hour) {
+  // The greeting follows the same day part as the first tab ("Avond" from the start of dinner),
+  // so the two never disagree; without a known day part it falls back to the clock.
+  var PART_GREETING = { night: "Goedenacht", morning: "Goedemorgen", midday: "Goedemiddag", dinner: "Goedenavond", evening: "Goedenavond" };
+  function greeting(hour, part) {
+    if (part && PART_GREETING[part]) return PART_GREETING[part];
     if (hour < 5) return "Goedenacht";
     if (hour < 12) return "Goedemorgen";
     if (hour < 18) return "Goedemiddag";
@@ -136,7 +140,20 @@
     return (Number(clock.slice(0, 2)) < 6 ? "vannacht om " : "morgen om ") + clock;
   }
   // "Goedkoopste stroom" only when nothing cheaper was left out (quiet hours exclude the night).
-  function cheapest(p) { return p.daytimeOnly ? "Goedkoopst overdag" : "Goedkoopste stroom"; }
+  // "Goedkoopste stroom" only when nothing cheaper exists in the shown period; a run held inside a
+  // habit window is "Goedkoopste moment vanavond" (the part of the day it starts in).
+  function startPart(p) {
+    var h = Number(String(p.startAt).slice(0, 2));
+    var tomorrow = p.startDay === "tomorrow";
+    if (h < 6) return "vannacht";
+    if (h < 12) return tomorrow ? "morgenochtend" : "vanochtend";
+    if (h < 18) return tomorrow ? "morgenmiddag" : "vanmiddag";
+    return tomorrow ? "morgenavond" : "vanavond";
+  }
+  function cheapest(p) {
+    if (p.daytimeOnly) return "Goedkoopst overdag";
+    return p.windowLimited && p.startAt ? "Goedkoopste moment " + startPart(p) : "Goedkoopste stroom";
+  }
   function planned(a) {
     var p = a.params;
     var reason = p.solar && p.solar.covers ? "Vooral eigen zon" : cheapest(p);
@@ -246,7 +263,7 @@
       case "dishwasher-delay":
         return {
           title: "Vaatwasser " + at(p, p.startAt),
-          detail: "Goedkoopste stroom, klaar om " + p.finishAt + "." + (brief ? "" : " Bespaart " + money(p.savingsEur) + "."),
+          detail: cheapest(p) + ", klaar om " + p.finishAt + "." + (brief ? "" : " Bespaart " + money(p.savingsEur) + "."),
           why: (p.beforeDinner
             ? "Dit is het goedkoopste moment van vandaag waarop hij voor " + p.readyBefore + " klaar is."
             : p.readyBeforeDay === "tomorrow"
