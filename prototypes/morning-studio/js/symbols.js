@@ -20,6 +20,7 @@
     rain: { sf: "cloud.rain.fill", svg: '<path d="' + SMALL_CLOUD + '"/><path d="M11 24l-1.5 3.5M16 24l-1.5 3.5M21 24l-1.5 3.5"/>' },
     "heavy-rain": { sf: "cloud.heavyrain.fill", svg: '<path d="' + SMALL_CLOUD + '"/><path d="M10 23l-2 5M14.5 23l-2 5M19 23l-2 5M23.5 23l-2 5"/>' },
     "clear-night": { sf: "moon.stars.fill", svg: null, alias: "moon" },
+    "partly-cloudy-night": { sf: "cloud.moon.fill", svg: '<path d="M12.5 3.5A6.2 6.2 0 1 0 16 11.6 5 5 0 0 1 12.5 3.5z"/><path d="M11 26h12a5 5 0 0 0 .5-10A6.8 6.8 0 0 0 11.2 17.5 4.3 4.3 0 0 0 11 26z"/>' },
     fog: { sf: "cloud.fog.fill", svg: '<path d="M6 13h20M4 18h24M7 23h18"/>' },
     frost: { sf: "thermometer.snowflake", svg: '<path d="M11 5a3 3 0 0 1 6 0v12.5a5.5 5.5 0 1 1-6 0z"/><path d="M14 13v8"/><path d="M24 6v10M20 8.5l8 5M28 8.5l-8 5"/>' },
     snow: { sf: "snowflake", svg: '<path d="M16 4v24M5.6 10l20.8 12M5.6 22l20.8-12M13 6l3 3 3-3M13 26l3-3 3 3"/>' },

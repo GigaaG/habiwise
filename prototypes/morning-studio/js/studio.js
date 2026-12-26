@@ -88,6 +88,7 @@
   function weatherSymbol(condition, hour, solar) {
     var night = solar && solar.sunrise && (hour * 60 < H.briefing.toMin(solar.sunrise) - 30 || hour * 60 > H.briefing.toMin(solar.sunset));
     if (condition === "clear") return night ? "clear-night" : "sun";
+    if (condition === "partly-cloudy" && night) return "partly-cloudy-night";
     return condition;
   }
 
@@ -418,7 +419,7 @@
       var label = h.hour === Math.floor(nowHour) && i === 0 ? "Nu" : String(h.hour).padStart(2, "0") + ":00";
       var pp = h.precipitationMm > 0 ? nl.decimal(Math.round(h.precipitationMm * 10) / 10) + " mm" : h.precipitationProbability >= 20 ? h.precipitationProbability + "%" : "";
       return '<div class="hour' + (i === 0 ? " is-now" : "") + '"><span class="t">' + label + "</span>" +
-        icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.deg(h.temperatureC) + '</span>' + (anyPp ? '<span class="pp">' + esc(pp) + "</span>" : "") + (cells ? cells[i] || "" : "") + "</div>";
+        icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.whole(h.temperatureC) + '</span>' + (anyPp ? '<span class="pp">' + esc(pp) + "</span>" : "") + (cells ? cells[i] || "" : "") + "</div>";
     }).join("");
     var wind = c.windBft === null ? "" : "<span>" + icon("wind") + esc(c.windDirection || "") + " " + c.windBft + " Bft</span>";
     // Without a radar the freed height holds a larger hour strip and, from the same forecast, the hours after it.
@@ -430,7 +431,7 @@
         var day = new Date(h.validAt).toLocaleDateString("nl-NL", { weekday: "short", timeZone: zone });
         var label = (day !== prevDay ? day + " " : "") + String(h.hour).padStart(2, "0") + ":00";
         prevDay = day;
-        return '<div class="hour"><span class="t">' + esc(label) + "</span>" + icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.deg(h.temperatureC) + "</span></div>";
+        return '<div class="hour"><span class="t">' + esc(label) + "</span>" + icon(weatherSymbol(h.condition, h.hour, w.solar)) + '<span class="temp">' + nl.whole(h.temperatureC) + "</span></div>";
       }).join("") + "</div>";
     }
     return '<div class="w-left' + (say ? " has-solar" : "") + (cells ? " has-cells" : "") + '"><div class="w-top"><div class="w-now"><span class="w-icon">' + icon(weatherSymbol(c.condition, Math.floor(nowHour), w.solar)) + "</span>" +

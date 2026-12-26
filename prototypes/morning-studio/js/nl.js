@@ -622,6 +622,7 @@
   H.nl = {
     money: money,
     deg: deg,
+    whole: whole,
     decimal: decimal,
     duration: duration,
     signedMinutes: signedMinutes,
