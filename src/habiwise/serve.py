@@ -207,6 +207,9 @@ class ServiceApp:
             return _file(_PROTOTYPES, "settings/index.html")
         if path in ("/studio", "/studio/"):
             return _file(_PROTOTYPES, "morning-studio/index.html")
+        if path.startswith("/studio/"):
+            # the studio's relative links (js/, styles/, data/) resolve under /studio/
+            return self._get("/" + path[len("/studio/") :], query, who)
         if path == "/pair":
             return _file(_PROTOTYPES, "pair/screen.html")
         if path in _SETTINGS:

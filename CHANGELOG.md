@@ -39,7 +39,9 @@
   loaders, previous file kept). The HVC waste calendar is on by default (twice a day,
   needs a Dutch address). `scripts/install_service.py` installs a systemd service
   (Linux, Raspberry Pi) or a scheduled task (Windows); `scripts/measure_service.py`
-  measures the service; `serve --import-from FOLDER` copies an existing checkout's settings
+  measures the service. The live studio no longer falls back to fictional news or
+  simulated traffic: without a configuration the News tab says what to switch on and the
+  commute tab is left out (`/studio/` also finds its files now). `serve --import-from FOLDER` copies an existing checkout's settings
   files (names only, nothing overwritten). No new dependency. See
   [Run it at home](docs/running-at-home.md).
 

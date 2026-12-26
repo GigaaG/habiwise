@@ -1126,10 +1126,11 @@
     // A configured commute is real or unavailable, never simulated. Without one
     // the labelled demonstration traffic stays, as before.
     var commute = live.commute || null;
-    var demoTraffic = !commute || (commute.provenance === "unavailable" && commute.reason === "not-configured");
+    // Without a configured commute the scene is left out: the live studio never shows simulated traffic.
+    var noCommute = !commute || (commute.provenance === "unavailable" && commute.reason === "not-configured");
     // Commute advice only belongs to the routine's commute window: outside it
     // (afternoon, evening, free days) it disappears instead of ageing on screen.
-    var mobilityValue = !day.commuteRelevant ? null : demoTraffic ? demo.mobility : liveMobility(commute, now);
+    var mobilityValue = !day.commuteRelevant || noCommute ? null : liveMobility(commute, now);
     // Stale travel time is not a recommendation: it joins the other cards in
     // normal order instead of leading the morning screen.
     var commuteLive = mobilityValue && mobilityValue.live ? mobilityValue : null;
@@ -1168,10 +1169,8 @@
       weather: weather,
       mobility: mobilityValue,
       household: household,
-      // Configured real news is real, stale or unavailable, never fictional.
-      // Without a news configuration the labelled fictional examples remain.
-      news: live.news && !(live.news.provenance === "unavailable" && live.news.reason === "not-configured")
-        ? liveNews(live.news, now) : demo.news,
+      // News is real, stale or unavailable, never fictional: without a configuration the tab says what is needed.
+      news: liveNews(live.news, now),
     });
     briefing.scenes = ["morning", "weather", "mobility", "household", "news"].filter(function (id) {
       return briefing[id] !== null && briefing[id] !== undefined;

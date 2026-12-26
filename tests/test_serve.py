@@ -440,3 +440,25 @@ def test_settings_cannot_be_changed_by_an_unpaired_phone(
 ) -> None:
     for path in ("/api/home", "/api/work", "/api/routines", "/api/news"):
         assert call(app, "POST", path, {}).status == 403
+
+
+def test_the_studio_opened_under_its_own_path_finds_its_files(
+    app: serve.ServiceApp,
+) -> None:
+    cookie = pair(app)
+    for path in ("/studio/js/briefing.js", "/studio/styles/studio.css"):
+        assert call(app, "GET", path, cookie=cookie).status == 200
+    assert call(app, "GET", "/studio/data/live.local.js", cookie=cookie).status == 200
+    assert call(app, "GET", "/studio/api/settings").status == 403  # still needs pairing
+
+
+def test_the_live_studio_never_falls_back_to_the_demonstration() -> None:
+    # The studio's JavaScript cannot run in pytest, so guard the source: the live
+    # briefing may use the scenario only for its shape, never for traffic or news.
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "prototypes/morning-studio/js/briefing.js"
+    ).read_text(encoding="utf-8")
+    live = source[source.index("function buildLive") :]
+    for leak in ("demo.mobility", "demo.news", "demoTraffic"):
+        assert leak not in live

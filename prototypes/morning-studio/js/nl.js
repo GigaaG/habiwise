@@ -555,6 +555,7 @@
 
   var NEWS_REASON = {
     default: "Het nieuws is nu niet beschikbaar. Er worden geen voorbeeldberichten getoond.",
+    "not-configured": "Zet nieuws aan op je iPhone.",
     "not-refreshed": "Er is nog geen nieuws opgehaald.",
     "no-recent-articles": "Er zijn geen recente berichten.",
     expired: "Het laatst opgehaalde nieuws is te oud om te tonen.",
