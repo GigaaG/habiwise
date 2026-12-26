@@ -39,7 +39,8 @@ privacy-focused home intelligence.
   evening or whenever. Exact times, energy per run and your main fuse are optional;
   what you leave open stays a marked estimate. The last screen shows your day
   planned with your stored prices and the modelled solar production, or an example
-  that fits the season when those are missing, and says which. Run from the
+  that fits the season when those are missing, and says which. Both wizards use
+  iOS-style switches, lists and time pickers in light or dark ([controls](docs/wizard-controls.md)). Run from the
   terminal; checked offline, not yet by the maintainer's smoke test. Detecting
   forgotten appliances from your consumption is planned, not built.
   [Wizard guide](docs/appliance-wizard.md)

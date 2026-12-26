@@ -1,0 +1,72 @@
+# Wizard controls
+
+The appliance wizard and the solar wizard share one set of controls in
+`prototypes/shared/controls.css` and `controls.js`, in the look of Apple's iOS
+(Settings, Calendar, Reminders). Morning Studio keeps its own tvOS look and does not
+load them. This page says which numbers come from Apple's documentation and which
+are estimates, so nobody mistakes a guess for a rule.
+
+## Which control for which question
+
+| Question | Control | Why |
+| --- | --- | --- |
+| Is this on or off (an appliance, "I cook electrically", "an earliest start") | Switch in a list row | [HIG Toggles](https://developer.apple.com/design/human-interface-guidelines/toggles): on iOS use a switch in a list row |
+| One option from a short list (daily habit) | List rows, the chosen row ends in a checkmark | [HIG Lists and tables](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables): options in a list show a checkmark; radio buttons exist on macOS only |
+| One of two or three closely related options (Today or Tomorrow, today or summer or winter) | Segmented control | [HIG Segmented controls](https://developer.apple.com/design/human-interface-guidelines/segmented-controls): up to about five segments on iPhone |
+| One of three or four values in a form (mounting, shade) | Menu row: value plus an up-down chevron, the system picker opens | [HIG Pickers](https://developer.apple.com/design/human-interface-guidelines/pickers): a short list uses a pull-down button |
+| A clock time | Compact time picker (the system's own, grey pill) | HIG Pickers: use a picker, offer less minute granularity; the minutes here snap to a quarter hour |
+| A small whole number (panels) | Stepper next to a number field | [HIG Steppers](https://developer.apple.com/design/human-interface-guidelines/steppers): pair with a text field when values vary |
+| Reveal more | Row with a chevron that turns down | [HIG Disclosure controls](https://developer.apple.com/design/human-interface-guidelines/disclosure-controls) |
+
+A checkbox is not used. On iOS it does not exist. On Windows 11 a toggle switch
+exists, and [Microsoft's guidance](https://learn.microsoft.com/en-us/windows/apps/design/controls/toggles)
+prefers a checkbox for choices that only take effect after Next. We chose one look on
+every platform and the switch, because the wizard is iOS first and Morning Studio
+already uses a switch.
+
+## Sizes and colours: source or estimate
+
+"HIG" means the number or value is on Apple's Human Interface Guidelines pages as
+read on 2026-12-26. "Estimate" means it is recalled from the iOS look, not verified
+against an Apple resource, because Apple's design files and the HIG pictures were not
+reachable from the build environment (the picture host answers 403 without the
+per-file address). Treat every estimate as open to correction.
+
+| Item | Value | Source |
+| --- | --- | --- |
+| Touch target | at least 44 by 44 pt (28 minimum) | HIG Accessibility |
+| Text sizes | body 17, subheadline 15, footnote 13, minimum 11 | HIG Typography |
+| System colours (light, dark) | blue #0088ff, #0091ff; green #34c759, #30d158; orange #ff8d28, #ff9230; red #ff383c, #ff4245; purple #cb30e0, #db34f2; teal #00c3d0, #00d2e0; cyan #00c0e8, #3cd3fe | HIG Color (RGB of the swatches) |
+| Contrast | 4.5:1 up to 17 pt, 3:1 for bold | HIG Accessibility |
+| Both appearances | follow the system light or dark setting | HIG Dark Mode |
+| Switch size 51 by 31, knob 27 | 51 x 31 pt | Estimate (measured in the render) |
+| Knob shadow, stretch while pressed, spring | as in the CSS | Estimate |
+| Row height 44, 52 with an icon, inset 16 | | Estimate (44 is the HIG minimum target) |
+| List corner radius 10 | | Estimate |
+| Label, grouped background and separator colours | black or white text, #f2f2f7 / #000 background, #fff / #1c1c1e rows | Estimate (the HIG names the colours without values) |
+| Stepper 94 by 32 with a hairline | | Estimate |
+| Segmented control 36 high, selected segment lifted | | Estimate |
+| Time field 34 high, grey pill | | Estimate |
+| Filled button 50 high, radius 14, pressed 70% | | Estimate |
+
+## Licences
+
+No Apple font, SF Symbol or other Apple file is included. Text uses the system font
+stack, so an iPhone shows SF and Windows shows Segoe UI. Chevrons, the checkmark and
+the up-down mark are drawn in CSS; the appliance icons are the repository's own.
+
+## Accessibility
+
+The switch is a button with `role="switch"` and `aria-checked`. The choice list and
+the segmented control are radio groups with `aria-checked`, a single tab stop and
+arrow keys. The menu row uses a real `select`, so VoiceOver and the keyboard behave
+as the system does. Reduced motion removes the transitions.
+
+## Known gaps
+
+- Checked in Chromium on rendered screens, not on an iPhone, with VoiceOver, or on
+  Windows. On iOS the time and menu pickers are the system's; here they were only seen
+  in Chromium.
+- The estimates above have not been compared pixel for pixel with Apple's own
+  screens.
+- The iOS 26 Liquid Glass look (a capsule knob, translucent controls) is not copied.

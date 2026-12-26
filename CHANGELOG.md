@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Give both setup wizards one set of iOS-style controls (`prototypes/shared/`,
+  [Wizard controls](docs/wizard-controls.md)): switches for on/off questions
+  (appliances, cooking, an earliest start), a checkmark list for the daily habit,
+  the system time picker instead of a stepper (minutes snap to a quarter hour),
+  Today/Tomorrow and day choices as segmented controls, menu rows for mounting and
+  shade (shade no longer cycles on tap), a stepper pill for the panel count, light and dark
+  appearance, correct accessibility roles with arrow keys, and chart text that
+  stays at its real size on a small phone. Morning Studio: text below 23 pt raised to
+  23 pt except map labels, the sunset line wraps inside its panel, the "Fictieve route"
+  label no longer covers the route attribution. Breaking: the wizards load
+  `/controls.css` and `/controls.js` (served from `prototypes/shared`).
 - Planner tie-break: between equally cheap starts that the sun fully covers, the run now
   sits where the sun has the most spare (not simply the earliest start); without sun the
   earliest start stays.

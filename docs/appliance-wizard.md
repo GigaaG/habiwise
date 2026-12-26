@@ -42,9 +42,10 @@ sets the times; exact times are optional.
 | In the evening | no | yes | no | from 17:00, done by 22:00 |
 | Does not matter | done by 07:00 tomorrow | done by 22:00 | done by 17:00 | no start limit |
 
-Optional under "Prefer an exact time?": from when (`start_after`) and done by
-(`finish_by`, with `finish_next_day` for tomorrow morning), set with a stepper in
-24-hour time. Optional under "Do you know how much it uses?": energy per run and
+Optional under "Prefer an exact time?": from when (`start_after`, behind a switch
+"An earliest start") and done by (`finish_by`, with a Today/Tomorrow choice for
+`finish_next_day`), set with the system time picker; the minutes snap to a quarter
+hour. Optional under "Do you know how much it uses?": energy per run and
 duration. Both are estimates unless the household fills them in, and they stay
 labelled `standard` otherwise. A habit is recognised again only by its times;
 other times show as "My own times".

@@ -91,6 +91,8 @@ def test_pages_hold_no_private_data_and_other_paths_do_not_exist(
         "/panels.js",
         "/wizard.css",
         "/tokens.css",
+        "/controls.css",
+        "/controls.js",
     ):
         status, _, body = app.handle("GET", path, {}, b"")
         assert status == 200 and b"52.1" not in body
