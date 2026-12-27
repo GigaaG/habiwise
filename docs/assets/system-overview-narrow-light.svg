@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 1358" role="img" aria-labelledby="ti de">
+<title id="ti">What Habiwise does today and how its parts work together</title>
+<desc id="de">On your computer, rain nowcast and weather advice turn KNMI radar and the Open-Meteo forecast into advice; the solar forecast combines the forecast with your panels; the appliance planner combines Zonneplan prices, the solar forecast and your habits; the departure advisor combines HERE route times with NDW traffic; the waste calendar uses HVC and news uses your RSS feeds. All of it appears in Morning Studio. A station archive of KNMI and WOW data is kept for offline queries from the command line.</desc>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.w{--c:#0071e3}.e{--c:#e07b00}.m{--c:#1f9d49}.h{--c:#9b43c9}.n{--c:#3a3a3c}
+.home{fill:#f6f6f9;stroke:#c7c7cc;stroke-width:1.5}
+.card{fill:#fff;stroke:#e1e1e6;stroke-width:1}
+.tint{fill:var(--c);fill-opacity:.14}.gl{fill:none;stroke:var(--c);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ln,.lh{fill:none;stroke:var(--c);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}.bar{fill:var(--c)}
+.l{font-size:16px;font-weight:600;letter-spacing:.05em;fill:#58585d}.ht{font-size:24px;font-weight:700;fill:#1c1c1e}
+.t2{font-size:24px;font-weight:600;fill:#1c1c1e}.s2{font-size:20px;fill:#58585d}.o2{font-size:20px;font-weight:600;fill:#1c1c1e}
+</style>
+<rect class="home" x="8" y="8" width="624" height="1342" rx="28"/>
+<g class="n"><g class="gl" transform="translate(28 22) scale(1.2)"><path d="M4 11l8-7 8 7M6 10v9h12v-9M10 19v-5h4v5"/></g></g><text class="ht" x="66" y="46">On your computer</text>
+<text class="s2" x="28" y="82">Providers are contacted only when you</text><text class="s2" x="28" y="108">ask. A request carries a place, route</text><text class="s2" x="28" y="134">or address. Everything is stored here.</text>
+<text class="l" x="28" y="172">WHAT HABIWISE WORKS OUT, AND WHAT MORNING STUDIO SAYS</text>
+<g class="w"><rect class="card" x="24" y="186" width="592" height="124" rx="18"/><rect class="bar" x="24" y="208" width="6" height="80" rx="3"/></g>
+<g class="w"><circle class="tint" cx="76" cy="226" r="26"/><g class="gl" transform="translate(61 211) scale(1.25)"><path d="M7 15a4 4 0 0 1 .5-7.9A5 5 0 0 1 17 8.5 3.5 3.5 0 0 1 17 15H7z"/><path d="M8 18l-1 2.5M12 18l-1 2.5M16 18l-1 2.5"/></g></g>
+<text class="t2" x="120" y="224">Rain nowcast</text><text class="s2" x="120" y="250">Radar two hours ahead, on a map</text>
+<text class="s2" x="52" y="292">KNMI radar</text><text class="o2" x="326" y="292">Over 20 minuten regen.</text>
+<g class="w"><path class="lh" d="M286 286h26M302 279l10 7l-10 7"/></g>
+<g class="w"><rect class="card" x="24" y="326" width="592" height="124" rx="18"/><rect class="bar" x="24" y="348" width="6" height="80" rx="3"/></g>
+<g class="w"><circle class="tint" cx="76" cy="366" r="26"/><g class="gl" transform="translate(61 351) scale(1.25)"><circle cx="9" cy="9" r="3.3"/><path d="M9 2.5v1.2M2.5 9h1.2M4.4 4.4l.9.9M13.6 4.4l-.9.9"/><path d="M9.5 19a3.5 3.5 0 0 1 .3-7 4.5 4.5 0 0 1 8.5 1.5A2.8 2.8 0 0 1 18 19z"/></g></g>
+<text class="t2" x="120" y="364">Weather advice</text><text class="s2" x="120" y="390">Clothing, umbrella and frost</text>
+<text class="s2" x="52" y="432">Open-Meteo</text><text class="o2" x="326" y="432">Neem een paraplu mee</text>
+<g class="w"><path class="lh" d="M286 426h26M302 419l10 7l-10 7"/></g>
+<g class="e"><rect class="card" x="24" y="466" width="592" height="124" rx="18"/><rect class="bar" x="24" y="488" width="6" height="80" rx="3"/></g>
+<g class="e"><circle class="tint" cx="76" cy="506" r="26"/><g class="gl" transform="translate(61 491) scale(1.25)"><circle cx="17" cy="5.5" r="2.5"/><path d="M4 20l3-9h13l-3 9z"/><path d="M5.8 15.5h13.5M12.2 11l-1.4 9"/></g></g>
+<text class="t2" x="120" y="504">Solar forecast</text><text class="s2" x="120" y="530">Your panels, hour by hour</text>
+<text class="s2" x="52" y="572">Open-Meteo + panels</text><text class="o2" x="326" y="572">Nog 4,2 kWh zon</text>
+<g class="e"><path class="lh" d="M286 566h26M302 559l10 7l-10 7"/></g>
+<g class="e"><path class="ln" d="M320 590V610"/><path class="lh" d="M313 604L320 612L327 604"/></g>
+<g class="e"><rect class="card" x="24" y="614" width="592" height="124" rx="18"/><rect class="bar" x="24" y="636" width="6" height="80" rx="3"/></g>
+<g class="e"><circle class="tint" cx="76" cy="654" r="26"/><g class="gl" transform="translate(61 639) scale(1.25)"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3.2 2"/></g></g>
+<text class="t2" x="120" y="652">Appliance planner</text><text class="s2" x="120" y="678">Prices, solar and your habits</text>
+<text class="s2" x="52" y="720">Zonneplan + solar</text><text class="o2" x="326" y="720">Vaatwasser om 21:00</text>
+<g class="e"><path class="lh" d="M286 714h26M302 707l10 7l-10 7"/></g>
+<g class="m"><rect class="card" x="24" y="754" width="592" height="124" rx="18"/><rect class="bar" x="24" y="776" width="6" height="80" rx="3"/></g>
+<g class="m"><circle class="tint" cx="76" cy="794" r="26"/><g class="gl" transform="translate(61 779) scale(1.25)"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/></g></g>
+<text class="t2" x="120" y="792">Departure advisor</text><text class="s2" x="120" y="818">Route time and traffic</text>
+<text class="s2" x="52" y="860">HERE + NDW</text><text class="o2" x="326" y="860">Vertrek nu</text>
+<g class="m"><path class="lh" d="M286 854h26M302 847l10 7l-10 7"/></g>
+<g class="h"><rect class="card" x="24" y="894" width="592" height="124" rx="18"/><rect class="bar" x="24" y="916" width="6" height="80" rx="3"/></g>
+<g class="h"><circle class="tint" cx="76" cy="934" r="26"/><g class="gl" transform="translate(61 919) scale(1.25)"><path d="M4.5 7h15M9 7V5h6v2M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></g></g>
+<text class="t2" x="120" y="932">Waste calendar</text><text class="s2" x="120" y="958">Which bin goes out, and when</text>
+<text class="s2" x="52" y="1000">HVC</text><text class="o2" x="326" y="1000">GFT buiten zetten</text>
+<g class="h"><path class="lh" d="M286 994h26M302 987l10 7l-10 7"/></g>
+<g class="h"><rect class="card" x="24" y="1034" width="592" height="124" rx="18"/><rect class="bar" x="24" y="1056" width="6" height="80" rx="3"/></g>
+<g class="h"><circle class="tint" cx="76" cy="1074" r="26"/><g class="gl" transform="translate(61 1059) scale(1.25)"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 12.5h8M8 16h5"/></g></g>
+<text class="t2" x="120" y="1072">News</text><text class="s2" x="120" y="1098">Headlines from your feeds</text>
+<text class="s2" x="52" y="1140">RSS feeds</text><text class="o2" x="326" y="1140">Koppen uit je feeds</text>
+<g class="h"><path class="lh" d="M286 1134h26M302 1127l10 7l-10 7"/></g>
+<text class="l" x="28" y="1190">KEPT FOR OFFLINE QUERIES, NOT SHOWN IN STUDIO</text>
+<g class="w"><rect class="card" x="24" y="1204" width="592" height="124" rx="18"/><rect class="bar" x="24" y="1226" width="6" height="80" rx="3"/></g>
+<g class="w"><circle class="tint" cx="76" cy="1244" r="26"/><g class="gl" transform="translate(61 1229) scale(1.25)"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></g></g>
+<text class="t2" x="120" y="1242">Station archive</text><text class="s2" x="120" y="1268">KNMI and WOW readings</text>
+<text class="s2" x="52" y="1310">KNMI + WOW</text><text class="o2" x="326" y="1310">Command line</text>
+<g class="w"><path class="lh" d="M286 1304h26M302 1297l10 7l-10 7"/></g>
+</svg>

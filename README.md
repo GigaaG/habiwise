@@ -10,28 +10,29 @@ privacy-focused home intelligence.
 ## What it does today
 
 Habiwise turns weather, energy, solar, traffic and household information into
-calm, explained advice. Everything runs on your own computer; providers are
-contacted only when you ask. Each line below is a summary: the
-[feature guide](docs/features.md) holds the full detail, limits and validation
-status, and the [system overview](docs/system-overview.md) shows how the parts fit.
-
-| Area | In short | Status |
-| --- | --- | --- |
-| **Morning Studio** | A TV-style Dutch morning briefing in the browser: weather, rain radar, electricity prices, commute, news and waste, with advice and its reasoning. | Prototype, partly live-tested |
-| **Weather** | Official KNMI and community station readings, a 48-hour forecast and an offline archive you can query. | Live-tested |
-| **Solar** | Offline sun position, a modelled production forecast for your roof and a visual setup wizard. | Early, offline-checked |
-| **Energy and appliances** | Zonneplan prices and a joint plan for dishwasher, washing machine and more, set up with a wizard. | Early, offline-checked |
-| **Commute** | Drive time, route alternatives, traffic events and a leave-now-or-later advisor. | Live-tested |
-| **Household** | HVC waste collection dates and a home profile with Dutch address lookup. | Early |
-| **Simulator** | Try capability discovery on a fictional household, with no devices or accounts. | Available |
+calm, explained advice, and Morning Studio puts it on one screen. Everything
+runs on your own computer; providers are contacted only when you ask. The
+picture shows what is built and how the parts feed each other; the
+[feature guide](docs/features.md) holds the detail, limits and validation
+status of each, and the [system overview](docs/system-overview.md) maps every
+box to its code.
 
 <p align="center">
   <picture>
+    <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset="docs/assets/system-overview-narrow-dark.svg">
+    <source media="(max-width: 640px)" srcset="docs/assets/system-overview-narrow-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/system-overview-dark.svg">
-    <img src="docs/assets/system-overview-light.svg" alt="How Habiwise fits together: data comes in only when you ask, is worked out and kept on your computer, and shows up in Morning Studio, the setup wizards and the command line." width="480">
+    <img src="docs/assets/system-overview-light.svg" alt="Habiwise today. Providers deliver data only when you ask. On your computer, a rain nowcast, weather advice, a solar forecast, an appliance planner, a departure advisor, a waste calendar and news turn it into short advice that Morning Studio shows. The solar forecast feeds the appliance planner. A station archive is kept separately for offline queries." width="1000">
   </picture>
-  <br><sub><a href="docs/system-overview.md">System overview</a>: which box is which code</sub>
 </p>
+
+| Area | Status |
+| --- | --- |
+| Morning Studio, a TV-style Dutch briefing in the browser | Prototype, partly live-tested |
+| Weather, with station readings, a 48-hour forecast and an offline archive | Live-tested |
+| Commute: drive time, alternatives and traffic | Live-tested |
+| Solar, energy and appliance timing, with two setup wizards | Early, offline-checked |
+| Household: waste dates, address lookup, a fictional simulator | Early |
 
 Not built yet: controlling devices, a background service, native apps and
 advice that learns from your history. See [where it's headed](docs/vision.md).
