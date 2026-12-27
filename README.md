@@ -12,27 +12,27 @@ privacy-focused home intelligence.
 Habiwise turns weather, energy, solar, traffic and household information into
 calm, explained advice, and Morning Studio puts it on one screen. Everything
 runs on your own computer; providers are contacted only when you ask. The
-picture shows what is built and how the parts feed each other; the
+picture shows what comes in, what Habiwise makes of it and what you see; the
 [feature guide](docs/features.md) holds the detail, limits and validation
-status of each, and the [system overview](docs/system-overview.md) maps every
-box to its code.
+status of each, and the [system overview](docs/system-overview.md) maps it
+to the code.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset="docs/assets/system-overview-narrow-dark.svg">
     <source media="(max-width: 640px)" srcset="docs/assets/system-overview-narrow-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/system-overview-dark.svg">
-    <img src="docs/assets/system-overview-light.svg" alt="Habiwise today. Providers deliver data only when you ask. On your computer, a rain nowcast, weather advice, a solar forecast, an appliance planner, a departure advisor, a waste calendar and news turn it, together with settings you chose such as your address, panels and appliances, into short advice that Morning Studio shows. The solar forecast feeds the appliance planner. A station archive is kept separately for offline queries." width="1000">
+    <img src="docs/assets/system-overview-light.svg" alt="Habiwise today. Data is fetched only when you ask: KNMI and Open-Meteo for weather, Zonneplan for energy, HERE and NDW for the commute, HVC and RSS feeds for household and news. On your computer, weather and prices together decide when to run appliances, using your address, panels and appliances. Morning Studio shows the result in short lines." width="1000">
   </picture>
 </p>
 
 | Area | Status |
 | --- | --- |
-| Morning Studio, a TV-style Dutch briefing in the browser | Prototype, partly live-tested |
-| Weather, with station readings, a 48-hour forecast and an offline archive | Live-tested |
+| Weather: station readings, a 48-hour forecast, rain radar and an offline archive | Live-tested, rain not yet observed live |
+| Energy: prices, solar forecast and appliance timing, with two setup wizards | Early, offline-checked |
 | Commute: drive time, alternatives and traffic | Live-tested |
-| Solar, energy and appliance timing, with two setup wizards | Early, offline-checked |
-| Household: waste dates, address lookup, a fictional simulator | Early |
+| Household and news: waste dates and headlines | Early, news live-tested |
+| Morning Studio: the TV-style Dutch briefing in the browser | Prototype, partly live-tested |
 
 Not built yet: controlling devices, a background service, native apps and
 advice that learns from your history. See [where it's headed](docs/vision.md).
