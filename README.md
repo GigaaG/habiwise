@@ -19,9 +19,15 @@ feature's detail, limits and validation, and the
     <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset="docs/assets/system-overview-narrow-dark.svg">
     <source media="(max-width: 640px)" srcset="docs/assets/system-overview-narrow-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/system-overview-dark.svg">
-    <img src="docs/assets/system-overview-light.svg" alt="Habiwise today. Data is fetched only when you ask: KNMI and Open-Meteo for weather, Zonneplan for energy, HERE and NDW for the commute, HVC and RSS feeds for household and news. On your computer, weather and prices together decide when to run appliances, using your address, panels and appliances. Morning Studio shows the result in short lines." width="1000">
+    <img src="docs/assets/system-overview-light.svg" alt="Habiwise today. Data is fetched only when you ask: weather services, energy prices, routes and traffic, a waste calendar and news feeds. On your computer, weather and prices together decide when to run appliances, using your address, panels and appliances. Morning Studio shows the result in short lines." width="1000">
   </picture>
 </p>
+
+Habiwise is built around a home in the Netherlands today. The weather forecast
+covers the Netherlands and Belgium, and energy, traffic, waste and address data
+come from Dutch services; route times and news feeds are not tied to the
+country. Providers sit behind their own adapters, so others can be added, which
+still takes code.
 
 | Area | Status |
 | --- | --- |
@@ -39,7 +45,7 @@ advice that learns from your history. See [where it's headed](docs/vision.md).
 
 <p align="center">
   <img src="docs/assets/morning-studio/mobility-traffic.jpg" alt="Morning Studio prototype with simulated data: a fictional route drawn at true shape shows an incident adding 49 minutes and two alternative routes; the advice is to work from home first and leave at 09:15." width="720">
-  <br><sub>Morning Studio prototype, simulated scenario</sub>
+  <br><sub>Morning Studio prototype, simulated scenario. Its interface is Dutch for now; the picture above translates it.</sub>
 </p>
 
 ## Your data stays yours

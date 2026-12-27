@@ -10,7 +10,7 @@ the [architecture charter](architecture.md), what each part can do is in the
     <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset="assets/system-overview-narrow-dark.svg">
     <source media="(max-width: 640px)" srcset="assets/system-overview-narrow-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="assets/system-overview-dark.svg">
-    <img src="assets/system-overview-light.svg" alt="Habiwise today. Data is fetched only when you ask: KNMI and Open-Meteo for weather, Zonneplan for energy, HERE and NDW for the commute, HVC and RSS feeds for household and news. On your computer, weather and prices together decide when to run appliances, using your address, panels and appliances. Morning Studio shows the result in short lines." width="1000">
+    <img src="assets/system-overview-light.svg" alt="Habiwise today. Data is fetched only when you ask: weather services, energy prices, routes and traffic, a waste calendar and news feeds. On your computer, weather and prices together decide when to run appliances, using your address, panels and appliances. Morning Studio shows the result in short lines." width="1000">
   </picture>
 </p>
 
@@ -23,15 +23,15 @@ providers into neutral values, the core holds rules and advice without I/O,
 and entry points start bounded work. Everything lives in `src/habiwise/`.
 The picture is kept simple on purpose; this table holds the detail.
 
-| In the picture | Modules |
-| --- | --- |
-| Weather | `knmi_radar`, `precipitation`, `precipitation_briefing`, `basemap`, `pdok_brt` (map), `open_meteo`, `weather`, `weather_briefing` |
-| Energy | `zonneplan_api`, `zonneplan_cache`, `energy`, `energy_briefing`, `solar_installation`, `solar_model`, `solar_geometry`, `solar_forecast`, `solar_briefing`, `solar_advice`, `planning_settings`, `appliance_planner`, `planned_advice` |
-| Commute | `here_routing`, `ndw_situations`, `commute`, `departure_advisor`, `commute_briefing`, `geometry` |
-| Household and news | `hvc`, `waste`, `waste_briefing`, `rss_news`, `news`, `news_briefing` |
-| Your address, panels and appliances | `home` through `startup`, `solar_installation`, `planning_settings` |
-| Morning Studio | `morning_studio` writes the snapshot `live.local.json`; the page is `prototypes/morning-studio/` |
-| Not drawn | Station archive and its command lines (`knmi_edr`, `knmi_notifications`, `wow`, `provider_refresh`, `observation_archive` and related), setup wizards (`solar_wizard`, `appliance_wizard`, `pdok_aerial`, `pdok_parcel`, `bag3d`), daily routines (`day_context`), address lookup (`pdok`), `time_integrity`, `local_credentials` |
+| In the picture | Providers today | Modules |
+| --- | --- | --- |
+| Weather | KNMI, Open-Meteo (KNMI model, Netherlands and Belgium) | `knmi_radar`, `precipitation`, `precipitation_briefing`, `basemap`, `pdok_brt` (map), `open_meteo`, `weather`, `weather_briefing` |
+| Energy | Zonneplan; the forecast from Open-Meteo | `zonneplan_api`, `zonneplan_cache`, `energy`, `energy_briefing`, `solar_installation`, `solar_model`, `solar_geometry`, `solar_forecast`, `solar_briefing`, `solar_advice`, `planning_settings`, `appliance_planner`, `planned_advice` |
+| Commute | HERE, NDW | `here_routing`, `ndw_situations`, `commute`, `departure_advisor`, `commute_briefing`, `geometry` |
+| Household and news | HVC, your RSS feeds | `hvc`, `waste`, `waste_briefing`, `rss_news`, `news`, `news_briefing` |
+| Your address, panels and appliances | your own files | `home` through `startup`, `solar_installation`, `planning_settings` |
+| Morning Studio | none; interface Dutch for now | `morning_studio` writes the snapshot `live.local.json`; the page is `prototypes/morning-studio/` |
+| Not drawn | PDOK, WOW, 3DBAG | Station archive and its command lines (`knmi_edr`, `knmi_notifications`, `wow`, `provider_refresh`, `observation_archive` and related), setup wizards (`solar_wizard`, `appliance_wizard`, `pdok_aerial`, `pdok_parcel`, `bag3d`), daily routines (`day_context`), address lookup (`pdok`), `time_integrity`, `local_credentials` |
 
 The one link drawn between areas, from weather to energy, is the solar
 forecast: `solar_forecast` takes the Open-Meteo forecast and your panels,
