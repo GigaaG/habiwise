@@ -35,11 +35,11 @@ incompatible changes and test any required transition or migration.
 ## Documentation policy
 
 - Prefer authoritative, primary sources for domain rules, standards and external API contracts. Treat third-party examples as exploratory evidence, not normative specifications. Explicitly document assumptions and unverified behavior.
-- Keep [README.md](README.md) product-focused, concise and visually engaging.
-- Every change that introduces, removes or materially changes user-facing functionality MUST update the README's current feature overview in the same pull request. Update getting-started instructions and material validation status when they change.
-- Keep technical implementation details in dedicated guides and link to them from the README.
+- Keep [README.md](README.md) a short, warm front page for a first-time visitor: what Habiwise does in everyday words, how to try it, where it is heading and how to join in. No status tables or technical detail.
+- With every pull request, check the documentation and update what the change makes outdated, in the same pull request: the README front page (its claims, hero illustration and screenshot), the [system overview](docs/system-overview.md) (every box and arrow of its picture and its code table), the [feature guide](docs/features.md) including its status table, getting-started instructions, validation status, the CHANGELOG and any guide the change touches. Do this before the pull request is ready, judged against `main` plus the change. After editing the overview picture, run `scripts/build_system_overview.py`, and always refresh its "As of" line with the pull request number and date, even when nothing else changed.
+- Put full descriptions, limits and validation detail in `docs/features.md` or a dedicated guide, never only in the README. The README and the overview show what is on `main`; label illustrations as illustrations.
 - Verify that README.md, CHANGELOG.md and relevant guides consistently describe actual feature availability, validation status and known limitations.
-- During final validation, explicitly report whether the README was updated; if not, briefly explain why.
+- During final validation, report which documentation was checked and changed, and whether the README was updated; if not, briefly explain why.
 - Clearly distinguish implemented functionality from planned functionality. Never present illustrative screenshots or planned functionality as implemented features.
 - Document integration-specific setup, configuration, supported capabilities, data sources and limitations in `docs/integrations/`.
 - Update [architecture documentation](docs/architecture.md) only when architectural boundaries, contracts or significant design decisions change.

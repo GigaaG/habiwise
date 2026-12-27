@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documentation: the README is now a front page for first-time visitors, with an illustrated morning (`docs/assets/hero.svg`), what Habiwise does, how to try it, where it is heading and how to join in. The full feature descriptions and the status table moved to the new `docs/features.md`. New `docs/system-overview.md` holds a hand-drawn system picture (wide and phone, light and dark; `scripts/build_system_overview.py` writes the variants) with a table that maps it to the code. Both are checked at every merge (rule in AGENTS.md).
 - Morning Studio: the bin card (first scene and *Thuis*) shows a pictogram and colour per kind (GFT apple core green,
   paper box blue, PMD bottle and can orange, residual a knotted bag, other the grey bin); two kinds show both icons.
   "Ophaaldagen onbekend" is a pale-yellow triangle with a white title (calm, not PMD orange).
