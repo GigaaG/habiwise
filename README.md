@@ -9,10 +9,10 @@ privacy-focused home intelligence.
 
 ## What it does today
 
-The picture shows what Habiwise does today. The
-[feature guide](docs/features.md) holds each feature's detail, limits and
-validation, and the [system overview](docs/system-overview.md) maps the picture
-to the code.
+Habiwise turns weather, energy, traffic and household information into calm,
+explained advice on one screen. The [feature guide](docs/features.md) holds each
+feature's detail, limits and validation, and the
+[system overview](docs/system-overview.md) maps the picture to the code.
 
 <p align="center">
   <picture>
