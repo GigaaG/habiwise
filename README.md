@@ -9,7 +9,7 @@ privacy-focused home intelligence.
 
 ## What it does today
 
-Habiwise turns weather, energy, traffic and household information into calm,
+Habiwise turns weather, energy, traffic, household and news information into calm,
 explained advice on one screen. The [feature guide](docs/features.md) holds each
 feature's detail, limits and validation, and the
 [system overview](docs/system-overview.md) maps the picture to the code.
@@ -34,7 +34,8 @@ still takes code.
 | Weather | Live-tested; rain not yet observed live |
 | Energy | Early, offline-checked |
 | Commute | Live-tested |
-| Household and news | Early; news live-tested |
+| Household | Early; waste connection checked for one household |
+| News | Live-tested |
 | Morning Studio | Prototype, partly live-tested |
 
 Not in the picture: a station archive you can query offline, two setup wizards

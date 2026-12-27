@@ -28,7 +28,8 @@ The picture is kept simple on purpose; this table holds the detail.
 | Weather | KNMI, Open-Meteo (KNMI model, Netherlands and Belgium) | `knmi_radar`, `precipitation`, `precipitation_briefing`, `basemap`, `pdok_brt` (map), `open_meteo`, `weather`, `weather_briefing` |
 | Energy | Zonneplan; the forecast from Open-Meteo | `zonneplan_api`, `zonneplan_cache`, `energy`, `energy_briefing`, `solar_installation`, `solar_model`, `solar_geometry`, `solar_forecast`, `solar_briefing`, `solar_advice`, `planning_settings`, `appliance_planner`, `planned_advice` |
 | Commute | HERE, NDW | `here_routing`, `ndw_situations`, `commute`, `departure_advisor`, `commute_briefing`, `geometry` |
-| Household and news | HVC, your RSS feeds | `hvc`, `waste`, `waste_briefing`, `rss_news`, `news`, `news_briefing` |
+| Household | HVC | `hvc`, `waste`, `waste_briefing` |
+| News | your RSS feeds | `rss_news`, `news`, `news_briefing` |
 | Your address, panels and appliances | your own files | `home` through `startup`, `solar_installation`, `planning_settings` |
 | Morning Studio | none; interface Dutch for now | `morning_studio` writes the snapshot `live.local.json`; the page is `prototypes/morning-studio/` |
 | Not drawn | PDOK, WOW, 3DBAG | Station archive and its command lines (`knmi_edr`, `knmi_notifications`, `wow`, `provider_refresh`, `observation_archive` and related), setup wizards (`solar_wizard`, `appliance_wizard`, `pdok_aerial`, `pdok_parcel`, `bag3d`), daily routines (`day_context`), address lookup (`pdok`), `time_integrity`, `local_credentials` |
