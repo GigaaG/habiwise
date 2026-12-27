@@ -9,12 +9,9 @@ privacy-focused home intelligence.
 
 ## What it does today
 
-Habiwise turns weather, energy, solar, traffic and household information into
-calm, explained advice, and Morning Studio puts it on one screen. Everything
-runs on your own computer; providers are contacted only when you ask. The
-picture shows what comes in, what Habiwise makes of it and what you see; the
-[feature guide](docs/features.md) holds the detail, limits and validation
-status of each, and the [system overview](docs/system-overview.md) maps it
+The picture shows what Habiwise does today. The
+[feature guide](docs/features.md) holds each feature's detail, limits and
+validation, and the [system overview](docs/system-overview.md) maps the picture
 to the code.
 
 <p align="center">
@@ -28,11 +25,14 @@ to the code.
 
 | Area | Status |
 | --- | --- |
-| Weather: station readings, a 48-hour forecast, rain radar and an offline archive | Live-tested, rain not yet observed live |
-| Energy: prices, solar forecast and appliance timing, with two setup wizards | Early, offline-checked |
-| Commute: drive time, alternatives and traffic | Live-tested |
-| Household and news: waste dates and headlines | Early, news live-tested |
-| Morning Studio: the TV-style Dutch briefing in the browser | Prototype, partly live-tested |
+| Weather | Live-tested; rain not yet observed live |
+| Energy | Early, offline-checked |
+| Commute | Live-tested |
+| Household and news | Early; news live-tested |
+| Morning Studio | Prototype, partly live-tested |
+
+Not in the picture: a station archive you can query offline, two setup wizards
+and a simulator that needs no devices or accounts.
 
 Not built yet: controlling devices, a background service, native apps and
 advice that learns from your history. See [where it's headed](docs/vision.md).

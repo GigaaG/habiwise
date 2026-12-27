@@ -1,7 +1,7 @@
 # System overview
 
 How Habiwise is built **today**, on `main`. The picture is meant for a first
-look; the table below it maps each box to the code. The rules behind it are in
+look; the table below it maps it to the code. The rules behind it are in
 the [architecture charter](architecture.md), what each part can do is in the
 [feature guide](features.md).
 

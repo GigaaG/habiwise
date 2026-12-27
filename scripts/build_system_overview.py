@@ -19,7 +19,9 @@ def variants(source: str, stem: str) -> dict[str, str]:
     if match is None:
         raise SystemExit("no dark colour block found in the source picture")
     light = source[: match.start()] + "</style>" + source[match.end() :]
-    dark = source[: match.start()] + match.group(1) + "\n</style>" + source[match.end() :]
+    dark = (
+        source[: match.start()] + match.group(1) + "\n</style>" + source[match.end() :]
+    )
     return {f"{stem}-light.svg": light, f"{stem}-dark.svg": dark}
 
 

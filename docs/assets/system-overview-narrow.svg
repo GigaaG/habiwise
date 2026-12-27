@@ -11,13 +11,12 @@ text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Robot
 .ng{fill:none;stroke:#6e6e73;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .ln{fill:none;stroke:#aeaeb2;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .cl{fill:none;stroke:var(--c);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
-.home{fill:none;stroke:#c7c7cc;stroke-width:1.5;stroke-dasharray:2 6;stroke-linecap:round}
 .tv{fill:#1d1d1f}.tile{fill:#2c2c2e}.tt{font-size:24px;font-weight:600;fill:#f5f5f7}.tm{font-size:22px;font-weight:600;fill:#a1a1a6}
 .dot{fill:var(--c)}
 @media (prefers-color-scheme:dark){
 .w{--c:#3d9bff}.e{--c:#ffa033}.m{--c:#43d36d}.h{--c:#c27cf0}
 .frame{fill:#161b22}.h1{fill:#f5f5f7}.b,.k{fill:#a1a1a6}.ng{stroke:#a1a1a6}
-.ln{stroke:#6e7681}.home{stroke:#6e7681}.tv{fill:#000;stroke:#3a3f47;stroke-width:1.5}.tile{fill:#1c1c1e}}
+.ln{stroke:#6e7681}.tv{fill:#000;stroke:#3a3f47;stroke-width:1.5}.tile{fill:#1c1c1e}}
 </style>
 <rect class="frame" x="0" y="0" width="560" height="1160" rx="32"/>
 <text class="k" x="32" y="52" text-anchor="start">On your computer · fetched when you ask</text>
@@ -46,7 +45,7 @@ text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Robot
 <text class="tm" x="44" y="776" text-anchor="start">Morning Studio</text>
 <text class="tm" x="516" y="776" text-anchor="end">examples</text>
 <g class="w"><rect class="tile" x="36" y="800" width="488" height="70" rx="16"/><circle class="dot" cx="64" cy="835.0" r="6"/></g>
-<text class="tt" x="84" y="843.0" text-anchor="start">Over 20 minuten regen.</text>
+<text class="tt" x="84" y="843.0" text-anchor="start">Over 20 minuten regen</text>
 <g class="e"><rect class="tile" x="36" y="882" width="488" height="70" rx="16"/><circle class="dot" cx="64" cy="917.0" r="6"/></g>
 <text class="tt" x="84" y="925.0" text-anchor="start">Vaatwasser om 21:00</text>
 <g class="m"><rect class="tile" x="36" y="964" width="488" height="70" rx="16"/><circle class="dot" cx="64" cy="999.0" r="6"/></g>

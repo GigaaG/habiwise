@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 672" role="img" aria-label="Data is fetched only when you ask: KNMI and Open-Meteo for weather, Zonneplan for energy, HERE and NDW for the commute, HVC and RSS feeds for household and news. On your computer Habiwise combines it with your address, panels and appliances, so that weather and prices together decide when to run appliances. Morning Studio shows the result in short lines, such as when rain starts or when to leave.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 632" role="img" aria-label="Data is fetched only when you ask: KNMI and Open-Meteo for weather, Zonneplan for energy, HERE and NDW for the commute, HVC and RSS feeds for household and news. On your computer Habiwise combines it with your address, panels and appliances, so that weather and prices together decide when to run appliances. Morning Studio shows the result in short lines, such as when rain starts or when to leave.">
 <style>
 text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 .w{--c:#0071e3}.e{--c:#e07b00}.m{--c:#1f9d49}.h{--c:#9b43c9}
@@ -11,45 +11,44 @@ text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Robot
 .ng{fill:none;stroke:#6e6e73;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .ln{fill:none;stroke:#aeaeb2;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .cl{fill:none;stroke:var(--c);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
-.home{fill:none;stroke:#c7c7cc;stroke-width:1.5;stroke-dasharray:2 6;stroke-linecap:round}
 .tv{fill:#1d1d1f}.tile{fill:#2c2c2e}.tt{font-size:24px;font-weight:600;fill:#f5f5f7}.tm{font-size:22px;font-weight:600;fill:#a1a1a6}
 .dot{fill:var(--c)}
 </style>
-<rect class="frame" x="300" y="8" width="892" height="656" rx="32"/>
-<text class="k" x="8" y="52" text-anchor="start">Fetched when you ask</text>
-<text class="k" x="336" y="52" text-anchor="start">On your computer</text>
-<rect class="tv" x="784" y="32" width="384" height="536" rx="24"/>
-<text class="tm" x="812" y="76" text-anchor="start">Morning Studio</text>
-<text class="tm" x="1140" y="76" text-anchor="end">examples</text>
-<text class="b" x="8" y="156" text-anchor="start">KNMI · Open-Meteo</text>
-<path class="ln" d="M236 148H312"/><path class="ln" d="M306 141L316 148L306 155"/>
-<g class="w"><circle class="tint" cx="368" cy="148" r="32"/><g class="gl" transform="translate(348.3 128.3) scale(1.641)"><circle cx="9" cy="9" r="3.3"/><path d="M9 2.5v1.2M2.5 9h1.2M4.4 4.4l.9.9M13.6 4.4l-.9.9"/><path d="M9.5 19a3.5 3.5 0 0 1 .3-7 4.5 4.5 0 0 1 8.5 1.5A2.8 2.8 0 0 1 18 19z"/></g></g>
-<text class="h1" x="420" y="144" text-anchor="start">Weather</text>
-<text class="b" x="420" y="178" text-anchor="start">Rain and what to wear</text>
-<g class="w"><rect class="tile" x="804" y="100" width="344" height="96" rx="16"/><circle class="dot" cx="832" cy="148.0" r="6"/></g>
-<text class="tt" x="852" y="156.0" text-anchor="start">Over 20 minuten regen.</text>
-<text class="b" x="8" y="270" text-anchor="start">Zonneplan</text>
-<path class="ln" d="M236 262H312"/><path class="ln" d="M306 255L316 262L306 269"/>
-<g class="e"><circle class="tint" cx="368" cy="262" r="32"/><g class="gl" transform="translate(348.3 242.3) scale(1.641)"><circle cx="17" cy="5.5" r="2.5"/><path d="M4 20l3-9h13l-3 9z"/><path d="M5.8 15.5h13.5M12.2 11l-1.4 9"/></g></g>
-<text class="h1" x="420" y="258" text-anchor="start">Energy</text>
-<text class="b" x="420" y="292" text-anchor="start">Appliances when sunny or cheap</text>
-<g class="e"><rect class="tile" x="804" y="214" width="344" height="96" rx="16"/><circle class="dot" cx="832" cy="262.0" r="6"/></g>
-<text class="tt" x="852" y="270.0" text-anchor="start">Vaatwasser om 21:00</text>
-<text class="b" x="8" y="384" text-anchor="start">HERE · NDW</text>
-<path class="ln" d="M236 376H312"/><path class="ln" d="M306 369L316 376L306 383"/>
-<g class="m"><circle class="tint" cx="368" cy="376" r="32"/><g class="gl" transform="translate(348.3 356.3) scale(1.641)"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/></g></g>
-<text class="h1" x="420" y="372" text-anchor="start">Commute</text>
-<text class="b" x="420" y="406" text-anchor="start">When to leave</text>
-<g class="m"><rect class="tile" x="804" y="328" width="344" height="96" rx="16"/><circle class="dot" cx="832" cy="376.0" r="6"/></g>
-<text class="tt" x="852" y="384.0" text-anchor="start">Vertrek nu</text>
-<text class="b" x="8" y="498" text-anchor="start">HVC · RSS feeds</text>
-<path class="ln" d="M236 490H312"/><path class="ln" d="M306 483L316 490L306 497"/>
-<g class="h"><circle class="tint" cx="368" cy="490" r="32"/><g class="gl" transform="translate(348.3 470.3) scale(1.641)"><path d="M4.5 7h15M9 7V5h6v2M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></g></g>
-<text class="h1" x="420" y="486" text-anchor="start">Household and news</text>
-<text class="b" x="420" y="520" text-anchor="start">Bins and headlines</text>
-<g class="h"><rect class="tile" x="804" y="442" width="344" height="96" rx="16"/><circle class="dot" cx="832" cy="490.0" r="6"/></g>
-<text class="tt" x="852" y="498.0" text-anchor="start">GFT buiten zetten</text>
-<g class="w"><path class="cl" d="M368 186V222"/><path class="cl" d="M360 213L368 222L376 213"/></g>
-<g class="ng" transform="translate(353 602) scale(1.25)"><path d="M4 11l8-7 8 7M6 10v9h12v-9M10 19v-5h4v5"/></g>
-<text class="b" x="420" y="624" text-anchor="start">Uses your address, panels and appliances</text>
+<rect class="frame" x="272" y="8" width="920" height="616" rx="32"/>
+<text class="k" x="8" y="64" text-anchor="start">Fetched when you ask</text>
+<text class="k" x="308" y="64" text-anchor="start">On your computer</text>
+<rect class="tv" x="784" y="24" width="384" height="524" rx="24"/>
+<text class="tm" x="812" y="64" text-anchor="start">Morning Studio</text>
+<text class="tm" x="1140" y="64" text-anchor="end">examples</text>
+<text class="b" x="8" y="152" text-anchor="start">KNMI · Open-Meteo</text>
+<path class="ln" d="M232 144H286"/><path class="ln" d="M280 137L290 144L280 151"/>
+<g class="w"><circle class="tint" cx="340" cy="144" r="32"/><g class="gl" transform="translate(320.3 124.3) scale(1.641)"><circle cx="9" cy="9" r="3.3"/><path d="M9 2.5v1.2M2.5 9h1.2M4.4 4.4l.9.9M13.6 4.4l-.9.9"/><path d="M9.5 19a3.5 3.5 0 0 1 .3-7 4.5 4.5 0 0 1 8.5 1.5A2.8 2.8 0 0 1 18 19z"/></g></g>
+<text class="h1" x="392" y="140" text-anchor="start">Weather</text>
+<text class="b" x="392" y="174" text-anchor="start">Rain and what to wear</text>
+<g class="w"><rect class="tile" x="804" y="96" width="344" height="96" rx="16"/><circle class="dot" cx="832" cy="144.0" r="6"/></g>
+<text class="tt" x="852" y="152.0" text-anchor="start">Over 20 minuten regen</text>
+<text class="b" x="8" y="264" text-anchor="start">Zonneplan</text>
+<path class="ln" d="M232 256H286"/><path class="ln" d="M280 249L290 256L280 263"/>
+<g class="e"><circle class="tint" cx="340" cy="256" r="32"/><g class="gl" transform="translate(320.3 236.3) scale(1.641)"><circle cx="17" cy="5.5" r="2.5"/><path d="M4 20l3-9h13l-3 9z"/><path d="M5.8 15.5h13.5M12.2 11l-1.4 9"/></g></g>
+<text class="h1" x="392" y="252" text-anchor="start">Energy</text>
+<text class="b" x="392" y="286" text-anchor="start">Appliances when sunny or cheap</text>
+<g class="e"><rect class="tile" x="804" y="208" width="344" height="96" rx="16"/><circle class="dot" cx="832" cy="256.0" r="6"/></g>
+<text class="tt" x="852" y="264.0" text-anchor="start">Vaatwasser om 21:00</text>
+<text class="b" x="8" y="376" text-anchor="start">HERE · NDW</text>
+<path class="ln" d="M232 368H286"/><path class="ln" d="M280 361L290 368L280 375"/>
+<g class="m"><circle class="tint" cx="340" cy="368" r="32"/><g class="gl" transform="translate(320.3 348.3) scale(1.641)"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/></g></g>
+<text class="h1" x="392" y="364" text-anchor="start">Commute</text>
+<text class="b" x="392" y="398" text-anchor="start">When to leave</text>
+<g class="m"><rect class="tile" x="804" y="320" width="344" height="96" rx="16"/><circle class="dot" cx="832" cy="368.0" r="6"/></g>
+<text class="tt" x="852" y="376.0" text-anchor="start">Vertrek nu</text>
+<text class="b" x="8" y="488" text-anchor="start">HVC · RSS feeds</text>
+<path class="ln" d="M232 480H286"/><path class="ln" d="M280 473L290 480L280 487"/>
+<g class="h"><circle class="tint" cx="340" cy="480" r="32"/><g class="gl" transform="translate(320.3 460.3) scale(1.641)"><path d="M4.5 7h15M9 7V5h6v2M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></g></g>
+<text class="h1" x="392" y="476" text-anchor="start">Household and news</text>
+<text class="b" x="392" y="510" text-anchor="start">Bins and headlines</text>
+<g class="h"><rect class="tile" x="804" y="432" width="344" height="96" rx="16"/><circle class="dot" cx="832" cy="480.0" r="6"/></g>
+<text class="tt" x="852" y="488.0" text-anchor="start">GFT buiten zetten</text>
+<g class="w"><path class="cl" d="M340 182V216"/><path class="cl" d="M332 207L340 216L348 207"/></g>
+<g class="ng" transform="translate(325 570) scale(1.25)"><path d="M4 11l8-7 8 7M6 10v9h12v-9M10 19v-5h4v5"/></g>
+<text class="b" x="392" y="593" text-anchor="start">Uses your address, panels and appliances</text>
 </svg>
