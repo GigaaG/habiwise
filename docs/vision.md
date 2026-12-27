@@ -3,7 +3,7 @@
 Habiwise aims to become a local-first, privacy-focused home intelligence
 platform that connects replaceable devices and data providers, learns from
 observations, predicts conditions and helps people make better everyday
-decisions. See the [README](../README.md#available-today) for current capabilities.
+decisions. See the [feature guide](features.md) for current capabilities.
 
 **Your home. Your data. Your intelligence.**
 

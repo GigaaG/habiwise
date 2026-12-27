@@ -36,8 +36,9 @@ incompatible changes and test any required transition or migration.
 
 - Prefer authoritative, primary sources for domain rules, standards and external API contracts. Treat third-party examples as exploratory evidence, not normative specifications. Explicitly document assumptions and unverified behavior.
 - Keep [README.md](README.md) product-focused, concise and visually engaging.
-- Every change that introduces, removes or materially changes user-facing functionality MUST update the README's current feature overview in the same pull request. Update getting-started instructions and material validation status when they change.
-- Keep technical implementation details in dedicated guides and link to them from the README.
+- Every change that introduces, removes or materially changes user-facing functionality MUST update the README's summary table and the feature guide in the same pull request. Update getting-started instructions and material validation status when they change.
+- Keep the README a short summary: one line per area, with status, linking to the [feature guide](docs/features.md). Put full descriptions, limits and validation detail in `docs/features.md` or a dedicated guide, never only in the README.
+- Keep the [system overview](docs/system-overview.md) diagram current. Every pull request that adds, removes or re-wires a provider, adapter, core area, storage, entry point or client updates the diagram in the same pull request; report in the final validation whether it was updated and why not if not. The diagram shows what is on `main`.
 - Verify that README.md, CHANGELOG.md and relevant guides consistently describe actual feature availability, validation status and known limitations.
 - During final validation, explicitly report whether the README was updated; if not, briefly explain why.
 - Clearly distinguish implemented functionality from planned functionality. Never present illustrative screenshots or planned functionality as implemented features.
