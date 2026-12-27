@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Documentation: the README is now a short summary table with status per area; the full feature descriptions moved unchanged to the new `docs/features.md`. New `docs/system-overview.md` holds a hand-drawn SVG system picture (light and dark, shown in the README) with a box-to-module table, checked at every merge (rule in AGENTS.md).
+- Documentation: the README is now a short summary table with status per area; the full feature descriptions moved unchanged to the new `docs/features.md`. New `docs/system-overview.md` holds a hand-drawn SVG system picture (light and dark, shown in the README) with a box-to-module table, checked at every merge (rule in AGENTS.md); `scripts/build_system_overview.py` writes its light and dark files.
 - Morning Studio: the bin card (first scene and *Thuis*) shows a pictogram and colour per kind (GFT apple core green,
   paper box blue, PMD bottle and can orange, residual a knotted bag, other the grey bin); two kinds show both icons.
   "Ophaaldagen onbekend" is a pale-yellow triangle with a white title (calm, not PMD orange).

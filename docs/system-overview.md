@@ -6,7 +6,10 @@ the [architecture charter](architecture.md), what each part can do is in the
 [feature guide](features.md).
 
 <p align="center">
-  <img src="assets/system-overview.svg" alt="Data from weather, electricity, traffic and home sources reaches your computer only when you ask. On your computer Habiwise works out weather and rain, solar production, appliance timing, commute advice, waste and news, and sun and daylight, and keeps a station archive, provider caches, settings and keys, and a studio snapshot. You see the result in Morning Studio, the setup wizards and the command line." width="520">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/system-overview-dark.svg">
+    <img src="assets/system-overview-light.svg" alt="Data from weather, electricity, traffic and home sources reaches your computer only when you ask. On your computer Habiwise works out weather and rain, solar production, appliance timing, commute advice, waste and news, and sun and daylight, and keeps a station archive, provider caches, settings and keys, and a studio snapshot. You see the result in Morning Studio, the setup wizards and the command line." width="520">
+  </picture>
 </p>
 
 *As of PR #107 (HVC waste calendar in Morning Studio), 2026-12-27.*
@@ -39,8 +42,11 @@ and entry points start bounded work. Everything lives in `src/habiwise/`.
 
 ## What the picture claims
 
-- Providers are contacted only by a command you run, each with its own
-  cooldown and request budget. Nothing runs in the background.
+- Everything Habiwise stores stays on your computer. Providers are contacted
+  only by a command you run, each with its own cooldown and request budget, and
+  receive only what the request needs: coordinates (Open-Meteo), origin and
+  destination (HERE), postcode and house number (PDOK), a BAG identifier (HVC)
+  and your login (Zonneplan). The KNMI radar file, NDW and the news feeds are plain downloads without household data. Nothing runs in the background.
 - Nothing controls a device. Habiwise observes, advises and plans.
 - Missing data stays unknown, never zero, from provider to screen.
 - Not on `main` yet and therefore not drawn: a long-running home service with
@@ -49,7 +55,9 @@ and entry points start bounded work. Everything lives in `src/habiwise/`.
 ## Keeping this picture current
 
 [`assets/system-overview.svg`](assets/system-overview.svg) is the only source:
-plain SVG text with light and dark colours, edited by hand. At **every merge**
+plain SVG text with light and dark colours, edited by hand. After editing it run
+`python scripts/build_system_overview.py`, which writes the light and dark files
+that the pages show (`--check` compares them). At **every merge**
 check this page: confirm each box and arrow still matches `main`, adjust the
 picture and the table when it does not, and always refresh the "As of" line with
 the PR number and date, even when nothing changed. The rule is in

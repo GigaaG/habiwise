@@ -26,7 +26,10 @@ status, and the [system overview](docs/system-overview.md) shows how the parts f
 | **Simulator** | Try capability discovery on a fictional household, with no devices or accounts. | Available |
 
 <p align="center">
-  <img src="docs/assets/system-overview.svg" alt="How Habiwise fits together: data comes in only when you ask, is worked out and kept on your computer, and shows up in Morning Studio, the setup wizards and the command line." width="480">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/system-overview-dark.svg">
+    <img src="docs/assets/system-overview-light.svg" alt="How Habiwise fits together: data comes in only when you ask, is worked out and kept on your computer, and shows up in Morning Studio, the setup wizards and the command line." width="480">
+  </picture>
   <br><sub><a href="docs/system-overview.md">System overview</a>: which box is which code</sub>
 </p>
 
@@ -40,8 +43,11 @@ advice that learns from your history. See [where it's headed](docs/vision.md).
 
 ## Your data stays yours
 
-Measurements and settings stay on your computer. Credentials can live in one
-private, Git-ignored file ([local credentials](docs/configuration.md#local-credentials)).
+Measurements, archives and settings are stored on your computer. A provider
+receives only what a request needs (a location for the forecast, a route for
+traffic, an address for address and waste lookups, your own login for
+Zonneplan) and only when you ask. Credentials can live in one private,
+Git-ignored file ([local credentials](docs/configuration.md#local-credentials)).
 Habiwise refuses to store time-dependent data under a clock it cannot trust.
 Newer safeguards are offline-tested only: see the
 [validation status](docs/validation-status.md) and [time integrity](docs/time-integrity.md).

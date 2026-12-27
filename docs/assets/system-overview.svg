@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 872" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 916" role="img" aria-labelledby="t d">
 <title id="t">Habiwise system overview</title>
 <desc id="d">Data from weather, electricity, traffic and home sources reaches your computer only when you ask. On your computer Habiwise works out weather and rain, solar production, appliance timing, commute advice, waste and news, and sun position, and keeps archives, caches, settings and a studio snapshot. You see the result in Morning Studio, setup wizards and the command line.</desc>
 <style>
 text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 .chip{fill:#f2f2f7}.chip2{fill:#ffffff;stroke:#d1d1d6;stroke-width:1}
 .home{fill:#eef4fc;stroke:#0a60d0;stroke-width:2}
-.t{font-size:19px;font-weight:600;fill:#1c1c1e}.s{font-size:16px;fill:#58585d}
-.l{font-size:15px;font-weight:600;letter-spacing:.06em;fill:#58585d}
+.t{font-size:19px;font-weight:600;fill:#1c1c1e}.s{font-size:18px;fill:#58585d}
+.l{font-size:16px;font-weight:600;letter-spacing:.06em;fill:#58585d}
 .ht{font-size:22px;font-weight:700;fill:#0a4fa8}
 .a{stroke:#58585d;stroke-width:2.5;fill:none;stroke-linecap:round}.ah{stroke:#58585d;stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
 @media (prefers-color-scheme:dark){
@@ -29,43 +29,46 @@ text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Robot
 <rect class="chip" x="325" y="132" width="305" height="76" rx="14"/>
 <text class="t" x="477.5" y="167.0" text-anchor="middle">Home, maps and news</text>
 <text class="s" x="477.5" y="191.0" text-anchor="middle">HVC, PDOK, 3DBAG, RSS</text>
-<path class="a" d="M320 216 V254"/><path class="ah" d="M312 248 L320 260 L328 248"/>
-<text class="s" x="340" y="245.0">only when you ask</text>
-<rect class="home" x="10" y="270" width="620" height="422" rx="24"/>
-<text class="ht" x="34" y="310">On your computer</text>
-<text class="s" x="34" y="336">Your data stays here. Nothing runs in the background.</text>
-<text class="l" x="34" y="390" text-anchor="start">WHAT HABIWISE WORKS OUT</text>
-<rect class="chip2" x="30" y="404" width="184" height="48" rx="14"/>
-<text class="t" x="122.0" y="435.0" text-anchor="middle">Weather and rain</text>
-<rect class="chip2" x="228" y="404" width="184" height="48" rx="14"/>
-<text class="t" x="320.0" y="435.0" text-anchor="middle">Solar production</text>
-<rect class="chip2" x="426" y="404" width="184" height="48" rx="14"/>
-<text class="t" x="518.0" y="435.0" text-anchor="middle">Appliance timing</text>
-<rect class="chip2" x="30" y="462" width="184" height="48" rx="14"/>
-<text class="t" x="122.0" y="493.0" text-anchor="middle">Commute advice</text>
-<rect class="chip2" x="228" y="462" width="184" height="48" rx="14"/>
-<text class="t" x="320.0" y="493.0" text-anchor="middle">Waste and news</text>
-<rect class="chip2" x="426" y="462" width="184" height="48" rx="14"/>
-<text class="t" x="518.0" y="493.0" text-anchor="middle">Sun and daylight</text>
-<text class="l" x="34" y="558" text-anchor="start">WHAT IT KEEPS ON THIS COMPUTER</text>
-<rect class="chip2" x="30" y="572" width="283" height="48" rx="14"/>
-<text class="t" x="171.5" y="603.0" text-anchor="middle">Station archive</text>
-<rect class="chip2" x="327" y="572" width="283" height="48" rx="14"/>
-<text class="t" x="468.5" y="603.0" text-anchor="middle">Provider caches</text>
-<rect class="chip2" x="30" y="630" width="283" height="48" rx="14"/>
-<text class="t" x="171.5" y="661.0" text-anchor="middle">Settings and keys</text>
-<rect class="chip2" x="327" y="630" width="283" height="48" rx="14"/>
-<text class="t" x="468.5" y="661.0" text-anchor="middle">Studio snapshot</text>
-<path class="a" d="M320 700 V738"/><path class="ah" d="M312 732 L320 744 L328 732"/>
-<text class="s" x="340" y="729.0">you open it</text>
-<text class="l" x="14" y="774" text-anchor="start">WHERE YOU SEE IT</text>
-<rect class="chip" x="10" y="790" width="200" height="76" rx="14"/>
-<text class="t" x="110.0" y="825.0" text-anchor="middle">Morning Studio</text>
-<text class="s" x="110.0" y="849.0" text-anchor="middle">in a browser, TV style</text>
-<rect class="chip" x="220" y="790" width="200" height="76" rx="14"/>
-<text class="t" x="320.0" y="825.0" text-anchor="middle">Setup wizards</text>
-<text class="s" x="320.0" y="849.0" text-anchor="middle">phone or desktop</text>
-<rect class="chip" x="430" y="790" width="200" height="76" rx="14"/>
-<text class="t" x="530.0" y="825.0" text-anchor="middle">Command line</text>
-<text class="s" x="530.0" y="849.0" text-anchor="middle">reports and archive</text>
+<path class="a" d="M320 220 V274"/><path class="ah" d="M312 268 L320 280 L328 268"/>
+<path class="ah" d="M312 226 L320 214 L328 226"/>
+<text class="s" x="342" y="242.0">only when you ask. A request</text>
+<text class="s" x="342" y="264.0">carries a place, route or address.</text>
+<rect class="home" x="10" y="290" width="620" height="446" rx="24"/>
+<text class="ht" x="34" y="330">On your computer</text>
+<text class="s" x="34" y="358">Everything is stored here.</text>
+<text class="s" x="34" y="380">Nothing runs in the background.</text>
+<text class="l" x="34" y="434" text-anchor="start">WHAT HABIWISE WORKS OUT</text>
+<rect class="chip2" x="30" y="448" width="184" height="48" rx="14"/>
+<text class="t" x="122.0" y="479.0" text-anchor="middle">Weather and rain</text>
+<rect class="chip2" x="228" y="448" width="184" height="48" rx="14"/>
+<text class="t" x="320.0" y="479.0" text-anchor="middle">Solar production</text>
+<rect class="chip2" x="426" y="448" width="184" height="48" rx="14"/>
+<text class="t" x="518.0" y="479.0" text-anchor="middle">Appliance timing</text>
+<rect class="chip2" x="30" y="506" width="184" height="48" rx="14"/>
+<text class="t" x="122.0" y="537.0" text-anchor="middle">Commute advice</text>
+<rect class="chip2" x="228" y="506" width="184" height="48" rx="14"/>
+<text class="t" x="320.0" y="537.0" text-anchor="middle">Waste and news</text>
+<rect class="chip2" x="426" y="506" width="184" height="48" rx="14"/>
+<text class="t" x="518.0" y="537.0" text-anchor="middle">Sun and daylight</text>
+<text class="l" x="34" y="602" text-anchor="start">WHAT IT KEEPS ON THIS COMPUTER</text>
+<rect class="chip2" x="30" y="616" width="283" height="48" rx="14"/>
+<text class="t" x="171.5" y="647.0" text-anchor="middle">Station archive</text>
+<rect class="chip2" x="327" y="616" width="283" height="48" rx="14"/>
+<text class="t" x="468.5" y="647.0" text-anchor="middle">Provider caches</text>
+<rect class="chip2" x="30" y="674" width="283" height="48" rx="14"/>
+<text class="t" x="171.5" y="705.0" text-anchor="middle">Settings and keys</text>
+<rect class="chip2" x="327" y="674" width="283" height="48" rx="14"/>
+<text class="t" x="468.5" y="705.0" text-anchor="middle">Studio snapshot</text>
+<path class="a" d="M320 744 V782"/><path class="ah" d="M312 776 L320 788 L328 776"/>
+<text class="s" x="342" y="773.0">you open it</text>
+<text class="l" x="14" y="818" text-anchor="start">WHERE YOU SEE IT</text>
+<rect class="chip" x="10" y="834" width="200" height="76" rx="14"/>
+<text class="t" x="110.0" y="869.0" text-anchor="middle">Morning Studio</text>
+<text class="s" x="110.0" y="893.0" text-anchor="middle">browser, TV style</text>
+<rect class="chip" x="220" y="834" width="200" height="76" rx="14"/>
+<text class="t" x="320.0" y="869.0" text-anchor="middle">Setup wizards</text>
+<text class="s" x="320.0" y="893.0" text-anchor="middle">phone or desktop</text>
+<rect class="chip" x="430" y="834" width="200" height="76" rx="14"/>
+<text class="t" x="530.0" y="869.0" text-anchor="middle">Command line</text>
+<text class="s" x="530.0" y="893.0" text-anchor="middle">reports and archive</text>
 </svg>
