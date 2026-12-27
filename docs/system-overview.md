@@ -58,8 +58,8 @@ so `planned_advice` can weigh sun against Zonneplan prices.
 [`assets/system-overview-narrow.svg`](assets/system-overview-narrow.svg) (phones) are
 the only sources: plain SVG text with light and dark colours, edited by hand. After editing run
 `python scripts/build_system_overview.py`, which writes the light and dark files
-that the pages show (`--check` compares them). At **every merge**
-check this page: confirm each box and arrow still matches `main`, adjust the
+that the pages show (`--check` compares them). With **every pull request**
+check this page: confirm each box and arrow still matches `main` plus the change, adjust the
 picture and the table when it does not, and always refresh the "As of" line with
 the PR number and date, even when nothing changed. The rule is in
 [AGENTS.md](../AGENTS.md#documentation-policy).
