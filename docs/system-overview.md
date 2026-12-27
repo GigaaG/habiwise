@@ -36,7 +36,8 @@ mobility, purple household.
 | Morning Studio | `morning_studio` writes the snapshot `live.local.json`; the page is `prototypes/morning-studio/`; `day_context` sets the part of the day |
 | Station archive | `knmi_edr`, `knmi_notifications`, `wow`, `knmi_refresh`, `provider_refresh`, `recovery`, `collection_session`, `event_collection`, `observation_archive`; `time_integrity` refuses to save under a clock it cannot trust |
 | Setup wizards (panels, appliances) | `solar_wizard`, `solar_setup`, `solar_roof`, `pdok_aerial`, `pdok_parcel`, `bag3d`, `appliance_wizard`, `planning_preview`, `planning_setup` |
-| Not drawn | `pdok` address lookup, `startup`, `local_credentials` and the `*_cli.py` entry points |
+| Your home (settings you chose) | `startup` loads the household file into `home` (address, coordinates, time zone); `solar_installation` (panels); `planning_settings` (appliances and habits); the commute file read by `commute` (route and arrival); `day_context` `Routines` (daily routines); `news` sources |
+| Not drawn | `pdok` address lookup, `local_credentials` and the `*_cli.py` entry points |
 
 ## The links in the picture
 
@@ -51,6 +52,9 @@ where to check it.
 | Solar forecast to the appliance planner | `solar_briefing` puts production into the snapshot; `solar_advice` reads it for `planned_advice` |
 | Prices and appliances to the planner | `zonneplan_cache` through `energy_briefing`; `planning_settings` written by `planning_setup` |
 | HERE and NDW to the departure advisor | `commute_briefing` and `departure_advisor` use `commute`, `here_routing` and `ndw_situations` |
+| Address to rain, weather, solar and waste | `home` coordinates reach `precipitation_briefing` (radar region), `weather_briefing`, `solar_geometry` and `waste_briefing` (address) through `morning_studio` |
+| Routines to departure advice and waste | `day_context` sets the commute window and `waste_briefing` takes the dinner and midday times from `Routines` |
+| Panels, appliances, commute route and feeds | Read respectively by `solar_forecast`, `planned_advice`, `commute_briefing` and `news_briefing` |
 | Every module to Morning Studio | `morning_studio` imports each `*_briefing` module |
 | Station archive apart from Studio | Nothing in `morning_studio` imports `observation_archive` |
 
@@ -63,7 +67,7 @@ where to check it.
   and your login (Zonneplan). The KNMI radar file, NDW and the news feeds are plain downloads without household data. Nothing runs in the background.
 - Nothing controls a device. Habiwise observes, advises and plans.
 - Missing data stays unknown, never zero, from provider to screen.
-- The picture shows the main links, not every import. Not drawn: the part-of-day routines, address lookup and the home profile that several boxes share.
+- The picture shows the main links, not every import. Settings you chose are drawn as icon badges, not as arrows; address lookup is not drawn.
 - Not on `main` yet and therefore not drawn: a long-running home service with
   phone settings, a network check and a Growatt inverter connection.
 

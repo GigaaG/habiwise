@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1032" role="img" aria-labelledby="ti de">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 44 1200 1134" role="img" aria-labelledby="ti de">
 <title id="ti">What Habiwise does today and how its parts work together</title>
-<desc id="de">Providers deliver data only when you ask. On your computer, rain nowcast and weather advice turn KNMI radar and the Open-Meteo forecast into weather advice; the solar forecast combines the forecast with your panels; the appliance planner combines Zonneplan prices, the solar forecast and your habits; the departure advisor combines HERE route times with NDW traffic; the waste calendar uses HVC and news uses your RSS feeds. All of it appears in Morning Studio. A station archive of KNMI and WOW data is kept separately for offline queries from the command line.</desc>
+<desc id="de">Providers deliver data only when you ask. On your computer, your own settings (address, panels, appliances, commute, routines and feeds) are used by the modules that need them. Rain nowcast and weather advice turn KNMI radar and the Open-Meteo forecast into advice; the solar forecast combines the forecast with your panels; the appliance planner combines Zonneplan prices, the solar forecast and your appliances; the departure advisor combines HERE route times with NDW traffic; the waste calendar uses HVC and news uses your RSS feeds. All of it appears in Morning Studio. A station archive of KNMI and WOW data is kept separately for offline queries from the command line.</desc>
 <style>
 text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 .w{--c:#0071e3;}.e{--c:#e07b00;}.m{--c:#1f9d49;}.h{--c:#9b43c9;}.n{--c:#3a3a3c}
@@ -12,8 +12,9 @@ text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Robot
 .t{font-size:20px;font-weight:600;fill:#1c1c1e}.s{font-size:17px;fill:#58585d}.c{font-size:17px;font-weight:500;fill:#1c1c1e}
 .l{font-size:16px;font-weight:600;letter-spacing:.06em;fill:#58585d}.ht{font-size:22px;font-weight:700;fill:#1c1c1e}
 .pt{font-size:20px;font-weight:700;fill:#f5f5f7}.tt{font-size:20px;font-weight:600;fill:#f5f5f7}.ts{font-size:16px;fill:#aeaeb2}.ps{font-size:16px;fill:#aeaeb2}
-.n .gl{stroke:#3a3a3c}
+.n .gl{stroke:#3a3a3c}.bdg{fill:#ececf0;stroke:#d1d1d6}.bdg2{fill:none;stroke:#3a3a3c;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.hc{fill:#fff;stroke:#c7c7cc}
 
+.bdg{fill:#30363d;stroke:#444c56}.bdg2{stroke:#aeaeb2}.hc{fill:#21262d;stroke:#3a3f47}
 .w{--c:#3d9bff}.e{--c:#ffa033}.m{--c:#43d36d}.h{--c:#c27cf0}.n{--c:#aeaeb2}
 .home{fill:#161b22;stroke:#3a3f47}
 .card{fill:#21262d;stroke:#30363d}.chip,.chipn{fill:#21262d;stroke:#3a3f47}
@@ -21,80 +22,94 @@ text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Robot
 .t,.c,.ht{fill:#f5f5f7}.s,.l{fill:#aeaeb2}
 .n .gl{stroke:#aeaeb2}
 </style>
-<rect class="home" x="282" y="56" width="910" height="972" rx="28"/>
-<g class="n"><g class="gl" transform="translate(306 66) scale(1)"><path d="M4 11l8-7 8 7M6 10v9h12v-9M10 19v-5h4v5"/></g></g><text class="ht" x="338" y="86">On your computer</text><text class="s" x="338" y="112">Stored here. Nothing runs in the background.</text>
-<rect class="panel" x="780" y="98" width="396" height="778" rx="26"/>
-<text class="pt" x="804" y="132">Morning Studio</text>
-<rect class="card" x="310" y="150" width="390" height="76" rx="16"/>
-<g class="w"><circle class="tint" cx="348" cy="188.0" r="23"/><g class="gl" transform="translate(334 174.0) scale(1.1667)"><path d="M7 15a4 4 0 0 1 .5-7.9A5 5 0 0 1 17 8.5 3.5 3.5 0 0 1 17 15H7z"/><path d="M8 18l-1 2.5M12 18l-1 2.5M16 18l-1 2.5"/></g></g>
-<text class="t" x="384" y="185.0">Rain nowcast</text><text class="s" x="384" y="210.0">Radar, 2 hours ahead, on a map</text>
-<g class="w"><rect class="tile" x="796" y="150" width="364" height="76" rx="14"/><rect class="bar" x="810" y="166" width="5" height="44" rx="2.5"/></g>
-<text class="tt" x="830" y="185">Over 20 minuten regen.</text><text class="ts" x="830" y="209">Weer</text>
-<g class="w"><path class="ln" d="M700 188H788"/><path class="lh" d="M783 181L794 188L783 195"/></g>
-<rect class="card" x="310" y="250" width="390" height="76" rx="16"/>
-<g class="w"><circle class="tint" cx="348" cy="288.0" r="23"/><g class="gl" transform="translate(334 274.0) scale(1.1667)"><circle cx="9" cy="9" r="3.3"/><path d="M9 2.5v1.2M2.5 9h1.2M4.4 4.4l.9.9M13.6 4.4l-.9.9"/><path d="M9.5 19a3.5 3.5 0 0 1 .3-7 4.5 4.5 0 0 1 8.5 1.5A2.8 2.8 0 0 1 18 19z"/></g></g>
-<text class="t" x="384" y="285.0">Weather advice</text><text class="s" x="384" y="310.0">Clothing, umbrella and frost advice</text>
-<g class="w"><rect class="tile" x="796" y="250" width="364" height="76" rx="14"/><rect class="bar" x="810" y="266" width="5" height="44" rx="2.5"/></g>
-<text class="tt" x="830" y="285">Neem een paraplu mee</text><text class="ts" x="830" y="309">Vandaag</text>
-<g class="w"><path class="ln" d="M700 288H788"/><path class="lh" d="M783 281L794 288L783 295"/></g>
-<rect class="card" x="310" y="350" width="390" height="76" rx="16"/>
-<g class="e"><circle class="tint" cx="348" cy="388.0" r="23"/><g class="gl" transform="translate(334 374.0) scale(1.1667)"><circle cx="17" cy="5.5" r="2.5"/><path d="M4 20l3-9h13l-3 9z"/><path d="M5.8 15.5h13.5M12.2 11l-1.4 9"/></g></g>
-<text class="t" x="384" y="385.0">Solar forecast</text><text class="s" x="384" y="410.0">Panels + forecast, hour by hour</text>
-<g class="e"><rect class="tile" x="796" y="350" width="364" height="76" rx="14"/><rect class="bar" x="810" y="366" width="5" height="44" rx="2.5"/></g>
-<text class="tt" x="830" y="385">Nog 4,2 kWh zon vandaag</text><text class="ts" x="830" y="409">Weer · Thuis</text>
-<g class="e"><path class="ln" d="M700 388H788"/><path class="lh" d="M783 381L794 388L783 395"/></g>
-<rect class="card" x="310" y="450" width="390" height="76" rx="16"/>
-<g class="e"><circle class="tint" cx="348" cy="488.0" r="23"/><g class="gl" transform="translate(334 474.0) scale(1.1667)"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3.2 2"/></g></g>
-<text class="t" x="384" y="485.0">Appliance planner</text><text class="s" x="384" y="510.0">Prices + solar + your habits</text>
-<g class="e"><rect class="tile" x="796" y="450" width="364" height="76" rx="14"/><rect class="bar" x="810" y="466" width="5" height="44" rx="2.5"/></g>
-<text class="tt" x="830" y="485">Vaatwasser om 21:00</text><text class="ts" x="830" y="509">Thuis</text>
-<g class="e"><path class="ln" d="M700 488H788"/><path class="lh" d="M783 481L794 488L783 495"/></g>
-<rect class="card" x="310" y="550" width="390" height="76" rx="16"/>
-<g class="m"><circle class="tint" cx="348" cy="588.0" r="23"/><g class="gl" transform="translate(334 574.0) scale(1.1667)"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/></g></g>
-<text class="t" x="384" y="585.0">Departure advisor</text><text class="s" x="384" y="610.0">Route time + traffic: leave when?</text>
-<g class="m"><rect class="tile" x="796" y="550" width="364" height="76" rx="14"/><rect class="bar" x="810" y="566" width="5" height="44" rx="2.5"/></g>
-<text class="tt" x="830" y="585">Vertrek nu</text><text class="ts" x="830" y="609">Onderweg</text>
-<g class="m"><path class="ln" d="M700 588H788"/><path class="lh" d="M783 581L794 588L783 595"/></g>
-<rect class="card" x="310" y="650" width="390" height="76" rx="16"/>
-<g class="h"><circle class="tint" cx="348" cy="688.0" r="23"/><g class="gl" transform="translate(334 674.0) scale(1.1667)"><path d="M4.5 7h15M9 7V5h6v2M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></g></g>
-<text class="t" x="384" y="685.0">Waste calendar</text><text class="s" x="384" y="710.0">Which bin goes out, and when</text>
-<g class="h"><rect class="tile" x="796" y="650" width="364" height="76" rx="14"/><rect class="bar" x="810" y="666" width="5" height="44" rx="2.5"/></g>
-<text class="tt" x="830" y="685">GFT buiten zetten</text><text class="ts" x="830" y="709">Vandaag · Thuis</text>
-<g class="h"><path class="ln" d="M700 688H788"/><path class="lh" d="M783 681L794 688L783 695"/></g>
-<rect class="card" x="310" y="750" width="390" height="76" rx="16"/>
-<g class="h"><circle class="tint" cx="348" cy="788.0" r="23"/><g class="gl" transform="translate(334 774.0) scale(1.1667)"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 12.5h8M8 16h5"/></g></g>
-<text class="t" x="384" y="785.0">News</text><text class="s" x="384" y="810.0">Headlines from your feeds</text>
-<g class="h"><rect class="tile" x="796" y="750" width="364" height="76" rx="14"/><rect class="bar" x="810" y="766" width="5" height="44" rx="2.5"/></g>
-<text class="tt" x="830" y="785">Koppen uit je feeds</text><text class="ts" x="830" y="809">Nieuws</text>
-<g class="h"><path class="ln" d="M700 788H788"/><path class="lh" d="M783 781L794 788L783 795"/></g>
-<text class="ps" x="804" y="856">Example texts, fictional values</text>
-<text class="l" x="24" y="84">PROVIDERS</text><text class="s" x="24" y="110">Only when you ask.</text><text class="s" x="24" y="132">A request carries a place,</text><text class="s" x="24" y="154">route or address.</text>
-<g class="w"><rect class="chip" x="24" y="171" width="214" height="34" rx="12"/><circle class="dot" cx="42" cy="188" r="5"/></g><text class="c" x="58" y="194">KNMI radar</text>
-<g class="w"><path class="ln" d="M238 188H302"/><path class="lh" d="M297 181L308 188L297 195"/></g>
-<g class="w"><rect class="chip" x="24" y="271" width="214" height="34" rx="12"/><circle class="dot" cx="42" cy="288" r="5"/></g><text class="c" x="58" y="294">Open-Meteo forecast</text>
-<g class="w"><path class="ln" d="M238 288H302"/><path class="lh" d="M297 281L308 288L297 295"/></g>
-<g class="w"><path class="ln" d="M262 288V367H302"/><path class="lh" d="M297 360L308 367L297 374"/></g>
-<g class="e"><rect class="chip" x="24" y="392" width="214" height="34" rx="12"/><circle class="dot" cx="42" cy="409" r="5"/></g><text class="c" x="58" y="415">Panels · wizard</text>
-<g class="e"><path class="ln" d="M238 409H302"/><path class="lh" d="M297 402L308 409L297 416"/></g>
-<g class="e"><rect class="chip" x="24" y="450" width="214" height="34" rx="12"/><circle class="dot" cx="42" cy="467" r="5"/></g><text class="c" x="58" y="473">Zonneplan prices</text>
-<g class="e"><path class="ln" d="M238 467H302"/><path class="lh" d="M297 460L308 467L297 474"/></g>
-<g class="e"><rect class="chip" x="24" y="492" width="214" height="34" rx="12"/><circle class="dot" cx="42" cy="509" r="5"/></g><text class="c" x="58" y="515">Appliances · wizard</text>
-<g class="e"><path class="ln" d="M238 509H302"/><path class="lh" d="M297 502L308 509L297 516"/></g>
-<g class="m"><rect class="chip" x="24" y="550" width="214" height="34" rx="12"/><circle class="dot" cx="42" cy="567" r="5"/></g><text class="c" x="58" y="573">HERE routes</text>
-<g class="m"><path class="ln" d="M238 567H302"/><path class="lh" d="M297 560L308 567L297 574"/></g>
-<g class="m"><rect class="chip" x="24" y="592" width="214" height="34" rx="12"/><circle class="dot" cx="42" cy="609" r="5"/></g><text class="c" x="58" y="615">NDW traffic</text>
-<g class="m"><path class="ln" d="M238 609H302"/><path class="lh" d="M297 602L308 609L297 616"/></g>
-<g class="h"><rect class="chip" x="24" y="671" width="214" height="34" rx="12"/><circle class="dot" cx="42" cy="688" r="5"/></g><text class="c" x="58" y="694">HVC waste calendar</text>
-<g class="h"><path class="ln" d="M238 688H302"/><path class="lh" d="M297 681L308 688L297 695"/></g>
-<g class="h"><rect class="chip" x="24" y="771" width="214" height="34" rx="12"/><circle class="dot" cx="42" cy="788" r="5"/></g><text class="c" x="58" y="794">RSS news feeds</text>
-<g class="h"><path class="ln" d="M238 788H302"/><path class="lh" d="M297 781L308 788L297 795"/></g>
-<g class="e"><path class="ln" d="M505 426V446"/><path class="lh" d="M498 438L505 448L512 438"/></g>
-<text class="l" x="310" y="914">KEPT FOR OFFLINE QUERIES, NOT SHOWN IN STUDIO</text>
-<rect class="card" x="310" y="926" width="390" height="76" rx="16"/>
-<g class="w"><circle class="tint" cx="348" cy="964.0" r="23"/><g class="gl" transform="translate(334 950.0) scale(1.1667)"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></g></g>
-<text class="t" x="384" y="961.0">Station archive</text><text class="s" x="384" y="986.0">KNMI and WOW readings, offline</text>
-<g class="w"><rect class="chip" x="24" y="947" width="214" height="34" rx="12"/><circle class="dot" cx="42" cy="964" r="5"/></g><text class="c" x="58" y="970">KNMI + WOW</text>
-<g class="w"><path class="ln" d="M238 964H302"/><path class="lh" d="M297 957L308 964L297 971"/></g>
-<rect class="chipn" x="796" y="926" width="364" height="76" rx="14"/><text class="t" x="818" y="961">Command line</text><text class="s" x="818" y="985">Inspect and export the archive</text>
-<g class="w"><path class="ln" d="M700 964H788"/><path class="lh" d="M783 957L794 964L783 971"/></g>
+<rect class="home" x="282" y="56" width="910" height="1114" rx="28"/>
+<g class="n"><g class="gl" transform="translate(306 78) scale(1.1)"><path d="M4 11l8-7 8 7M6 10v9h12v-9M10 19v-5h4v5"/></g></g><text class="ht" x="342" y="100">On your computer</text><text class="s" x="342" y="126">Stored here. Nothing runs in the background.</text>
+<text class="l" x="306" y="164">YOUR HOME: SETTINGS YOU CHOSE. THE SAME ICON MARKS WHO USES THEM</text>
+<rect class="hc" x="306" y="178" width="122" height="44" rx="14"/><g class="bdg2" transform="translate(318 190) scale(.875)"><path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></g><text class="c" x="346" y="206">Address</text>
+<rect class="hc" x="436" y="178" width="120" height="44" rx="14"/><g class="bdg2" transform="translate(448 190) scale(.875)"><path d="M4 20l3-10h13l-3 10z"/><path d="M5.8 15h13.5M12.2 10l-1.4 10"/></g><text class="c" x="476" y="206">Panels</text>
+<rect class="hc" x="564" y="178" width="152" height="44" rx="14"/><g class="bdg2" transform="translate(576 190) scale(.875)"><rect x="5" y="3" width="14" height="18" rx="2.5"/><circle cx="12" cy="13.5" r="4"/><path d="M8 6.5h1.5"/></g><text class="c" x="604" y="206">Appliances</text>
+<rect class="hc" x="724" y="178" width="140" height="44" rx="14"/><g class="bdg2" transform="translate(736 190) scale(.875)"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/></g><text class="c" x="764" y="206">Commute</text>
+<rect class="hc" x="872" y="178" width="140" height="44" rx="14"/><g class="bdg2" transform="translate(884 190) scale(.875)"><path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 6v3M5 10l1.5 1.5M19 10l-1.5 1.5"/></g><text class="c" x="912" y="206">Routines</text>
+<rect class="hc" x="1020" y="178" width="144" height="44" rx="14"/><g class="bdg2" transform="translate(1032 190) scale(.875)"><circle cx="6" cy="18" r="1.6"/><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14"/></g><text class="c" x="1060" y="206">Your feeds</text>
+<rect class="panel" x="780" y="244" width="396" height="774" rx="26"/>
+<text class="pt" x="804" y="276">Morning Studio</text>
+<circle class="bdg" cx="1148" cy="271" r="16"/><g class="bdg2" transform="translate(1137.2 260.2) scale(.9)"><path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 6v3M5 10l1.5 1.5M19 10l-1.5 1.5"/></g>
+<rect class="card" x="310" y="292" width="390" height="76" rx="16"/>
+<g class="w"><circle class="tint" cx="348" cy="330.0" r="23"/><g class="gl" transform="translate(334 316.0) scale(1.1667)"><path d="M7 15a4 4 0 0 1 .5-7.9A5 5 0 0 1 17 8.5 3.5 3.5 0 0 1 17 15H7z"/><path d="M8 18l-1 2.5M12 18l-1 2.5M16 18l-1 2.5"/></g></g>
+<text class="t" x="384" y="327.0">Rain nowcast</text><text class="s" x="384" y="352.0">Radar, 2 hours ahead, on a map</text>
+<circle class="bdg" cx="674" cy="318" r="16"/><g class="bdg2" transform="translate(663.2 307.2) scale(.9)"><path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></g>
+<g class="w"><rect class="tile" x="812" y="292" width="348" height="76" rx="14"/><rect class="bar" x="826" y="308" width="5" height="44" rx="2.5"/></g>
+<text class="tt" x="846" y="327">Over 20 minuten regen.</text><text class="ts" x="846" y="351">Weer</text>
+<g class="w"><path class="ln" d="M700 330H804"/><path class="lh" d="M799 323L810 330L799 337"/></g>
+<rect class="card" x="310" y="392" width="390" height="76" rx="16"/>
+<g class="w"><circle class="tint" cx="348" cy="430.0" r="23"/><g class="gl" transform="translate(334 416.0) scale(1.1667)"><circle cx="9" cy="9" r="3.3"/><path d="M9 2.5v1.2M2.5 9h1.2M4.4 4.4l.9.9M13.6 4.4l-.9.9"/><path d="M9.5 19a3.5 3.5 0 0 1 .3-7 4.5 4.5 0 0 1 8.5 1.5A2.8 2.8 0 0 1 18 19z"/></g></g>
+<text class="t" x="384" y="427.0">Weather advice</text><text class="s" x="384" y="452.0">Clothing, umbrella and frost advice</text>
+<circle class="bdg" cx="674" cy="418" r="16"/><g class="bdg2" transform="translate(663.2 407.2) scale(.9)"><path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></g>
+<g class="w"><rect class="tile" x="812" y="392" width="348" height="76" rx="14"/><rect class="bar" x="826" y="408" width="5" height="44" rx="2.5"/></g>
+<text class="tt" x="846" y="427">Neem een paraplu mee</text><text class="ts" x="846" y="451">Vandaag</text>
+<g class="w"><path class="ln" d="M700 430H804"/><path class="lh" d="M799 423L810 430L799 437"/></g>
+<rect class="card" x="310" y="492" width="390" height="76" rx="16"/>
+<g class="e"><circle class="tint" cx="348" cy="530.0" r="23"/><g class="gl" transform="translate(334 516.0) scale(1.1667)"><circle cx="17" cy="5.5" r="2.5"/><path d="M4 20l3-9h13l-3 9z"/><path d="M5.8 15.5h13.5M12.2 11l-1.4 9"/></g></g>
+<text class="t" x="384" y="527.0">Solar forecast</text><text class="s" x="384" y="552.0">Panels + forecast, hour by hour</text>
+<circle class="bdg" cx="674" cy="518" r="16"/><g class="bdg2" transform="translate(663.2 507.2) scale(.9)"><path d="M4 20l3-10h13l-3 10z"/><path d="M5.8 15h13.5M12.2 10l-1.4 10"/></g>
+<circle class="bdg" cx="636" cy="518" r="16"/><g class="bdg2" transform="translate(625.2 507.2) scale(.9)"><path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></g>
+<g class="e"><rect class="tile" x="812" y="492" width="348" height="76" rx="14"/><rect class="bar" x="826" y="508" width="5" height="44" rx="2.5"/></g>
+<text class="tt" x="846" y="527">Nog 4,2 kWh zon vandaag</text><text class="ts" x="846" y="551">Weer · Thuis</text>
+<g class="e"><path class="ln" d="M700 530H804"/><path class="lh" d="M799 523L810 530L799 537"/></g>
+<rect class="card" x="310" y="592" width="390" height="76" rx="16"/>
+<g class="e"><circle class="tint" cx="348" cy="630.0" r="23"/><g class="gl" transform="translate(334 616.0) scale(1.1667)"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3.2 2"/></g></g>
+<text class="t" x="384" y="627.0">Appliance planner</text><text class="s" x="384" y="652.0">Prices + solar + your habits</text>
+<circle class="bdg" cx="674" cy="618" r="16"/><g class="bdg2" transform="translate(663.2 607.2) scale(.9)"><rect x="5" y="3" width="14" height="18" rx="2.5"/><circle cx="12" cy="13.5" r="4"/><path d="M8 6.5h1.5"/></g>
+<g class="e"><rect class="tile" x="812" y="592" width="348" height="76" rx="14"/><rect class="bar" x="826" y="608" width="5" height="44" rx="2.5"/></g>
+<text class="tt" x="846" y="627">Vaatwasser om 21:00</text><text class="ts" x="846" y="651">Thuis</text>
+<g class="e"><path class="ln" d="M700 630H804"/><path class="lh" d="M799 623L810 630L799 637"/></g>
+<rect class="card" x="310" y="692" width="390" height="76" rx="16"/>
+<g class="m"><circle class="tint" cx="348" cy="730.0" r="23"/><g class="gl" transform="translate(334 716.0) scale(1.1667)"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/></g></g>
+<text class="t" x="384" y="727.0">Departure advisor</text><text class="s" x="384" y="752.0">Route time + traffic: leave when?</text>
+<circle class="bdg" cx="674" cy="718" r="16"/><g class="bdg2" transform="translate(663.2 707.2) scale(.9)"><path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 6v3M5 10l1.5 1.5M19 10l-1.5 1.5"/></g>
+<circle class="bdg" cx="636" cy="718" r="16"/><g class="bdg2" transform="translate(625.2 707.2) scale(.9)"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/></g>
+<g class="m"><rect class="tile" x="812" y="692" width="348" height="76" rx="14"/><rect class="bar" x="826" y="708" width="5" height="44" rx="2.5"/></g>
+<text class="tt" x="846" y="727">Vertrek nu</text><text class="ts" x="846" y="751">Onderweg</text>
+<g class="m"><path class="ln" d="M700 730H804"/><path class="lh" d="M799 723L810 730L799 737"/></g>
+<rect class="card" x="310" y="792" width="390" height="76" rx="16"/>
+<g class="h"><circle class="tint" cx="348" cy="830.0" r="23"/><g class="gl" transform="translate(334 816.0) scale(1.1667)"><path d="M4.5 7h15M9 7V5h6v2M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></g></g>
+<text class="t" x="384" y="827.0">Waste calendar</text><text class="s" x="384" y="852.0">Which bin goes out, and when</text>
+<circle class="bdg" cx="674" cy="818" r="16"/><g class="bdg2" transform="translate(663.2 807.2) scale(.9)"><path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 6v3M5 10l1.5 1.5M19 10l-1.5 1.5"/></g>
+<circle class="bdg" cx="636" cy="818" r="16"/><g class="bdg2" transform="translate(625.2 807.2) scale(.9)"><path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></g>
+<g class="h"><rect class="tile" x="812" y="792" width="348" height="76" rx="14"/><rect class="bar" x="826" y="808" width="5" height="44" rx="2.5"/></g>
+<text class="tt" x="846" y="827">GFT buiten zetten</text><text class="ts" x="846" y="851">Vandaag · Thuis</text>
+<g class="h"><path class="ln" d="M700 830H804"/><path class="lh" d="M799 823L810 830L799 837"/></g>
+<rect class="card" x="310" y="892" width="390" height="76" rx="16"/>
+<g class="h"><circle class="tint" cx="348" cy="930.0" r="23"/><g class="gl" transform="translate(334 916.0) scale(1.1667)"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 12.5h8M8 16h5"/></g></g>
+<text class="t" x="384" y="927.0">News</text><text class="s" x="384" y="952.0">Headlines from your feeds</text>
+<circle class="bdg" cx="674" cy="918" r="16"/><g class="bdg2" transform="translate(663.2 907.2) scale(.9)"><circle cx="6" cy="18" r="1.6"/><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14"/></g>
+<g class="h"><rect class="tile" x="812" y="892" width="348" height="76" rx="14"/><rect class="bar" x="826" y="908" width="5" height="44" rx="2.5"/></g>
+<text class="tt" x="846" y="927">Koppen uit je feeds</text><text class="ts" x="846" y="951">Nieuws</text>
+<g class="h"><path class="ln" d="M700 930H804"/><path class="lh" d="M799 923L810 930L799 937"/></g>
+<text class="ps" x="804" y="1000">Example texts, fictional values</text>
+<text class="l" x="24" y="232">PROVIDERS</text><text class="s" x="24" y="258">Only when you ask.</text><text class="s" x="24" y="280">A request carries a place,</text><text class="s" x="24" y="302">route or address.</text>
+<g class="w"><rect class="chip" x="24" y="313" width="226" height="34" rx="12"/><circle class="dot" cx="42" cy="330" r="5"/></g><text class="c" x="58" y="336">KNMI radar</text>
+<g class="w"><path class="ln" d="M250 330H302"/><path class="lh" d="M297 323L308 330L297 337"/></g>
+<g class="w"><rect class="chip" x="24" y="413" width="226" height="34" rx="12"/><circle class="dot" cx="42" cy="430" r="5"/></g><text class="c" x="58" y="436">Open-Meteo forecast</text>
+<g class="w"><path class="ln" d="M250 430H302"/><path class="lh" d="M297 423L308 430L297 437"/></g>
+<g class="w"><path class="ln" d="M270 430V530H302"/><path class="lh" d="M297 523L308 530L297 537"/></g>
+<g class="e"><rect class="chip" x="24" y="613" width="226" height="34" rx="12"/><circle class="dot" cx="42" cy="630" r="5"/></g><text class="c" x="58" y="636">Zonneplan prices</text>
+<g class="e"><path class="ln" d="M250 630H302"/><path class="lh" d="M297 623L308 630L297 637"/></g>
+<g class="m"><rect class="chip" x="24" y="692" width="226" height="34" rx="12"/><circle class="dot" cx="42" cy="709" r="5"/></g><text class="c" x="58" y="715">HERE routes</text>
+<g class="m"><path class="ln" d="M250 709H302"/><path class="lh" d="M297 702L308 709L297 716"/></g>
+<g class="m"><rect class="chip" x="24" y="734" width="226" height="34" rx="12"/><circle class="dot" cx="42" cy="751" r="5"/></g><text class="c" x="58" y="757">NDW traffic</text>
+<g class="m"><path class="ln" d="M250 751H302"/><path class="lh" d="M297 744L308 751L297 758"/></g>
+<g class="h"><rect class="chip" x="24" y="813" width="226" height="34" rx="12"/><circle class="dot" cx="42" cy="830" r="5"/></g><text class="c" x="58" y="836">HVC waste calendar</text>
+<g class="h"><path class="ln" d="M250 830H302"/><path class="lh" d="M297 823L308 830L297 837"/></g>
+<g class="h"><rect class="chip" x="24" y="913" width="226" height="34" rx="12"/><circle class="dot" cx="42" cy="930" r="5"/></g><text class="c" x="58" y="936">RSS news feeds</text>
+<g class="h"><path class="ln" d="M250 930H302"/><path class="lh" d="M297 923L308 930L297 937"/></g>
+<g class="e"><path class="ln" d="M505 568V588"/><path class="lh" d="M498 580L505 590L512 580"/></g>
+<text class="l" x="310" y="1054">KEPT FOR OFFLINE QUERIES, NOT SHOWN IN STUDIO</text>
+<rect class="card" x="310" y="1068" width="390" height="76" rx="16"/>
+<g class="w"><circle class="tint" cx="348" cy="1106.0" r="23"/><g class="gl" transform="translate(334 1092.0) scale(1.1667)"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></g></g>
+<text class="t" x="384" y="1103.0">Station archive</text><text class="s" x="384" y="1128.0">KNMI and WOW readings, offline</text>
+<g class="w"><rect class="chip" x="24" y="1089" width="226" height="34" rx="12"/><circle class="dot" cx="42" cy="1106" r="5"/></g><text class="c" x="58" y="1112">KNMI + WOW</text>
+<g class="w"><path class="ln" d="M250 1106H302"/><path class="lh" d="M297 1099L308 1106L297 1113"/></g>
+<rect class="chipn" x="796" y="1068" width="364" height="76" rx="14"/><text class="t" x="818" y="1103">Command line</text><text class="s" x="818" y="1127">Inspect and export the archive</text>
+<g class="w"><path class="ln" d="M700 1106H788"/><path class="lh" d="M783 1099L794 1106L783 1113"/></g>
 </svg>
