@@ -22,7 +22,7 @@ box to its code.
     <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset="docs/assets/system-overview-narrow-dark.svg">
     <source media="(max-width: 640px)" srcset="docs/assets/system-overview-narrow-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/system-overview-dark.svg">
-    <img src="docs/assets/system-overview-light.svg" alt="Habiwise today. Providers deliver data only when you ask. On your computer, a rain nowcast, weather advice, a solar forecast, an appliance planner, a departure advisor, a waste calendar and news turn it into short advice that Morning Studio shows. The solar forecast feeds the appliance planner. A station archive is kept separately for offline queries." width="1000">
+    <img src="docs/assets/system-overview-light.svg" alt="Habiwise today. Providers deliver data only when you ask. On your computer, a rain nowcast, weather advice, a solar forecast, an appliance planner, a departure advisor, a waste calendar and news turn it, together with settings you chose such as your address, panels and appliances, into short advice that Morning Studio shows. The solar forecast feeds the appliance planner. A station archive is kept separately for offline queries." width="1000">
   </picture>
 </p>
 
