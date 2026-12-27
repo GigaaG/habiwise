@@ -1,74 +1,89 @@
 <h1 align="center">
-  <img src="docs/assets/habiwise-wordmark.svg" alt="habiwise." width="480">
+  <img src="docs/assets/habiwise-wordmark.svg" alt="habiwise." width="340">
 </h1>
 
-<p align="center"><strong>Your home. Your data. Your intelligence.</strong></p>
-
-Habiwise is an early-stage, source-available project for local-first,
-privacy-focused home intelligence.
-
-## What it does today
-
-Habiwise brings weather, energy, traffic, household information and news together
-on one screen, with calm, explained advice where it helps. The [feature guide](docs/features.md) holds each
-feature's detail, limits and validation, and the
-[system overview](docs/system-overview.md) maps the picture to the code.
+<p align="center"><strong>Your home. Your data. Your intelligence.</strong><br>
+A home that thinks along, on your own computer.</p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark) and (max-width: 640px)" srcset="docs/assets/system-overview-narrow-dark.svg">
-    <source media="(max-width: 640px)" srcset="docs/assets/system-overview-narrow-light.svg">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/system-overview-dark.svg">
-    <img src="docs/assets/system-overview-light.svg" alt="Habiwise today. Data is fetched only when you ask: weather services, energy prices, routes and traffic, a waste calendar and news feeds. On your computer, weather and prices together decide when to run appliances, using your address, panels and appliances. Morning Studio shows the result in short lines." width="1000">
+    <source media="(max-width: 640px)" srcset="docs/assets/hero-narrow.svg">
+    <img src="docs/assets/hero.svg" alt="Illustration of a morning with Habiwise: a screen says good morning at 07:10 and shows four things that matter today. Take an umbrella, leave by 08:25, run the dishwasher at 12:00 and put out the green bin." width="1000">
   </picture>
 </p>
 
-Habiwise is built around a home in the Netherlands today. The weather forecast
-covers the Netherlands and Belgium, and energy, traffic, waste and address data
-come from Dutch services; route times and news feeds are not tied to the
-country. Providers sit behind their own adapters, so others can be added, which
-still takes code.
+Do I need a coat? When should I leave? When can the dishwasher run? Which bin
+goes out? Habiwise answers the small questions of a day on one calm screen, and
+tells you why. It runs on your own computer, with no Habiwise account or cloud.
 
-| Area | Status |
-| --- | --- |
-| Weather | Live-tested; rain not yet observed live |
-| Energy | Early, offline-checked |
-| Commute | Live-tested |
-| Household | Early; waste connection checked for one household |
-| News | Live-tested |
-| Morning Studio | Prototype, partly live-tested |
+It is young: a working prototype, built around one home in the Netherlands.
 
-Not in the picture: a station archive you can query offline, two setup wizards
-and a simulator that needs no devices or accounts.
+## What it does for you
 
-Not built yet: controlling devices, a background service, native apps and
-advice that learns from your history. See [where it's headed](docs/vision.md).
+- **Dress for the day.** Rain on the way, a warmer coat, ice on the road.
+- **Leave on time.** How long the drive takes now, and which route to pick.
+- **Use power wisely.** When to run the dishwasher or washing machine, by sun and price.
+- **Remember the bin.** A card on screen the evening before and on collection day.
+- **Catch the news.** Headlines from the feeds you choose.
 
-<p align="center">
-  <img src="docs/assets/morning-studio/mobility-traffic.jpg" alt="Morning Studio prototype with simulated data: a fictional route drawn at true shape shows an incident adding 49 minutes and two alternative routes; the advice is to work from home first and leave at 09:15." width="720">
-  <br><sub>Morning Studio prototype, simulated scenario. Its interface is Dutch for now; the picture above translates it.</sub>
-</p>
-
-## Your data stays yours
-
-Measurements, archives and settings are stored on your computer. A provider
-receives only what a request needs (a location for the forecast, a route for
-traffic, an address for address and waste lookups, your own login for
-Zonneplan) and only when you ask. Credentials can live in one private,
-Git-ignored file ([local credentials](docs/configuration.md#local-credentials)).
-Habiwise refuses to store time-dependent data under a clock it cannot trust.
-Newer safeguards are offline-tested only: see the
-[validation status](docs/validation-status.md) and [time integrity](docs/time-integrity.md).
+The [feature guide](docs/features.md) says what each one can do today and how far
+it has been tested.
 
 ## Try it locally
 
-From the repository root, after following the [installation guide](docs/getting-started.md), run the simulator with Python 3.12 and uv:
+No home data needed. The screen that shows it all, Morning Studio, plays
+demonstration mornings with made-up data. Clone the repository and open
+`prototypes/morning-studio/index.html` in Microsoft Edge. It speaks Dutch for now.
+
+```sh
+git clone https://github.com/GigaaG/habiwise.git
+```
+
+<p align="center">
+  <img src="docs/assets/morning-studio/morning-cold.jpg" alt="Screenshot of the Morning Studio prototype in Dutch with demonstration data: a cold winter morning with a large clock, a greeting, and advice on icy roads, extra travel time and warm clothes." width="820">
+  <br><sub>Screenshot of the prototype today, with demonstration data.</sub>
+</p>
+
+Ready for your own home? Follow the [getting started guide](docs/getting-started.md)
+and [Morning Studio](docs/morning-studio.md). Prefer a terminal? After installing,
+the [simulator](docs/integrations/simulator.md) needs no devices or accounts:
 
 ```sh
 uv run --locked python -m habiwise.example integrations.example.toml
 ```
 
-[Get started](docs/getting-started.md) · [Explore the simulator](docs/integrations/simulator.md) · [Run Morning Studio](docs/morning-studio.md)
+## Your data stays yours
+
+Your settings and measurements are stored on your computer. A provider receives
+only what a request needs, such as a location for the forecast or your own login
+for your energy prices, and only when you ask.
+[What goes where](docs/system-overview.md#what-the-picture-claims).
+
+## Where it is heading
+
+Ideas on the roadmap, none of them built yet:
+
+- [Keeping itself up to date](https://github.com/GigaaG/habiwise/issues/99) in the background.
+- [Energy goals](https://github.com/GigaaG/habiwise/issues/98), and one day an [electric car](https://github.com/GigaaG/habiwise/issues/108) that works with your home.
+- [Looking after your home network](https://github.com/GigaaG/habiwise/issues/106).
+- Learning from your own history, native apps, and controlling devices with your permission.
+
+Read the [product vision](docs/vision.md).
+
+## Join in
+
+Habiwise gets better with homes unlike the first one.
+
+- **Try it and say what is missing** or confusing: [open an issue](https://github.com/GigaaG/habiwise/issues/new).
+- **Bring your country.** Weather, energy, traffic and waste providers each sit behind their own adapter.
+- **Help Morning Studio speak English.**
+- **Run it on a Raspberry Pi** and [report how it goes](https://github.com/GigaaG/habiwise/issues/50).
+
+Want to write code? Open an issue first: code contributions need agreement on
+contribution and licensing terms before they are accepted
+([Contributing](CONTRIBUTING.md)). Habiwise is source-available under the
+[PolyForm Noncommercial License](LICENSE): free for noncommercial use, and not
+open source.
 
 *Build for one, design for many. Fun is a feature.*
 

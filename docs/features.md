@@ -6,6 +6,24 @@ this page; the linked guides hold the full detail. Planned work is marked as
 planned and never counts as implemented. See [validation status](validation-status.md)
 for what has been verified live.
 
+## At a glance
+
+| Area | Status |
+| --- | --- |
+| Weather | Live-tested; rain not yet observed live |
+| Energy | Early, offline-checked |
+| Commute | Live-tested |
+| Household | Early; waste connection checked for one household |
+| News | Live-tested |
+| Morning Studio | Prototype, partly live-tested |
+
+Habiwise is built around a home in the Netherlands today. The weather forecast
+covers the Netherlands and Belgium, and energy, traffic, waste and address data
+come from Dutch services; route times and news feeds are not tied to the
+country. Providers sit behind their own adapters, so others can be added, which
+still takes code. There is also a station archive you can query offline, two
+setup wizards and a simulator that needs no devices or accounts.
+
 ## Capabilities
 
 - **Solar Intelligence:** Calculate solar position, sunrise, sunset, twilight,

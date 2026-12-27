@@ -35,10 +35,10 @@ incompatible changes and test any required transition or migration.
 ## Documentation policy
 
 - Prefer authoritative, primary sources for domain rules, standards and external API contracts. Treat third-party examples as exploratory evidence, not normative specifications. Explicitly document assumptions and unverified behavior.
-- Keep [README.md](README.md) product-focused, concise and visually engaging.
-- Every change that introduces, removes or materially changes user-facing functionality MUST update the README's summary table and the feature guide in the same pull request. Update getting-started instructions and material validation status when they change.
-- Keep the README a short summary: one line per area, with status, linking to the [feature guide](docs/features.md). Put full descriptions, limits and validation detail in `docs/features.md` or a dedicated guide, never only in the README.
-- Check the [system overview](docs/system-overview.md) at every merge. Before each pull request is ready, confirm that every box and arrow still matches `main` plus the change, update the picture (then run `scripts/build_system_overview.py`) and its code table when they do not, and always refresh the "As of" line with the PR number and date. Report in the final validation what was checked and changed. The picture shows what is on `main`.
+- Keep [README.md](README.md) a short, warm front page for a first-time visitor: what Habiwise does in everyday words, how to try it, where it is heading and how to join in. No status tables or technical detail.
+- Every change that introduces, removes or materially changes user-facing functionality MUST update the feature guide, including its status table, in the same pull request. Update getting-started instructions and material validation status when they change.
+- Put full descriptions, limits and validation detail in `docs/features.md` or a dedicated guide, never only in the README.
+- Check the README front page and the [system overview](docs/system-overview.md) at every merge. Before each pull request is ready, confirm that the README's claims, its illustration and screenshot and every box and arrow of the overview still match `main` plus the change. Update what does not (after editing the overview picture, run `scripts/build_system_overview.py`) and always refresh the overview's "As of" line with the PR number and date. Report in the final validation what was checked and changed. Both show what is on `main`; label illustrations as illustrations.
 - Verify that README.md, CHANGELOG.md and relevant guides consistently describe actual feature availability, validation status and known limitations.
 - During final validation, explicitly report whether the README was updated; if not, briefly explain why.
 - Clearly distinguish implemented functionality from planned functionality. Never present illustrative screenshots or planned functionality as implemented features.
