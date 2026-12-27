@@ -25,6 +25,11 @@ status, and the [system overview](docs/system-overview.md) shows how the parts f
 | **Household** | HVC waste collection dates and a home profile with Dutch address lookup. | Early |
 | **Simulator** | Try capability discovery on a fictional household, with no devices or accounts. | Available |
 
+<p align="center">
+  <img src="docs/assets/system-overview.svg" alt="How Habiwise fits together: data comes in only when you ask, is worked out and kept on your computer, and shows up in Morning Studio, the setup wizards and the command line." width="480">
+  <br><sub><a href="docs/system-overview.md">System overview</a>: which box is which code</sub>
+</p>
+
 Not built yet: controlling devices, a background service, native apps and
 advice that learns from your history. See [where it's headed](docs/vision.md).
 

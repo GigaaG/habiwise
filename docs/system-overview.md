@@ -1,106 +1,56 @@
 # System overview
 
-One picture of how Habiwise is built **today**, on `main`. It is a modular
-monolith with hexagonal boundaries: the core knows rules and neutral values,
-adapters translate providers, and thin entry points start bounded work. The
-[architecture charter](architecture.md) holds the rules behind it; the
-[feature guide](features.md) says what each part can do.
+How Habiwise is built **today**, on `main`. The picture is meant for a first
+look; the table below it maps each box to the code. The rules behind it are in
+the [architecture charter](architecture.md), what each part can do is in the
+[feature guide](features.md).
 
-```mermaid
-flowchart LR
-  classDef ext fill:#f2f2f7,stroke:#8e8e93,color:#1c1c1e
-  classDef adapter fill:#e8f0fe,stroke:#4a7bd0,color:#1c1c1e
-  classDef core fill:#e6f4ea,stroke:#3d9a5a,color:#1c1c1e
-  classDef store fill:#fff4e0,stroke:#d9922b,color:#1c1c1e
-  classDef edge fill:#f3e8fd,stroke:#8a55c4,color:#1c1c1e
+<p align="center">
+  <img src="assets/system-overview.svg" alt="Data from weather, electricity, traffic and home sources reaches your computer only when you ask. On your computer Habiwise works out weather and rain, solar production, appliance timing, commute advice, waste and news, and sun and daylight, and keeps a station archive, provider caches, settings and keys, and a studio snapshot. You see the result in Morning Studio, the setup wizards and the command line." width="520">
+</p>
 
-  subgraph SRC["External sources, contacted only when you ask"]
-    direction TB
-    S1["KNMI<br/>stations, notifications, radar"]:::ext
-    S2["Open-Meteo<br/>forecast"]:::ext
-    S3["WOW<br/>community stations"]:::ext
-    S4["Zonneplan<br/>prices, P1"]:::ext
-    S5["HERE and NDW<br/>routes, traffic"]:::ext
-    S6["HVC<br/>waste calendar"]:::ext
-    S7["RSS<br/>news"]:::ext
-    S8["PDOK and 3DBAG<br/>address, map, roofs"]:::ext
-  end
+*As of PR #107 (HVC waste calendar in Morning Studio), 2026-12-27.*
 
-  subgraph ADP["Outbound adapters: translate providers into neutral values"]
-    direction TB
-    A1["knmi_edr, knmi_notifications,<br/>knmi_radar, wow"]:::adapter
-    A2["open_meteo"]:::adapter
-    A3["zonneplan_api"]:::adapter
-    A4["here_routing,<br/>ndw_situations"]:::adapter
-    A5["hvc, rss_news"]:::adapter
-    A6["pdok*, bag3d"]:::adapter
-  end
+## Boxes and code
 
-  subgraph CORE["Core: neutral values, rules and advice, no I/O"]
-    direction TB
-    C1["Home profile,<br/>solar geometry"]:::core
-    C2["Weather observations<br/>and forecast"]:::core
-    C3["Energy prices"]:::core
-    C4["Solar installation,<br/>model, forecast"]:::core
-    C5["Appliance planner<br/>and advice"]:::core
-    C6["Commute and<br/>departure advisor"]:::core
-    C7["Precipitation, waste,<br/>news, day context"]:::core
-    C8["Time integrity<br/>(clock trust)"]:::core
-  end
+Habiwise is a modular monolith with hexagonal boundaries: adapters translate
+providers into neutral values, the core holds rules and advice without I/O,
+and entry points start bounded work. Everything lives in `src/habiwise/`.
 
-  subgraph EDGE["Entry points: you start them, each is bounded"]
-    direction TB
-    E1["Command lines<br/>archive, collection, recovery,<br/>forecasts, commute"]:::edge
-    E2["morning_studio<br/>builds one snapshot"]:::edge
-    E3["Solar and appliance wizards<br/>short-lived local web pages"]:::edge
-  end
+| Box | Modules |
+| --- | --- |
+| Weather and rain (source) | `knmi_edr`, `knmi_notifications`, `knmi_radar`, `open_meteo`, `wow` |
+| Electricity (source) | `zonneplan_api` |
+| Traffic (source) | `here_routing`, `ndw_situations` |
+| Home, maps and news (source) | `hvc`, `pdok`, `pdok_aerial`, `pdok_brt`, `pdok_parcel`, `bag3d`, `rss_news` |
+| Weather and rain | `weather_observations`, `weather`, `weather_briefing`, `precipitation`, `precipitation_briefing` |
+| Solar production | `solar_installation`, `solar_model`, `solar_forecast`, `solar_roof`, `solar_briefing` |
+| Appliance timing | `energy`, `energy_briefing`, `appliance_planner`, `planning_settings`, `planned_advice` |
+| Commute advice | `commute`, `departure_advisor`, `commute_briefing`, `geometry` |
+| Waste and news | `waste`, `waste_briefing`, `news`, `news_briefing`, `day_context` |
+| Sun and daylight | `home`, `solar_geometry` |
+| Station archive | `observation_archive`, `provider_refresh`, `recovery`, `collection_session`, `event_collection` |
+| Provider caches | `zonneplan_cache`, `home_cache`, `pdok_brt` (cached map tiles) |
+| Settings and keys | household and provider TOML files, `local_credentials`, `startup` |
+| Studio snapshot | `morning_studio` writes `live.local.json` for the page in `prototypes/morning-studio/` |
+| Setup wizards | `solar_wizard`, `appliance_wizard`, `solar_setup`, `planning_setup`, `prototypes/` |
+| Command line | `*_cli.py` modules and `python -m habiwise.<name>` |
+| Not drawn (guard) | `time_integrity` refuses to stamp stored data under a clock it cannot trust |
 
-  subgraph UI["Clients"]
-    direction TB
-    U1["Morning Studio<br/>TV-style browser page"]:::edge
-    U2["Wizard pages<br/>phone or desktop"]:::edge
-  end
+## What the picture claims
 
-  subgraph STO["Local storage, kept out of Git"]
-    direction TB
-    D1[("Observation archive<br/>SQLite")]:::store
-    D2[("Provider caches<br/>Zonneplan, forecast, map tiles")]:::store
-    D3[/"Household configuration<br/>and .local.env"/]:::store
-    D4[("Studio snapshot<br/>live.local.json")]:::store
-  end
-
-  SRC --> ADP
-  ADP --> CORE
-  CORE --> EDGE
-  EDGE --> UI
-  EDGE <--> STO
-  ADP <--> STO
-  C8 -. guards durable writes .-> STO
-```
-
-## How to read it
-
-- Arrows follow the direction of data. Adapters depend on the core, never the
-  reverse; vendor names stop at the adapter column.
-- Nothing runs in the background. Every request to a provider comes from a
-  command, and each has its own cooldown and request budget (see the table in
-  [Morning Studio](morning-studio.md#local-data-snapshot)).
-- The studio page reads one presentation-neutral snapshot. Future clients (iOS,
-  tvOS, e-ink) are meant to read the same file; none exists yet.
-- Nothing controls a device. Habiwise observes, advises and plans; commands to
-  physical devices are a separate, not yet built step
-  ([Physical control](architecture.md#physical-control)).
-- Missing data is carried as unknown, never as zero, through every column.
-
-## Not on main yet
-
-Work that waits for the maintainer's live test and is **not** in the picture
-above: a long-running home service with phone settings, a network health check
-and a Growatt inverter connection. Each is added to the picture when it merges.
+- Providers are contacted only by a command you run, each with its own
+  cooldown and request budget. Nothing runs in the background.
+- Nothing controls a device. Habiwise observes, advises and plans.
+- Missing data stays unknown, never zero, from provider to screen.
+- Not on `main` yet and therefore not drawn: a long-running home service with
+  phone settings, a network check and a Growatt inverter connection.
 
 ## Keeping this picture current
 
-The diagram above is the only source (Mermaid renders on GitHub). Update it in
-the same pull request whenever a change adds, removes or re-wires a provider,
-adapter, core area, storage, entry point or client, and change nothing about it
-otherwise. The rule is in [AGENTS.md](../AGENTS.md#documentation-policy).
+[`assets/system-overview.svg`](assets/system-overview.svg) is the only source:
+plain SVG text with light and dark colours, edited by hand. At **every merge**
+check this page: confirm each box and arrow still matches `main`, adjust the
+picture and the table when it does not, and always refresh the "As of" line with
+the PR number and date, even when nothing changed. The rule is in
+[AGENTS.md](../AGENTS.md#documentation-policy).
