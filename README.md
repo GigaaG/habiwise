@@ -9,8 +9,8 @@ privacy-focused home intelligence.
 
 ## What it does today
 
-Habiwise turns weather, energy, traffic, household and news information into calm,
-explained advice on one screen. The [feature guide](docs/features.md) holds each
+Habiwise brings weather, energy, traffic, household information and news together
+on one screen, with calm, explained advice where it helps. The [feature guide](docs/features.md) holds each
 feature's detail, limits and validation, and the
 [system overview](docs/system-overview.md) maps the picture to the code.
 
