@@ -1,5 +1,8 @@
 <h1 align="center">
-  <img src="docs/assets/habiwise-wordmark.svg" alt="habiwise." width="340">
+  <picture>
+    <source media="(max-width: 640px)" srcset="docs/assets/habiwise-wordmark-narrow.svg">
+    <img src="docs/assets/habiwise-wordmark.svg" alt="habiwise." width="340">
+  </picture>
 </h1>
 
 <p align="center"><strong>Your home. Your data. Your intelligence.</strong><br>
@@ -76,7 +79,7 @@ Habiwise gets better with homes unlike the first one.
 
 - **Try it and say what is missing** or confusing: [open an issue](https://github.com/GigaaG/habiwise/issues/new).
 - **Bring your country.** Weather, energy, traffic and waste providers each sit behind their own adapter.
-- **Help Morning Studio speak English.**
+- **Help Morning Studio speak English:** [tell us you want to](https://github.com/GigaaG/habiwise/issues/new).
 - **Run it on a Raspberry Pi** and [report how it goes](https://github.com/GigaaG/habiwise/issues/50).
 
 Want to write code? Open an issue first: code contributions need agreement on
