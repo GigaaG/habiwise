@@ -14,7 +14,7 @@ the [architecture charter](architecture.md), what each part can do is in the
   </picture>
 </p>
 
-*As of PR #107 (HVC waste calendar in Morning Studio), 2026-12-27.*
+*As of PR #109 (README front page and this overview), 2026-12-27.*
 
 ## The picture and the code
 
